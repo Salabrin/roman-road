@@ -101,14 +101,16 @@ try {
   const click = async () => { await mouse.down(); await mouse.up(); await advance(50) }
   const check = async text => assert.match(await hint.innerText(), new RegExp(text, 'i'))
   const layout = start(tuning.seed)
-  let x = 0, z = -2.7
+  let x = 0, z = -2.7, facing = 0
   async function look(yaw, pitch) {
+    facing = Math.round(yaw / tuning.sensitivity) * tuning.sensitivity
     await mouse.move(640 + Math.round(yaw / tuning.sensitivity), 360 + Math.round((pitch - 0.31) / tuning.sensitivity))
     await advance(32)
     await advance(20)
   }
   async function walk(dx, dz) {
-    // Move along a single world axis, keeping the view facing down the road.
+    // A held sweep can face a few pixels off axis. Account for that
+    // angle so the predicted standing position stays accurate over 20 tiles.
     const distance = dx || dz
     const ms = Math.round(1000 * Math.abs(distance) / tuning.speed)
     if (ms < 18) return
@@ -119,8 +121,8 @@ try {
       await advance(Math.floor(ms * (i + 1) / steps) - Math.floor(ms * i / steps))
     await keyboard.up(code)
     const delta = Math.sign(distance) * ms * tuning.speed / 1000
-    if (dx) x += delta
-    else z += delta
+    x += delta * (dx ? Math.cos(facing) : Math.sin(facing))
+    z += delta * (dx ? -Math.sin(facing) : Math.cos(facing))
   }
   async function stand(px, pz) {
     await look(0, 0.95)
@@ -222,8 +224,8 @@ try {
     const positions = []
     for (const [i, stone] of stones.entries()) {
       const at = base + stone.z
-      await stand(stone.x, at - 0.72)
-      await aim(stone.x, at, -0.19)
+      await stand(stone.x, at - 0.92)
+      await aim(stone.x, at, -0.13)
       await check('lift')
       await click()
       assert.equal(await carried.count(), 1)
