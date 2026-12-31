@@ -59,4 +59,32 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2026-12-31, **Stage 1 · 11**, with [round 9](FIX-9.md). Strip rules `d5987e0`, combined code and checks `9afd6ed`. The stamp appends the current short commit at build time. Built for review, awaiting director play.
+
+### Decisions
+
+- The director resolved the packing question in chat. Allow free aim and short flush snaps. Empty hands lift a laid stone so a stranded gap can be corrected. A 1.6 × 1.8 m rectangle slides up to 0.18 m per axis toward nearby matching faces or strip edges. No rotation or hidden places. Starting at a corner and extending flush fills the 4.8 × 144 m strip exactly. Independent starts can still leave a gap too small for a stone.
+- Check the projected boxes of loose stones, root circles, strip bounds and laid rectangles. Allow **one** stray shallow or loose ground sample in total, with no tolerance for objects. Paved metres are covered area divided by road width. Finish needs at least 99% and no longitudinal gap over 0.12 m anywhere, including ends. Sweep the intervals between every pair of successive lateral edges.
+- The 7.5 cm grid holds depth and firmness separately. A full cut takes 12 cm down to a hard 42 cm floor. Raised clods flatten as firmness grows. A spade rings on the floor and a rammer bounces without dust on firm ground. A brush can still reach unfinished soil beside the contact. Loose footprints are view-only, up to 16, removed when the surface changes.
+- Root radius is 0.62 m times plant size, up from 0.465. Seeded rock cover at the centre is 2.6–4.2 cm and tilt up to 0.047 radians either way. A cut through cover skips the solid box, counting only soil for the nearest heap, and stops at its underside. Once the cover is gone and surrounding samples average at least 74% exposed, the same rock enters fixed-step physics in place. The spade cannot dig beneath it while covered. Heaps are 4.8 m apart. Supply draws 1–4 per 3.6 m at generation only. Five outcrops cover local shortfalls plus surplus.
+- A dashed coral outline leaves the failing material or obstruction visible. A solid green one means the stone fits. The preview and click share the same fit calculation. Each landing gives a puff and synthesized thud.
+
+### Checks
+
+- `npm test` passed 42/42. Included all six refusals and retention, one vs two stray samples, snaps, lifting to repair a short gap, local digging and compaction, protected soil, progressive release, heap and stack behaviour, charge, mining, exact replay and sleep. Six seeds each finished all 240 placements both in sequence and scattered through orders. Removing one broke completion and replacing it restored it. Tested total reserve and the prefix immediately before each new source comes within 14.4 m. No remaining tile references in rules, tests, view or scripts.
+- `npm run bot` played 36 m from seed 42. It clears ahead, works from unfinished samples, sets finds on the verge, aims for green, mines the deficit and lays three abreast from a corner in four 9 m stretches. These are the bot's chosen centres. The time includes simulated aiming, changes, action time and travel. The result rose from 68.65 s by 57.04 s per 3.6 m. Digging now takes repeated passes, there is no last-trace cleanup, and walking with stone rose from 70.47 to 139.22 s. No pace target.
+
+  ```
+  680 orders sent, 125.69 simulated seconds per 3.6 m, 36 m paved, 139.22 seconds walking with stone
+  ```
+
+- Chrome at 1280×720 and 1024×768. The opt-in `scripts/check-view.mjs` observes state to aim real pointer-lock mouse and keyboard input. Paved 10.8 m in scattered order using five excavated stones and thirteen mined ones. Checked refused placement, early lift, lifting a laid stone and replacing it. Replayed 2,315 recorded input, clock and capture steps with `--static` against the ordinary build served from a nested static folder at both sizes and 1920×1080. All read 10.8 / 144 m and generated 19 landing sounds including the replacement. Also played 61 s in real time with right-drag controls at 4:3, clearing, digging, ramming, lifting, trying an unsuitable spot and digging beneath the stone.
+- Inspected the starts, partial jobs and finished stretch at all three sizes. At both requested ratios inspected the protected plant, partial dig and blow, the first rock at about 22%, 55%, release and rest, three ground looks together, solid fit and each dashed refusal, freely offset placements beside a flush row and the 144 / 144 m finish with its line. Brown, pale rough and pale flat patches were distinct. More of the rock's side appeared at each cut. The last two poses were similar after it settled. The carried stone can obscure the nearest part of the outline at close range. Local captures in `artifacts/fix10/static/`, `screens/` and `live/`. The extra layouts, finish and speed scenes use opt-in order-driven setup.
+- `--speed` walked 300 distinct animation frames with all five outcrops mined, 72 m paved and 105 loose stones. Median / p95 / maximum frame intervals in ms were 17.2 / 23.0 / 34.3 at 1280×720 and 17.2 / 22.9 / 33.7 at 1024×768. Headless Chrome on this machine, other checks overlapped the larger run.
+- `npm run build` and `node scripts/check-docs.mjs` passed. No console warnings, errors, external or WebAssembly requests in the passing browser runs. No WebAssembly or sound files in the build.
+
+### Failures and limits
+
+- Corrected two test setups that assumed a full heap and scheduled both rammer blows at one timestamp. Fixed a leftover slot reference in clod sizing. The initial scene loader reused a page across hash changes. It now starts each setup afresh. A flush preview climbed the shoulder because its outer stroke sampled beyond the road. Sampled inside the outline and rechecked both shapes.
+- In an early scattered controls run two independent starts left a gap about 0.16 mm too short. Kept strict non-overlap and the director's lift remedy. Added a regression for that case and used connected scattered placements for the completed run.
+- Did not hand-play all 144 m, judge the sound by ear, test another browser, GPU or hosted build, or measure human pace. No contracts, line layout or processing. Planner review and director acceptance remain open.

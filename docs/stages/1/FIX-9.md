@@ -34,4 +34,25 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2026-12-31, combined with [round 10](FIX-10.md). Framing checkpoint `0c4d80e`, combined code `9afd6ed`. The stamp is **Stage 1 · 11** followed by the short build commit. Built for review, awaiting director play.
+
+### Reproduction and choices
+
+- Captured build 10 before editing. At 1280×720 the hands were already low. At 1024×768 the billhook ran off the right and the hands nearly disappeared. At 900×900 I saw only a blade fragment. The camera kept a vertical field of 1.24 radians while the rig kept fixed sideways offsets in camera space. Narrowing the window removed the horizontal room those offsets needed.
+- Kept the vertical field, centre ray, reach and world camera unchanged. The foreground alone maps its horizontal coordinates to the window aspect. Revised grips, handle travel and lowered poses, leaving the arms connected to the bottom edge. This preserves screen position as a fraction of the frame. The models consequently look narrower in square windows and broader on ultrawide screens.
+- Round 10 removes the job list and first-job notices in this same build. Checked their replacements, the length reading, opening instruction and road-end line. Controls move below the top corners at narrow widths. The teaching line now dismisses on the first interaction even in a sandboxed frame.
+
+### Evidence
+
+- Before and after the framing-only change, 43/43 rules tests passed and the bot returned the identical line. Round 10's replacement checks and timing are in its results.
+
+  ```
+  449 orders sent, 68.65 simulated seconds per tile, 10 tiles finished, 70.47 seconds walking with stone
+  ```
+
+- Chrome, `node scripts/check-view.mjs --poses`. Reviewed opening, five resting tools, carried stone, raised rammer with meter and mid-dig at 1280×720, 1024×768, 1280×800, 900×900, 2560×1080 and 1920×1080. On each, both hands, working ends and stone were inside the view. Square showed less of the houses and ultrawide showed both verges. Ground below the aim stayed in place. The ring and bar stayed centred and separate, corners and start text remained readable. Repeated live resizes from 16:9 through 4:3 and back, including during work. No displaced overlay. Sampled projected vertices across the swings, dig, lift, strike and pick with zero hand or tool crossings. Forearms extend off screen by design.
+- Captures in `artifacts/fix10/before/`, `screens/` and `static/`. The same input sequence finished 10.8 m in all three static runs. No Chrome errors or warnings. Production build and document checks passed.
+
+### Failures and limits
+
+The first bounds probe counted sleeves leaving the screen. Separated sleeves from held geometry and inspected the images. The right-drag path initially left the teaching line up. Retested dismissal and cutting at 4:3 and 16:9. Did not check every animation instant or resolution, portrait play, mobile, other browsers, or the hosted page.
