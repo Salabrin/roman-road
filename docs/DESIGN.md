@@ -24,11 +24,11 @@ The road is one strip with no sections (D42). Four hand jobs make it (D2): clear
 - The rammer firms any bare earth except where a stone lies.
 - A paving stone goes down anywhere the ground under the whole stone is clear, dug, firm and free of other paving. It lies where it is put.
 
-The ground tells the player what it needs (D44). Colour is depth: brown topsoil, then a pale hard floor the spade cannot cut. Surface is firmness: lumpy is loose, flat is firm. A carried stone shows its outline, solid where it fits. Brown means dig; pale and lumpy means ram; pale and flat means pave.
+The ground tells the player what it needs (D44). Colour is depth: brown topsoil, then a pale hard floor the spade cannot cut. Firmness is surface and tone: loose is lumpy and light, firm is flat and clearly darker. A carried stone shows its outline, solid where it fits. Brown means dig; pale and lumpy means ram; dark and flat means pave.
 
 Stone comes from two places (D38). Digging uncovers a little. A buried stone sits in the soil as a real object: the spade rings off it, digging exposes it, and it comes loose when mostly free (D43). Most stone is mined with a pick from a few rich outcrops beside the road and carried by hand, one at a time. Loose stones fall, roll and pile. The road always holds a little more stone than it needs. Processing stones into paving stones is on the [ROADMAP](ROADMAP.md) and not designed (D36).
 
-Dug dirt is real (D46). It flies from the spade the way the player is working and lands as loose soil wherever it falls: on the verge, in ground already dug, on paving, on other dirt. Where to stand and which way to throw is part of the work.
+Dug dirt is real (D46). It flies from the spade the way the player is working and lands as loose soil wherever it falls: on the verge, in ground already dug, on paving, on other dirt. Where to stand and which way to throw is part of the work. Thrown dirt can be dug again wherever it lies. The player walks on the real surface, down into the bed and up over mounds (D48).
 
 The ground must feel dug, not edited (D45): a stroke takes a spade-sized bite, edges crumble, clods lie about, and the rammer leaves prints. Walking on finished paving is faster.
 
