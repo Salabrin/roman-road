@@ -86,11 +86,7 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
     return mesh
   }
 
-  const grassLeft = tile.plants.some(p => p.cuts)
-  if (grassLeft && !tile.bed.removed && !tile.bed.firmness.some(Boolean)) {
-    const grass = id % 2 ? '#a4bc53' : '#afc95d'
-    add(shape(material, box(grass, 0, -0.3, 0, t.width, 0.6, t.length)), 'ground')
-  } else add(surface(material, tile.bed, grassLeft), 'ground')
+  add(surface(material, road, id), 'ground', 0, 0, -center)
 
   tile.plants.forEach(({ x, z, cuts, size }, i) => {
     if (!cuts) return

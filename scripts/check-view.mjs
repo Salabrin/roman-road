@@ -43,7 +43,7 @@ try {
   })
   page.setDefaultTimeout(5000)
   const wait = ms => page.waitForTimeout(ms)
-  const folder = speed ? 'artifacts/fix7/speed/' : 'artifacts/fix7/screens/'
+  const folder = speed ? 'artifacts/fix8/speed/' : 'artifacts/fix8/screens/'
   await mkdir(folder, { recursive: true })
   const shot = name => page.screenshot({ path: folder + name + '.png' })
   const mouse = page.mouse
@@ -74,7 +74,7 @@ try {
   const frame = page.frameLocator('iframe')
   await frame.locator('#look').getByText(/Hold right/).waitFor()
   await frame.locator('canvas').hover()
-  await frame.locator('small').filter({ hasText: 'Stage 1 · 09' }).waitFor()
+  await frame.locator('small').filter({ hasText: 'Stage 1 · 10' }).waitFor()
   await mouse.click(640, 360)
   await wait(450)
   await mouse.down({ button: 'right' })
@@ -98,9 +98,9 @@ try {
   const active = page.locator('#aim.active')
   const count = page.locator('#count')
   const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
-  await page.locator('small').filter({ hasText: 'Stage 1 · 09' }).waitFor()
+  await page.locator('small').filter({ hasText: 'Stage 1 · 10' }).waitFor()
   assert.equal(await page.title(), 'Roman Road · One tile at a time')
-  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 09 · ' + commit)
+  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 10 · ' + commit)
   await wait(450)
   await page.clock.pauseAt(new Date(epoch.getTime() + 30000))
   await pair('start')
@@ -151,7 +151,7 @@ try {
     const bytes = await shot(name)
     const pixels = await page.evaluate(async encoded => {
       const image = await createImageBitmap(new Blob([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))]))
-      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d')
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
       ctx.drawImage(image, 0, 0)
       image.close()
       // Interior of the aimed bed, clear of the grassy verge on the left.
@@ -315,6 +315,64 @@ try {
     await advance(520)
     await pair(name)
   }
+  async function across() {
+    await cut(0)
+    await cut(1)
+    const line = tuning.length
+    async function inspect(name) {
+      await stand(0, line - 0.01)
+      await look(0, 1.55)
+      await pair(name + '-above')
+      // Two small areas of soil, on opposite sides of the posts and
+      // clear of the tool, mark, and newly exposed stone.
+      const reds = await page.evaluate(async encoded => {
+        const image = await createImageBitmap(new Blob([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))]))
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d', { willReadFrequently: true })
+        ctx.drawImage(image, 0, 0)
+        image.close()
+        return [230, 490].map(y => {
+          const pixels = ctx.getImageData(692, y - 8, 16, 16).data
+          return pixels.filter((_, i) => i % 4 === 0).reduce((a, b) => a + b, 0) / 256
+        })
+      }, (await page.screenshot()).toString('base64'))
+      assert.ok(reds.every(r => name === 'hollow' ? r > 100 : r < 90), name + ' on both sides ' + reds)
+      console.log(name, reds)
+      await stand(-2.98, line)
+      await look(Math.PI / 2, 0.60)
+      await pair(name + '-standing')
+    }
+    await scoop(0, line - 0.04)
+    await inspect('hollow')
+    await blow(0, line - 0.04, 'green')
+    await inspect('pressed')
+    // Work each corner from inside the strip and aim past both edges.
+    const end = tuning.length * tuning.tiles
+    for (const far of [false, true]) {
+      if (far) await cut(tuning.tiles - 1)
+      const z = far ? end - 0.13 : 0.13
+      for (const sign of [-1, 1]) {
+        const x = sign * (tuning.width / 2 - 0.12)
+        await stand(x, z + (far ? -0.82 : 0.82))
+        await key('Digit2')
+        await aim(x, z)
+        await click()
+        await advance(800)
+        await key('Digit3')
+        await aim(x, z, -0.38)
+        const hits = await tones('triangle')
+        await click()
+        await advance(450)
+        await advance(450)
+        assert.equal(await tones('triangle'), hits + 1)
+        await pair((far ? 'end' : 'start') + (sign < 0 ? '-left' : '-right'))
+        for (const [px, pz] of [[x + sign * 0.55, z], [x, z + (far ? 0.55 : -0.55)]]) {
+          await aim(px, pz, 0, false)
+          assert.equal(await active.count(), 0)
+        }
+      }
+    }
+    console.log('Ends and shoulders passed')
+  }
   async function mixed() {
     await mouse.wheel(0, 100)
     await wait(60)
@@ -449,7 +507,9 @@ try {
     await click()
     assert.equal(await hint.isVisible(), false)
     await pair('reach')
-    if (speed) {
+    if (process.argv.includes('--across')) {
+      await across()
+    } else if (speed) {
       let total = 0
       for (const b of layout.boulders) {
         console.log('Outcrop', b.first, b.capacity)

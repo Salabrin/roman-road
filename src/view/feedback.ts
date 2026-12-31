@@ -1,6 +1,8 @@
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import type { Road } from '../rules/road.ts'
+import { surfaceHeight } from './surface.ts'
 import { cells, places } from '../rules/bed.ts'
 import type { Bed } from '../rules/bed.ts'
 import { tuning as t } from '../tuning.ts'
@@ -34,7 +36,7 @@ export function sound(kind: 'finish' | 'hard' | 'ordinary' | 'chip' | 'knock') {
   source.stop(start + duration)
 }
 
-export function cues(plain: StandardMaterial, tiles: Mesh[][]) {
+export function cues(plain: StandardMaterial, tiles: Mesh[][], road: Road) {
   // These stand-ins use baked vertex colours. Keep the original values
   // intact so the end of a highlight cannot leave a tint on the ground.
   const originals = new WeakMap<Mesh, Float32Array>()
@@ -50,7 +52,7 @@ export function cues(plain: StandardMaterial, tiles: Mesh[][]) {
     for (let i = 0; i < colors.length; i += 4) {
       // Pulse the lip without washing out relief on the working surface.
       const j = i * 3 / 4
-      const rim = xyz && (Math.abs(xyz[j]) > t.width / 2 - 0.14 || Math.abs(xyz[j + 2]) > t.length / 2 - 0.14)
+      const rim = xyz && (Math.abs(xyz[j]) > t.width / 2 - 0.14 || Math.abs(xyz[j + 2] - (mesh.metadata.tile + 0.5) * t.length) > t.length / 2 - 0.14)
       const light = xyz && !rim ? strength * 0.23 : strength
       colors[i] = base[i] + 0.96 * light
       colors[i + 1] = base[i + 1] + 0.68 * light
@@ -64,6 +66,19 @@ export function cues(plain: StandardMaterial, tiles: Mesh[][]) {
       box('#ffde76', side * 0.235, 0, 0, 0.042, 0.026, 0.24),
       box('#ffde76', 0, 0, side * 0.235, 0.24, 0.026, 0.042),
     ]))
+  const offsets = mark.getVerticesData('position')!
+  const projected = new Float32Array(offsets.length)
+  mark.setVerticesData('position', projected, true)
+  function project(point: Vector3) {
+    for (let i = 0; i < projected.length; i += 3) {
+      const x = Math.max(-t.width / 2, Math.min(t.width / 2, point.x + offsets[i]))
+      const z = Math.max(0, Math.min(t.length * t.tiles, point.z + offsets[i + 2]))
+      projected[i] = x
+      projected[i + 1] = surfaceHeight(road, x, z) + 0.044 + offsets[i + 1]
+      projected[i + 2] = z
+    }
+    mark.updateVerticesData('position', projected, true)
+  }
   const flashes = new Map<number, number>()
   let last: Mesh | undefined
   function flash(id: number, now: number) {
@@ -119,7 +134,7 @@ export function cues(plain: StandardMaterial, tiles: Mesh[][]) {
       last = focus
     }
     mark.setEnabled(!!point)
-    if (point) mark.position.set(point.x, point.y + 0.044, point.z)
+    if (point) project(point)
     for (const [id, start] of flashes) {
       const p = Math.min(1, (now - start) / t.flashMs)
       const light = p === 1 ? 0 : 0.7 * Math.sin(Math.PI * Math.sqrt(p))

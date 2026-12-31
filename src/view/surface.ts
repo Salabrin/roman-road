@@ -1,78 +1,76 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { stride, xAt, zAt } from '../rules/bed.ts'
-import type { Bed } from '../rules/bed.ts'
+import { cells, stride } from '../rules/bed.ts'
+import type { Road } from '../rules/road.ts'
 import { tuning as t } from '../tuning.ts'
 
-// One continuous, smooth-shaded surface. Duplicate the end rows so vertical
-// trench walls don't bend the normals of the bed along tile boundaries.
-const positions: number[] = [], indices: number[] = []
-for (let row = 0; row <= t.along; row++) {
-  for (let col = 0; col < stride; col++) {
-    positions.push(xAt(col), 0, zAt(row) - t.length / 2)
-    if (row === t.along || col === t.across) continue
+// The ends and verges already have vertical faces. Interior joins need
+// only the same row of vertices in each mesh, with matching normals.
+const indices: number[] = []
+for (let row = 0; row < t.along; row++) {
+  for (let col = 0; col < t.across; col++) {
     const i = row * stride + col
     indices.push(i, i + 1, i + stride, i + 1, i + stride + 1, i + stride)
   }
 }
-const surfaceCount = positions.length / 3
-for (const row of [0, t.along]) {
-  for (let col = 0; col < stride; col++) {
-    const i = positions.length / 3
-    const x = xAt(col), z = zAt(row) - t.length / 2
-    positions.push(x, 0, z, x, -t.firmDepth, z)
-    if (col === t.across) continue
-    if (row === 0) indices.push(i, i + 1, i + 2, i + 1, i + 3, i + 2)
-    else indices.push(i, i + 2, i + 1, i + 1, i + 2, i + 3)
-  }
+
+const step = t.length / t.along
+const last = t.tiles * t.along
+function height(road: Road, col: number, row: number) {
+  const tile = Math.min(t.tiles - 1, Math.floor(row / t.along))
+  return road.tiles[tile].bed.heights[(row - tile * t.along) * stride + col]
 }
 
-export function surface(material: StandardMaterial, bed: Bed, grass: boolean) {
+// Project the contact marks onto the same two triangles as the ground.
+export function surfaceHeight(road: Road, x: number, z: number) {
+  const u = (x / t.width + 0.5) * t.across, v = z / step
+  const col = Math.min(t.across - 1, Math.floor(u)), row = Math.min(last - 1, Math.floor(v))
+  const dx = u - col, dz = v - row
+  const b = height(road, col + 1, row), c = height(road, col, row + 1)
+  if (dx + dz <= 1) return height(road, col, row) * (1 - dx - dz) + b * dx + c * dz
+  return height(road, col + 1, row + 1) * (dx + dz - 1) + b * (1 - dz) + c * (1 - dx)
+}
+
+export function surface(material: StandardMaterial, road: Road, id: number) {
   const mesh = new Mesh('bed', material.getScene())
   mesh.material = material
-  // Each active trench owns its vertex buffers.
-  mesh.setVerticesData('position', new Float32Array(positions), true)
-  mesh.setVerticesData('normal', new Float32Array(positions.length), true)
-  mesh.setVerticesData('color', new Float32Array(positions.length / 3 * 4), true)
-  mesh.setIndices(indices)
+  const bed = road.tiles[id].bed
+  const grass = road.tiles[id].plants.some(p => p.cuts)
+  const xyz = new Float32Array(cells.length * 3)
+  const normals = new Float32Array(xyz.length)
+  const colors = new Float32Array(cells.length * 4)
+  for (let i = 0; i < cells.length; i++) {
+    const col = i % stride, row = id * t.along + Math.floor(i / stride)
+    xyz[3 * i] = cells[i].x
+    xyz[3 * i + 1] = bed.heights[i]
+    xyz[3 * i + 2] = row * step
 
-  const xyz = mesh.getVerticesData('position')!
-  const colors = mesh.getVerticesData('color')!
-  const normals = mesh.getVerticesData('normal')!
-  for (let i = 0; i < xyz.length / 3; i++) {
-    const wall = i >= surfaceCount
-    const j = i - surfaceCount
-    const sample = wall ? (j < stride * 2 ? 0 : stride * t.along) + Math.floor(j / 2) % stride : i
-    const height = bed.heights[sample]
-    xyz[3 * i + 1] = wall && j % 2 ? -t.firmDepth : height
-    const depth = Math.min(1, -bed.soil[sample] / t.depth)
-    const packed = bed.firmness[sample]
-    const original = bed.soil[sample]
-    const hollow = Math.max(0, Math.min(1, (-original - t.depth) / t.looseRelief))
-    // Keep unfinished rims distinct right up to the last fraction of work.
+    const l = Math.max(0, col - 1), r = Math.min(t.across, col + 1)
+    const a = Math.max(0, row - 1), b = Math.min(last, row + 1)
+    const nx = (height(road, l, row) - height(road, r, row)) / ((r - l) * t.width / t.across)
+    const nz = (height(road, col, a) - height(road, col, b)) / ((b - a) * step)
+    const length = Math.hypot(nx, 1, nz)
+    normals[3 * i] = nx / length
+    normals[3 * i + 1] = 1 / length
+    normals[3 * i + 2] = nz / length
+
+    const depth = Math.min(1, -bed.soil[i] / t.depth)
+    const packed = bed.firmness[i]
+    const hollow = Math.max(0, Math.min(1, (-bed.soil[i] - t.depth) / t.looseRelief))
     const loose = packed < 1 ? 1 - 0.42 * packed : 0
-    const grain = 0.06 * Math.sin(bed.phase + sample * 37.5 + sample ** 2 * 0.19)
+    const sample = row * stride + col
+    const grain = 0.06 * Math.sin(road.tiles[0].bed.phase + sample * 37.5 + sample ** 2 * 0.19)
     const shade = 1 - 0.45 * hollow - depth * (0.045 + grain)
-    colors[4 * i] = wall ? 0.44 : (0.76 + depth * 0.27) * shade * loose + 0.245 * (1 - loose)
-    colors[4 * i + 1] = wall ? 0.23 : (0.43 + depth * 0.36) * shade * loose + 0.145 * (1 - loose)
-    colors[4 * i + 2] = wall ? 0.12 : (0.21 + depth * 0.26) * shade * loose + 0.095 * (1 - loose)
-    if (!wall && grass && !depth && !packed) {
-      colors[4 * i] = 0.66
-      colors[4 * i + 1] = 0.76
-      colors[4 * i + 2] = 0.34
-    }
+    const light = Math.min(1.24, Math.max(0.68, 1 + (0.85 * nx - 0.54 * nz) / length))
+    const turf = grass && !depth && !packed
+    colors[4 * i] = light * (turf ? 0.66 : (0.76 + depth * 0.27) * shade * loose + 0.245 * (1 - loose))
+    colors[4 * i + 1] = light * (turf ? 0.76 : (0.43 + depth * 0.36) * shade * loose + 0.145 * (1 - loose))
+    colors[4 * i + 2] = light * (turf ? 0.34 : (0.21 + depth * 0.26) * shade * loose + 0.095 * (1 - loose))
     colors[4 * i + 3] = 1
   }
-  VertexData.ComputeNormals(xyz, indices, normals)
-  // Raking light on the actual slopes makes small ridges legible even
-  // when looking straight down. A flat, rammed surface stays uniform.
-  for (let i = 0; i < surfaceCount; i++) {
-    const light = Math.min(1.24, Math.max(0.68, 1 + 0.85 * normals[3 * i] - 0.54 * normals[3 * i + 2]))
-    for (let c = 0; c < 3; c++) colors[4 * i + c] *= light
-  }
-  mesh.updateVerticesData('position', xyz, true)
-  mesh.updateVerticesData('normal', normals)
-  mesh.updateVerticesData('color', colors)
+  mesh.setVerticesData('position', xyz)
+  mesh.setVerticesData('normal', normals)
+  mesh.setVerticesData('color', colors, true)
+  mesh.setIndices(indices)
   return mesh
 }

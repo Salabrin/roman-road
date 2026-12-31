@@ -43,13 +43,18 @@ const rocks = new Map(road.boulders.map(b => [b.first, drawRock(material, b)]))
 const pose = hands(camera, material)
 
 const effects = earth(material, camera)
-const feedback = cues(material, tiles)
+const feedback = cues(material, tiles, road)
 const progress = tiles.map(() => new Set<number>())
 const drawn = tiles.map(() => 0)
 function refresh() {
+  // Boundary normals also read one row on either side of the join.
+  const redraw = new Set<number>()
   for (const [id, tile] of road.tiles.entries()) {
     if (tile.revision === drawn[id]) continue
     drawn[id] = tile.revision
+    for (let i = id - 1; i <= id + 1; i++) if (tiles[i]) redraw.add(i)
+  }
+  for (const id of redraw) {
     for (const mesh of tiles[id]) mesh.dispose()
     tiles[id] = drawTile(material, road, id)
     for (const mesh of tiles[id]) mesh.computeWorldMatrix(true)
@@ -92,7 +97,11 @@ const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(ma
 
 function aim() {
   // The pick alone sees through loose stones, even a full pile.
-  const hit = PickWithRay(scene, camera.getForwardRay(camera.maxZ), tool === 'pick'
+  // Triangle tolerance is relative to face size. On the long verge
+  // triangles the default admits hits centimetres inside the trench.
+  const ray = camera.getForwardRay(camera.maxZ)
+  ray.epsilon = 1e-7
+  const hit = PickWithRay(scene, ray, tool === 'pick'
     ? mesh => mesh.isPickable && mesh.isEnabled() && mesh.isVisible && mesh.metadata?.kind !== 'loose'
     : undefined)
   let target: Target | undefined = hit?.pickedMesh?.metadata ?? undefined
@@ -177,11 +186,15 @@ function land(action: Stroke, now: number) {
     return
   }
   const bed = road.tiles[tile].bed
-  const before = bed.removed
+  const before = tool === 'spade' ? road.tiles.map(t => t.bed.removed) : null
   const at = new Vector3(point.x, bed.heights[sample(point)], point.z + tile * t.length)
   if (!work({ tool, tile, point, timeMs: start, holdMs: action.holdMs })) return
-  if (tool === 'spade') effects.toss(start, tile, bed.removed, bed.removed - before)
-  else {
+  if (before) {
+    for (const [id, volume] of before.entries()) {
+      const removed = road.tiles[id].bed.removed
+      if (removed > volume) effects.toss(start, id, removed, removed - volume)
+    }
+  } else {
     at.y = bed.heights[sample(point)]
     effects.dust(now, at, action.hard)
     if (action.hard) jolt = now
