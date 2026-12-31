@@ -12,12 +12,12 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 14 ·
 
 ## Next
 
-- The director plays the build and gives the stage 1 verdict. Latest review: [fix round 13](stages/1/REVIEW-FIX-13.md).
+- [Fix round 14](stages/1/FIX-14.md) goes to the builder: small leftover patches finish themselves, and firm ground looks packed, not recoloured (D49). Then the planner reviews and republishes.
 - Stage 2 is now "A contract and a line" (D39); its note is written after the stage 1 verdict.
 
 ## Waiting on the director
 
-1. Play the road and judge whether the ground now feels dug, whether the jobs feel different and whether the work stays satisfying.
+1. Give the fix round 14 prompt to the builder. After the new build, play the road and judge whether the ground now feels dug, whether the jobs feel different and whether the work stays satisfying.
 2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
 
 Open design questions, none blocking stage 1:
