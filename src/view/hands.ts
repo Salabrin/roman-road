@@ -8,7 +8,11 @@ import type { Tool } from '../content.ts'
 
 export function hands(camera: FreeCamera, material: StandardMaterial) {
   const grip = new TransformNode('grip', material.getScene())
-  grip.parent = camera
+  // Map one reference composition into the current projection. Only the
+  // foreground rig moves. The world retains its vertical FOV and aim ray.
+  const frame = new TransformNode('foreground', material.getScene())
+  frame.parent = camera
+  grip.parent = frame
   const skin = '#dc9666', cuff = '#913f31', wood = '#945731', iron = '#586478', edge = '#ced7da'
   function hand(side: number) {
     const mesh = shape(material,
@@ -21,7 +25,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
   }
   const left = hand(-1), right = hand(1)
   const billhook = shape(material,
-    box(wood, 0, 0, 0, 0.05, 0.51, 0.05),
+    box(wood, 0, 0.06, 0, 0.05, 0.4, 0.05),
     box('#634535', 0, 0.21, 0, 0.069, 0.08, 0.065),
     box(iron, -0.005, 0.347, 0, 0.094, 0.22, 0.032),
     box(edge, -0.055, 0.347, 0, 0.02, 0.22, 0.033),
@@ -57,7 +61,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     box(cuff, 0, 0, -0.04, 0.134, 0.13, 0.92),
     box('#ddaa55', 0, 0, 0.415, 0.138, 0.137, 0.048)))
   const stones = Array.from({ length: t.slots }, (_, i) =>
-    shape(material, box(rockColor(i), 0, -0.368, 0.72, 0.53, 0.16, 0.32)))
+    shape(material, box(rockColor(i), 0, -0.34, 0.83, 0.53, 0.16, 0.32)))
   for (const mesh of [left, right, billhook, pole, blade, pick, rammer, ...sleeves, ...grips, ...stones]) {
     mesh.parent = grip
     mesh.renderingGroupId = 1
@@ -70,10 +74,11 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
   }
   const ease = (x: number) => x * x * (3 - 2 * x)
   return (tool: Tool, held: number | null, ready: number, swing: number, action?: { glance?: boolean, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
+    frame.scaling.set(0.78 * camera.getEngine().getAspectRatio(camera) / (16 / 9), 0.72, 1)
     const bare = tool === 'hands'
     const digging = tool === 'spade'
     const mining = tool === 'pick'
-    const low = (1 - ready) * t.lowPose
+    const low = (1 - ready) * t.lowPose * 0.31
     const long = digging || mining || tool === 'rammer'
     pick.setEnabled(mining)
     billhook.setEnabled(tool === 'billhook')
@@ -97,11 +102,12 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
         tip.copyFrom(Vector3.Lerp(rest, raised, ease(Math.min(1, raising / t.liftMs))))
         handle.y += 0.34 * (tip.y - rest.y)
       } else if (action) {
-        const { age, distance } = action
+        const { age } = action
+        const distance = Math.max(1.45, action.distance)
         const contact = new Vector3(0, 0, distance)
         if (mining) {
           const p = age / t.pickContactMs
-          const high = new Vector3(0.59, 0.68, 1.36)
+          const high = new Vector3(0.59, 0.62, 1.46)
           if (p < 0.55) tip.copyFrom(Vector3.Lerp(rest, high, ease(p / 0.55)))
           else if (p <= 1) tip.copyFrom(Vector3.Lerp(high, contact, ((p - 0.55) / 0.45) ** 2))
           else tip.copyFrom(Vector3.Lerp(contact, rest, ease((age - t.pickContactMs) / (t.pickMs - t.pickContactMs))))
@@ -119,7 +125,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
           tip.copyFrom(Vector3.Lerp(tip, lever, pry))
           tip.copyFrom(Vector3.Lerp(tip, loaded, lift))
           tip.copyFrom(Vector3.Lerp(tip, rest, back))
-          handle.y += (0.48 * drive - 0.86 * pry + 0.48 * lift) * (1 - back)
+          handle.y += (0.42 * drive - 0.56 * pry + 0.24 * lift) * (1 - back)
           handle.x -= 0.21 * pry * (1 - back)
           if (action.glance && age >= t.digContactMs) {
             const recoil = Math.sin(Math.PI * Math.max(0, (age - t.digContactMs) / (t.strokeMs - t.digContactMs)))
@@ -160,12 +166,12 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       connect(sleeves[1], new Vector3(0.51, -0.59, 0.5), grips[1].position)
       return
     }
-    const dx = bare && held !== null ? 0.27 : 0.57
-    left.position.set(-dx, -0.39, 0.67)
-    right.position.set(bare ? dx : 0.64, -0.39, 0.67)
+    const dx = bare && held !== null ? 0.27 : 0.71
+    left.position.set(-dx, -0.36, 0.80)
+    right.position.set(bare ? dx : 0.74, -0.36, 0.80)
     if (!bare) {
       billhook.position.copyFrom(right.position)
-      billhook.scaling.setAll(0.86)
+      billhook.scaling.setAll(0.8)
       billhook.rotation.set(0.41 + swing * 1.15, -0.2, 0.035 + swing * 0.8)
     }
     grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06 - low * (bare && held !== null ? 0.16 : 0.47), 0)
