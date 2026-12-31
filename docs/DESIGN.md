@@ -44,7 +44,7 @@ Left out on purpose. Each is tempting; none is to be built or prepared for.
 
 - Maintenance and security. They are decided features (D4) that begin after a road is finished, and v1 ends there.
 - Animals as workers.
-- Route choice, surveying, and any ground beyond grass and forest.
+- A map of many settlements, and any ground beyond grass and forest. Laying out the line for one contract is in v1 (D39); its design comes with the stage 2 note.
 - Quarries away from the road, and hauling.
 - A second road, a map, contracts with deadlines.
 - Saving.
