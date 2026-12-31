@@ -14,5 +14,9 @@ Rows moved out of [DECISIONS](../DECISIONS.md) because they are settled or were 
 | D19 | 2026-12-31 | Lifting stones | "I don't like that the stones I'm removing from the ground automatically appear off to the side, we should carry them and drop them off" | The player picks up each uncovered stone, carries it and drops it at the tile's pile. |
 | D24 | 2026-12-31 | Reach | "You can interact with thing way too far away from the model." | The player works at about arm's length plus the tool and walks up to the work. |
 | D26 | 2026-12-31 | The rammer's input, again | "Let's do a click and hold for the rammer like we had for the spade" | Hold the button and the rammer strikes on its own rhythm where you aim. This replaces D22. |
+| D15 | 2026-12-31 | Irregular work | "make the work a bit less regular (i.e. random placement of plants to remove, ground deformation that isn't node based, etc.)" | Plants are placed irregularly. Digging and ramming shape the ground where the player works, not at fixed spots. |
+| D20 | 2026-12-31 | The rammer | "I want to see the rammer hitting the ground and the ground reacting where it's hit, currently you just move it around in your hand" | The rammer visibly strikes the aimed spot and the ground reacts there. |
+| D25 | 2026-12-31 | Reach, again | "Reach is a bit too low now" | Reach goes up from 2.5 to about 3.5. |
+| D32 | 2026-12-31 | Digging animation | "Let's improve the animation for digging, it looks more like sweeping now". Then "Approved". | Three beats: drive the blade down, lever back, lift and toss the clod to the heap. |
 
-D9 was replaced in practice by the first-person view (D7). D17 was replaced by D21. D22 was replaced by D26. D18 was replaced by D28, D19 by D23 and D27, D24 by D25, and D26 by D30.
+D9 was replaced in practice by the first-person view (D7). D17 was replaced by D21. D22 was replaced by D26. D18 was replaced by D28, D19 by D23 and D27, D24 by D25, and D26 by D30. D15, D20, D25 and D32 are built and still hold.

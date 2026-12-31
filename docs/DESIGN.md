@@ -24,14 +24,14 @@ The work is irregular (D15). Plants grow where they grow, and digging and rammin
 
 Each job has its own hand action, and the four must feel different from each other. The actions being tried are in the [stage 1 note](stages/1/NOTE.md) (A3).
 
-Stone comes out of the ground (D16, D19): digging uncovers stones, you carry each one out and put it down, and they are what you lay (D23). Loose stones are solid objects that fall, rest on each other and can be piled (D27). Each tile yields as many stones as it has slots. There is no cutting, quarry or hauling.
+Stone comes out of the ground (D16): digging uncovers stones, you carry each one out and put it down, and they are what you lay (D23). Loose stones are solid objects that fall, rest on each other and can be piled (D27). A tile yields fewer stones than it needs. The rest are mined with a pick from boulders beside the road, which shed loose stones and shrink away (D35). The road always holds a little more stone than it needs. Mining is a fifth hand job. Processing stones into paving stones is on the [ROADMAP](ROADMAP.md) and not designed (D36).
 
-The dirt you dig is thrown aside into one heap beside each tile (D18, D28). It is only seen; nothing is ever done with it.
+The dirt you dig is thrown aside into one heap beside each tile (D28). It is only seen; nothing is ever done with it.
 
 ## Money and hires
 
 - The contract pays as each tile is finished.
-- You can hire up to three workers, who are local people with stand-in names (D11). Each worker is assigned to one of the four jobs and does it along the road at their own pace. You see them as full figures (A1).
+- You can hire up to three workers, who are local people with stand-in names (D11). Each worker is assigned to one job (how three hires cover five jobs is for the stage 3 note) and does it along the road at their own pace. You see them as full figures (A1).
 - You can still do any job by hand.
 
 ## The ending
@@ -45,7 +45,7 @@ Left out on purpose. Each is tempting; none is to be built or prepared for.
 - Maintenance and security. They are decided features (D4) that begin after a road is finished, and v1 ends there.
 - Animals as workers.
 - Route choice, surveying, and any ground beyond grass and forest.
-- Stone supply, quarries and hauling.
+- Quarries away from the road, and hauling.
 - A second road, a map, contracts with deadlines.
 - Saving.
 - Final art, sound beyond basic feedback, a title, a store page.
@@ -54,6 +54,7 @@ Left out on purpose. Each is tempting; none is to be built or prepared for.
 
 ## What must stay true
 
+- The world shows what happened; words and bars are the backup (D37).
 - Variety comes from the ground and from the player's changing role, not from bigger numbers.
 - A hire removes work from the player's hands; it must not feel like the game playing itself.
 - No historical claim appears in game text until it has been verified.

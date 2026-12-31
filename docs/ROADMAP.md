@@ -6,7 +6,8 @@ The order of work and the test for each stage. An entry here is not permission t
 
 | Stage | Name | The player can newly | Fun question (the test) | State |
 |---|---|---|---|---|
-| 1 | One tile at a time | Walk the strip and do the four jobs by hand; the road forms. No money. | Are ten tiles by hand satisfying, and do the four jobs feel different? | Built with fix rounds [1](stages/1/FIX-1.md), [2](stages/1/FIX-2.md) and [3](stages/1/FIX-3.md) , [4](stages/1/FIX-4.md) and [5](stages/1/FIX-5.md); no verdict yet |
+| 1 | One tile at a time | Walk the strip and do the four jobs by hand and mine boulders for stone; the road forms. No money. | Are ten tiles by hand satisfying, and do the four jobs feel different? | Built with fix rounds [1](stages/1/FIX-1.md), [2](stages/1/FIX-2.md) and [3](stages/1/FIX-3.md), [4](stages/1/FIX-4.md) and [5](stages/1/FIX-5.md); [fix round 6](stages/1/FIX-6.md) written, which adds mining (D35); no verdict yet |
+| – | Processing stone | Turn rough stones into paving stones. Added by the director (D36); its form and its place in the order are not decided. Ideas so far are in [play notes 5](stages/1/PLAY-5.md). | Not written | Not briefed |
 | 2 | Paid work | Be paid per tile, meet forest ground, reach the town, see the cart and the summary. | Does finishing a road feel like an achievement? | Not briefed |
 | 3 | First hires | Hire up to three workers and assign each to a job. | Does a hire feel like a promotion? | Not briefed |
 | 4 | A full road | Play 15 to 20 minutes end to end, with a tuned opening minute. | The director's verdict on v1. | Not briefed |
