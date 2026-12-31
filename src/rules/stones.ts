@@ -1,3 +1,5 @@
+import { rockScale } from './supply.ts'
+import type { Boulder } from './supply.ts'
 import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
 import { tuning as t } from '../tuning.ts'
 import { firm, heapScale, sample, stride } from './bed.ts'
@@ -23,6 +25,7 @@ export class Stones {
   #world = new World({ gravity: new Vec3(0, -t.gravity, 0), allowSleep: true })
   #bodies = new Map<number, Body>()
   #terrain = new Map<number, Body>()
+  #rocks = new Map<number, Body>()
   #heaps = new Map<number, Body>()
   #dirty = new Set<number>()
   #active = false
@@ -127,6 +130,39 @@ export class Stones {
     }
   }
 
+  rock(b: Boulder) {
+    const old = this.#rocks.get(b.first)
+    if (old) {
+      this.#world.removeBody(old)
+      this.#rocks.delete(b.first)
+      for (const body of this.#bodies.values()) {
+        if (Math.hypot(body.position.x - b.x, body.position.z - b.z) > t.boulderRadius + t.stoneLength) continue
+        body.wakeUp()
+        this.#active = true
+      }
+    }
+    if (!b.remaining) return
+    const scale = rockScale(b)
+    const h = t.boulderHeight * scale, r = t.boulderRadius * scale
+    const rock = new Body({ position: new Vec3(b.x, h / 2, b.z),
+      shape: new Cylinder(r * 0.72, r, h, 9) })
+    this.#rocks.set(b.first, rock)
+    this.#world.addBody(rock)
+  }
+
+  shed(b: Boulder, id: number) {
+    // Alternate faces along the road. The release is clear of the rock,
+    // then the normal stack and collision rules take over.
+    const side = (b.capacity - b.remaining) % 2 ? -1 : 1
+    const scale = rockScale(b)
+    const z = b.z + side * (t.boulderRadius * scale + t.stoneLength / 2 + 0.03)
+    // Shed off the road-facing edge, away from the dirt heaps.
+    const x = b.x - Math.sign(b.x) * Math.min(t.boulderRadius, Math.abs(b.x) - t.width / 2 - t.stoneWidth)
+    const body = this.#release(id, x, z, t.boulderHeight * scale * 0.55)
+    body.velocity.z = side * t.shedSpeed * (1 + 0.65 * Math.sin(id * 2.4))
+    body.angularVelocity.x = side * 1.6
+  }
+
   toss(id: number, from: Point, point: Point & { y: number }) {
     const dx = point.x - from.x, dz = point.z - from.z, dy = point.y - t.eye
     const distance = Math.hypot(dx, dy, dz)
@@ -138,10 +174,21 @@ export class Stones {
     const z = place ? point.z : from.z + t.tossOffset * dz / distance
     if (Math.abs(x) > side - t.stoneWidth / 2 ||
         z < near + t.stoneLength / 2 || z > far - t.stoneLength / 2) return false
-    let top = place ? point.y : t.tossHeight - t.stoneHeight / 2 - t.releaseGap
+    const top = place ? point.y : t.tossHeight - t.stoneHeight / 2 - t.releaseGap
+    const body = this.#release(id, x, z, top)
+    if (!place) body.velocity.set(dx * t.tossSpeed / distance,
+      t.tossLift + dy * t.tossSpeed / distance, dz * t.tossSpeed / distance)
+    return true
+  }
+
+  #release(id: number, x: number, z: number, top: number) {
     const heap = this.#heaps.get(Math.floor(z / t.length))
     if (heap && Math.hypot(x - t.heapX, z - heap.position.z) < t.heapWidth / 2 + t.stoneLength / 2)
       top = Math.max(top, heap.position.y * 2)
+    for (const rock of this.#rocks.values()) {
+      const dist = Math.hypot(x - rock.position.x, z - rock.position.z)
+      if (dist < t.boulderRadius * (2 * rock.position.y / t.boulderHeight) + t.stoneLength / 2) top = Math.max(top, rock.position.y * 2)
+    }
     // Keep X and Z exact. Start above the highest overlapping body so
     // release never injects energy by spawning inside another stone.
     for (const body of this.#bodies.values()) {
@@ -157,13 +204,11 @@ export class Stones {
       angularDamping: t.angularDamping, linearDamping: t.linearDamping,
       sleepSpeedLimit: t.sleepSpeed, sleepTimeLimit: t.sleepSeconds,
     })
-    if (!place) body.velocity.set(dx * t.tossSpeed / distance,
-      t.tossLift + dy * t.tossSpeed / distance, dz * t.tossSpeed / distance)
     this.#world.addBody(body)
     this.#bodies.set(id, body)
     this.loose.push({ id, x, y, z, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })
     this.#active = true
-    return true
+    return body
   }
 
   take(id: number) {

@@ -1,3 +1,4 @@
+import { supply } from './supply.ts'
 import { Stones } from './stones.ts'
 import { ground } from '../content.ts'
 import type { Job } from '../content.ts'
@@ -40,13 +41,15 @@ export function start(seed: number) {
   }
   const physics = new Stones()
   const tiles = Array.from({ length: t.tiles }, (_, i) => newTile(random, i))
+  const boulders = supply(tiles, random)
+  for (const b of boulders) physics.rock(b)
   const road = {
-    seed, tiles,
+    seed, tiles, boulders,
     randomState: state,
     green: 0,
     held: null as number | null,
     physics, loose: physics.loose,
-    ready: { spade: 0, rammer: 0 },
+    ready: { spade: 0, rammer: 0, pick: 0 },
   }
   moveGreen(road)
   return road
@@ -69,6 +72,7 @@ export function greenHit(road: Road, holdMs: number) {
 export type Road = ReturnType<typeof start>
 export type Tile = Road['tiles'][number]
 export type Order =
+  | { tool: 'pick', first: number, timeMs: number }
   | { tool: 'billhook', tile: number, clump: number }
   | { tool: 'spade', tile: number, point: Point, timeMs: number }
   | { tool: 'rammer', holdMs: number, tile: number, point: Point, timeMs: number }
@@ -140,6 +144,19 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
 }
 
 export function apply(road: Road, order: Order): boolean {
+  if (order.tool === 'pick') {
+    const b = road.boulders.find(b => b.first === order.first)
+    if (!b || !Number.isFinite(order.timeMs) || order.timeMs < road.ready.pick) return false
+    road.ready.pick = order.timeMs + t.pickMs
+    if (++b.hits === t.chipsPerStone) {
+      b.hits = 0
+      b.remaining--
+      road.physics.rock(b)
+      road.physics.shed(b, b.nextStone++)
+      if (!b.remaining) road.boulders.splice(road.boulders.indexOf(b), 1)
+    }
+    return true
+  }
   if (order.tool === 'hands') return useHands(road, order)
   const tile = road.tiles[order.tile]
   if (!tile) return false

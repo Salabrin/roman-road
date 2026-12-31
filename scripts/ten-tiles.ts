@@ -55,12 +55,15 @@ for (let tile = 0; tile < 10; tile++) {
   const carried = stones.slice().sort((a, b) => a.x - b.x).map(stone => {
     const side = stone.x < 0 ? -1 : 1
     const n = counts[side < 0 ? 0 : 1]++
-    const point = world({ x: side * (3 + Math.floor(n / 4) * 0.8), z: 0.48 + (n % 4) * 0.85 })
+    const point = world({ x: side * (3 + Math.floor(n / 4) * 0.8), z: [1.35, 2.22, 0.49, 3.08][n % 4] })
+    if (road.boulders.some(b => Math.hypot(point.x - b.x, point.z - b.z) < t.boulderRadius + t.stoneLength)) {
+      point.z = tile * t.length + 1.35
+    }
     approach(world(stone), t.firmDepth, pace.turn)
     send({ tool: 'hands', target: 'exposed', tile, id: stone.id })
     approach(point, 0, pace.turn, false, true)
     send({ tool: 'hands', target: 'toss', from: feet, point: { ...point, y: 0 } })
-    return { point, id: stone.id }
+    return stone.id
   })
   elapsed += pace.change
   for (const [area, point] of ramPoints.entries()) {
@@ -75,10 +78,24 @@ for (let tile = 0; tile < 10; tile++) {
     }
   }
   elapsed += pace.change
+  // Mine exactly the local shortfall. Keep the same aim while holding
+  // the pick and budget each swing before switching back to hands.
+  const rock = road.boulders.find(b => tile >= b.first && tile < b.first + b.span)!
+  approach(rock, 0, pace.aim)
+  while (carried.length < t.slots) {
+    carried.push(rock.nextStone)
+    for (let i = 0; i < t.chipsPerStone; i++) {
+      send({ tool: 'pick', first: rock.first, timeMs: elapsed })
+      elapsed += t.pickMs
+    }
+  }
+  elapsed += pace.change
   const slots = [0, 3, 1, 4, 2, 5]
-  for (const [i, stone] of carried.entries()) {
-    approach(road.loose.find(s => s.id === stone.id)!, 0, pace.turn)
-    send({ tool: 'hands', target: 'loose', id: stone.id })
+  for (const [i, id] of carried.entries()) {
+    advance(road, elapsed - previous)
+    previous = elapsed
+    approach(road.loose.find(s => s.id === id)!, 0, pace.turn)
+    send({ tool: 'hands', target: 'loose', id })
     const index = slots[i]
     approach(world({ x: (index % 3 - 1) * 1.6, z: index < 3 ? 0.9 : 2.7 }), t.firmDepth, pace.turn)
     send({ tile, tool: 'hands', target: 'slot', index })
