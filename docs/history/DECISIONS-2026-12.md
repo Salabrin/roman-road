@@ -10,5 +10,9 @@ Rows moved out of [DECISIONS](../DECISIONS.md) because they are settled or were 
 | D13 | 2026-12-31 | Roles | "You plan and review. You do not build stages unless I say so." "Do not start other agents, chats or models." | |
 | D17 | 2026-12-31 | The spade | "I don't like the spade hold and release as it doesn't match the action, people don't aim their spade and release in one go." Then "Go ahead" to the planner's recommendation. | Digging is "drive, then heave": one click stamps the spade in, a second click as it seats levers the spadeful out. Hold and release is gone. |
 | D22 | 2026-12-31 | The rammer's input | "Agree" to the planner's recommendation. | One click per blow, with a short recovery, so it does not feel like the spade. D20 still holds. |
+| D18 | 2026-12-31 | The dirt | "I'm also wondering if we want the dirt we're removing to be automatically gone instead of needing to fling it off the side where it piles (because that adds more actions to later automate)". Then "Go ahead" to the planner's recommendation. | The heave throws the dirt aside into a low bank by the road. The bank is only seen; no job ever handles it in v1. |
+| D19 | 2026-12-31 | Lifting stones | "I don't like that the stones I'm removing from the ground automatically appear off to the side, we should carry them and drop them off" | The player picks up each uncovered stone, carries it and drops it at the tile's pile. |
+| D24 | 2026-12-31 | Reach | "You can interact with thing way too far away from the model." | The player works at about arm's length plus the tool and walks up to the work. |
+| D26 | 2026-12-31 | The rammer's input, again | "Let's do a click and hold for the rammer like we had for the spade" | Hold the button and the rammer strikes on its own rhythm where you aim. This replaces D22. |
 
-D9 was replaced in practice by the first-person view (D7). D17 was replaced by D21. D22 was replaced by D26.
+D9 was replaced in practice by the first-person view (D7). D17 was replaced by D21. D22 was replaced by D26. D18 was replaced by D28, D19 by D23 and D27, D24 by D25, and D26 by D30.
