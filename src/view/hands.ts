@@ -1,7 +1,7 @@
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { box, shape } from './shapes.ts'
+import { box, shape, rockColor } from './shapes.ts'
 import { tuning as t } from '../tuning.ts'
 import type { Tool } from '../content.ts'
 
@@ -35,24 +35,25 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       box(iron, 0, 0.315, 0, 0.206, 0.197, 0.047),
       box(edge, 0, 0.42, 0, 0.207, 0.025, 0.048),
       box('#748497', 0, 0.235, -0.025, 0.06, 0.148, 0.05)),
-    stone: shape(material, box('#a5abad', 0, 0, 0, 0.53, 0.16, 0.32)),
   }
-  for (const mesh of [left, right, ...Object.values(models)]) {
+  const stones = Array.from({ length: t.slots }, (_, i) =>
+    shape(material, box(rockColor(i), 0, -0.368, 0.72, 0.53, 0.16, 0.32)))
+  for (const mesh of [left, right, ...Object.values(models), ...stones]) {
     mesh.parent = grip
     mesh.renderingGroupId = 1
   }
-  return (tool: Tool, carrying: boolean, swing: number, beat: number, fill: number) => {
+  return (tool: Tool, held: number | undefined, swing: number, beat: number, fill: number) => {
     const bare = tool === 'hands'
-    for (const [name, mesh] of Object.entries(models))
-      mesh.setEnabled(name === tool || (name === 'stone' && bare && carrying))
-    const dx = bare && carrying ? 0.27 : 0.57
+    for (const [name, mesh] of Object.entries(models)) mesh.setEnabled(name === tool)
+    stones.forEach((stone, i) => stone.setEnabled(bare && held === i))
+    const dx = bare && held !== undefined ? 0.27 : 0.57
     left.position.set(-dx, -0.39, 0.67)
     right.position.set(bare ? dx : 0.64, -0.39, 0.67)
-    models.stone.position.set(0, -0.368, 0.72)
     if (!bare) {
       const model = models[tool]
+      if (tool === 'rammer') right.position.y -= 0.075
       model.position.copyFrom(right.position)
-      model.scaling.setAll(0.86)
+      model.scaling.setAll(tool === 'rammer' ? 0.74 : 0.86)
       model.rotation.set(0.41 + swing * 1.15 + fill * 0.88, -0.2, 0.035 + swing * 0.8)
     }
     grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06 + beat * 0.11, beat * 0.065)

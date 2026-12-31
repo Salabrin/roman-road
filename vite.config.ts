@@ -1,7 +1,16 @@
+import { execFileSync } from 'node:child_process'
 import { defineConfig } from 'vite'
+import { words } from './src/words.ts'
+
+const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
 
 export default defineConfig({
   base: './',
+  define: { __COMMIT__: JSON.stringify(commit) },
+  plugins: [{
+    name: 'page-title',
+    transformIndexHtml: html => html.replace('<!--page-title-->', words.title),
+  }],
   build: {
     rolldownOptions: {
       output: {

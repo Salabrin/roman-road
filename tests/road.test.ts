@@ -101,13 +101,28 @@ test('coverage alone cannot finish a trench with buried or unlifted stones', () 
   expect(apply(road, lifts[1])).toBe(false)
   expect(next(tile)).toBe('dig')
   expect(apply(road, pound(t.ramMs))).toBe(false)
-  // Isolate the completion guard even if an undug pocket is below the area allowance.
-  const pocket = structuredClone(road)
-  pocket.tiles[0].stones[0].place = 'buried'
-  expect(next(pocket.tiles[0])).toBe('dig')
-  expect(apply(pocket, lifts[0])).toBe(false)
   play(road, [lifts[0]])
   expect(next(tile)).toBe('ram')
+})
+
+test('a buried stone in a small untouched corner still blocks ramming', () => {
+  const road = start(1)
+  const tile = 11
+  const { cuts, scoops } = route(road, tile)
+  // A last scoop offset toward the center leaves the far right corner high.
+  play(road, [...cuts, ...scoops.slice(0, -1), { ...dig(0.8, { x: 0.84, z: 2.44 }), tile }])
+  const trench = road.tiles[tile]
+  expect(dug(trench.bed)).toBe(true)
+  for (const [index, stone] of trench.stones.entries())
+    if (stone.place === 'exposed') play(road, [{ ...hands('exposed', index), tile }])
+  const index = trench.stones.findIndex(s => s.place === 'buried')
+  expect(index).toBeGreaterThanOrEqual(0)
+  expect(next(trench)).toBe('dig')
+  const lift = { ...hands('exposed', index), tile }
+  expect(apply(road, lift)).toBe(false)
+  expect(apply(road, { ...pound(t.ramMs), tile })).toBe(false)
+  play(road, [{ ...dig(0.8, trench.stones[index]), tile }, lift])
+  expect(next(trench)).toBe('ram')
 })
 
 test('lifting during digging puts just the revealed stone on its local pile', () => {

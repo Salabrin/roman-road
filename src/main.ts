@@ -10,7 +10,8 @@ import { tools } from './content.ts'
 import { apply, meterAt, next, start } from './rules/road.ts'
 import type { Order } from './rules/road.ts'
 import { tuning as t } from './tuning.ts'
-import { bumpScale, drawTile, landscape } from './view/land.ts'
+import { updateSurface } from './view/surface.ts'
+import { drawTile, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
 import { hud } from './view/hud.ts'
@@ -30,7 +31,7 @@ const light = new HemisphericLight('day', new Vector3(-0.4, 1, -0.35), scene)
 light.groundColor = new Color3(0.38, 0.42, 0.46)
 const material = new StandardMaterial('plain', scene)
 material.specularColor = Color3.Black()
-const road = start(42)
+const road = start(t.seed)
 landscape(material)
 const tiles = road.tiles.map((_, i) => drawTile(material, road, i))
 const pose = hands(camera, material)
@@ -44,7 +45,7 @@ let fallback = window !== window.top && (window.origin === 'null' ||
   (frame instanceof HTMLIFrameElement && frame.hasAttribute('sandbox') && !frame.sandbox.contains('allow-pointer-lock')))
 let drag: { x: number, y: number } | undefined
 let pressing = false
-let pounding: Target | undefined
+let ramStart = 0
 let dig: { tile: number, time: number } | undefined
 let lastSwing = -Infinity
 window.addEventListener('pointercancel', reset)
@@ -54,15 +55,19 @@ const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(ma
 function aim() {
   const hit = PickWithRay(scene, camera.getForwardRay(camera.maxZ))
   const target: Target | undefined = hit?.pickedMesh?.metadata ?? undefined
-  return { target, inReach: !!hit && hit.distance <= t.reach }
+  const position = hit?.pickedPoint
+  const point = target && position && {
+    x: clamp(position.x, -t.width / 2, t.width / 2),
+    z: clamp(position.z - target.tile * t.length, 0, t.length),
+  }
+  return { target, point, inReach: !!hit && hit.distance <= t.reach }
 }
 
 function work(order: Order) {
   if (!apply(road, order)) return
   const tile = road.tiles[order.tile]
-  if (order.tool === 'rammer' && tile.levelMs[order.bump] < t.levelMs) {
-    const bump = tiles[order.tile].find(mesh => mesh.metadata.kind === 'bump' && mesh.metadata.index === order.bump)!
-    bump.scaling.y = bumpScale(tile.levelMs[order.bump])
+  if (order.tool === 'rammer' && next(tile) === 'ram') {
+    updateSurface(tiles[order.tile][0], tile.bed)
     return
   }
   if (order.tool !== 'rammer') lastSwing = performance.now()
@@ -73,7 +78,6 @@ function work(order: Order) {
 function release() {
   pressing = false
   drag = undefined
-  pounding = undefined
   dig = undefined
 }
 function reset() {
@@ -113,7 +117,6 @@ window.addEventListener('pointermove', e => {
     dy = e.clientY - drag.y
     drag = { x: e.clientX, y: e.clientY }
   }
-  if (dx || dy) pounding = undefined
   camera.rotation.y += dx * t.sensitivity
   camera.rotation.x = clamp(camera.rotation.x + dy * t.sensitivity, -1.56, 1.56)
 })
@@ -131,22 +134,22 @@ canvas.addEventListener('pointerdown', async e => {
   }
 
   pressing = true
+  ramStart = performance.now()
   const { target, inReach } = aim()
   if (!target || !inReach) return
   const { tile, kind, index } = target
   if (tool === 'billhook' && kind === 'clump') work({ tile, tool, clump: index })
-  if (tool === 'spade' && next(road.tiles[tile]) === 'dig') dig = { tile, time: performance.now() }
-  if (tool === 'hands' && (kind === 'pile' || kind === 'slot')) work({ tile, tool, target: kind, index })
+  if (tool === 'spade' && kind !== 'pile' && next(road.tiles[tile]) === 'dig') dig = { tile, time: performance.now() }
+  if (tool === 'hands' && (kind === 'pile' || kind === 'slot' || kind === 'exposed')) work({ tile, tool, target: kind, index })
 })
 window.addEventListener('pointerup', e => {
   drag = undefined
   if (e.button !== 0) { release(); return }
   pressing = false
-  pounding = undefined
   if (dig) {
-    const { target, inReach } = aim()
-    if (target?.tile === dig.tile && inReach)
-      work({ tile: dig.tile, tool: 'spade', meter: meterAt(performance.now() - dig.time) })
+    const { target, point, inReach } = aim()
+    if (target?.tile === dig.tile && target.kind !== 'pile' && point && inReach)
+      work({ tile: dig.tile, tool: 'spade', point, meter: meterAt(performance.now() - dig.time) })
     dig = undefined
   }
 })
@@ -155,7 +158,6 @@ function walk(seconds: number) {
   const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'))
   const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
   if (!forward && !side) return
-  pounding = undefined
   const distance = t.speed * seconds / Math.hypot(forward, side)
   const cos = Math.cos(camera.rotation.y), sin = Math.sin(camera.rotation.y)
   const p = camera.position
@@ -167,20 +169,17 @@ window.addEventListener('resize', () => engine.resize())
 let previous = performance.now()
 engine.runRenderLoop(() => {
   const now = performance.now()
-  const dt = Math.min(100, now - previous)
+  const dt = Math.min(t.maxFrameMs, now - previous)
   previous = now
   walk(dt / 1000)
-  // A stationary aim should keep pounding as the surface sinks below the ray.
-  const { target, inReach } = pounding ? { target: pounding, inReach: true } : aim()
+  const { target, point, inReach } = aim()
   let beat = 0
-  if (pressing && tool === 'rammer' && target?.kind === 'bump' && inReach) {
-    work({ tile: target.tile, tool, bump: target.index, heldMs: dt })
-    const ms = road.tiles[target.tile].levelMs[target.index]
-    pounding = ms < t.levelMs ? target : undefined
-    beat = Math.sin(Math.PI * (ms % t.beatMs) / t.beatMs)
+  if (pressing && tool === 'rammer' && target?.kind === 'ground' && point && inReach && next(road.tiles[target.tile]) === 'ram') {
+    work({ tile: target.tile, tool, point, heldMs: Math.min(dt, now - ramStart) })
+    beat = Math.sin(Math.PI * ((now - ramStart) % t.beatMs) / t.beatMs)
   }
   const fill = dig ? meterAt(now - dig.time) : null
-  pose(tool, road.carrying, swingAt(now - lastSwing), beat, fill ?? 0)
+  pose(tool, road.held?.index, swingAt(now - lastSwing), beat, fill ?? 0)
   hud(road, tool, target, inReach, locked(), fallback, fill)
   scene.render()
 })

@@ -62,7 +62,7 @@ export function ram(bed: Bed, p: Point, heldMs: number) {
   return brush(p, t.ramCore, t.ramRadius, (i, w) => {
     const old = bed.firmness[i]
     if (old === 1) return false
-    const value = Math.min(1, old + w * Math.min(heldMs / t.ramMs, 1))
+    const value = Math.min(1, old + w * heldMs / t.ramMs)
     bed.firmness[i] = value
     bed.heights[i] += (-t.firmDepth - bed.heights[i]) * (value - old) / (1 - old)
     if (value === 1) bed.firm++

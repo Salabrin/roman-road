@@ -19,6 +19,8 @@ export function box(hex: string, x: number, y: number, z: number, width: number,
   return part(CreateBoxVertexData({ width, height, depth }), hex, x, y, z, roll, pitch)
 }
 
+export const rockColor = (i: number) => ['#a5abb0', '#c9c9bd', '#b3bac2'][i % 3]
+
 export function taper(hex: string, x: number, y: number, z: number, base: number, top: number, height: number, roll = 0) {
   return part(CreateCylinderVertexData({ diameterBottom: base, diameterTop: top, height, tessellation: 7 }), hex, x, y, z, roll, 0)
 }

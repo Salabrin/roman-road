@@ -21,7 +21,7 @@ function newTile(random: () => number) {
   const plants = scatter(random, count, t.plantMargin, t.plantGap).map(p => {
     const roll = random()
     const size = roll < t.smallChance ? 0 : roll < 1 - t.largeChance ? 1 : 2
-    return { ...p, ...t.plants[size] }
+    return { ...p, size: t.plants[size].size, cuts: Number(t.plants[size].cuts) }
   })
   const stones: Stone[] = scatter(random, t.slots, t.stoneMargin, t.stoneGap)
     .map(p => ({ ...p, place: 'buried' }))

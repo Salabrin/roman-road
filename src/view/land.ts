@@ -1,13 +1,15 @@
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
+import { sample } from '../rules/bed.ts'
+import { surface } from './surface.ts'
 import { next } from '../rules/road.ts'
 import type { Road } from '../rules/road.ts'
-import { box, shape, taper } from './shapes.ts'
+import { box, shape, taper, rockColor } from './shapes.ts'
 
 export type Target = {
   tile: number
-  kind: 'ground' | 'clump' | 'bump' | 'slot' | 'pile'
+  kind: 'ground' | 'clump' | 'exposed' | 'slot' | 'pile'
   index: number
 }
 
@@ -60,52 +62,54 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
     return mesh
   }
 
-  const grass = id % 2 ? '#a4bc53' : '#afc95d'
-  const soil = job === 'level' ? '#c69a61' : job !== 'dig' ? '#805539'
-    : tile.scoops === 0 ? '#b68251' : tile.scoops < t.scoops / 2 ? '#a57349' : '#935f3e'
-  const y = -t.depth * tile.scoops / t.scoops
-  add(shape(material, box(job === 'clear' ? grass : soil, 0, y - 0.3, 0, t.width, 0.6, t.length)), 'ground')
-
   if (job === 'clear') {
-    tile.cut.forEach((cut, i) => {
-      if (cut) return
-      const x = i === 4 ? 0 : (i % 2 ? 1 : -1) * t.width * 0.29
-      const z = i === 4 ? 0 : (i < 2 ? -1 : 1) * t.length * 0.28
-      const flip = (id + i + road.seed) % 2 ? 1 : -1
-      add(shape(material,
-        taper('#708d3c', 0, 0.012, 0, 1.05, 1, 0.02),
+    const grass = id % 2 ? '#a4bc53' : '#afc95d'
+    add(shape(material, box(grass, 0, -0.3, 0, t.width, 0.6, t.length)), 'ground')
+    tile.plants.forEach(({ x, z, cuts, size }, i) => {
+      if (!cuts) return
+      const flip = x < 0 ? 1 : -1
+      const plant = add(shape(material,
+        taper('#708d3c', 0, 0.012, 0, 0.93, 0.9, 0.02),
         taper('#377145', -0.22 * flip, 0.24, 0.05, 0.39, 0.19, 0.5, 0.55 * flip),
         taper('#508339', 0.2 * flip, 0.2, -0.04, 0.41, 0.17, 0.45, -0.68 * flip),
         taper('#32623b', 0, 0.37, 0, 0.41, 0.14, 0.74, -0.12 * flip),
         taper('#72993b', 0, 0.16, -0.19, 0.29, 0.13, 0.34, 0.32 * flip)
-      ), 'clump', i, x, z)
+      ), 'clump', i, x, z - t.length / 2)
+      plant.scaling.setAll(size)
+      if (size === t.plants[2].size && cuts === 1) plant.scaling.y *= 0.53
     })
-  } else if (job === 'level') {
-    tile.levelMs.forEach((ms, i) => {
-      if (ms >= t.levelMs) return
-      const bump = add(shape(material, taper('#976039', 0, 0.19, 0, 1.42, 0.77, 0.38),
-        taper('#e2b574', 0, 0.38, 0, 0.77, 0.62, 0.04)), 'bump', i,
-        (i % 2 ? 1 : -1) * t.width / 4, (i < 2 ? -1 : 1) * t.length / 4)
-      bump.scaling.y = bumpScale(ms)
-    })
-  } else if (job === 'lay' || job === 'done') {
-    const w = t.width / t.columns
-    const d = t.length / Math.ceil(t.slots / t.columns)
-    tile.paved.forEach((set, i) => {
+    return meshes
+  }
+
+  const paving = job === 'lay' || job === 'done'
+  if (paving) {
+    add(shape(material, box('#424644', 0, -t.firmDepth - 0.1, 0, t.width, 0.2, t.length)), 'ground')
+  } else add(surface(material, tile.bed), 'ground')
+
+  const w = t.width / t.columns
+  const d = t.length / Math.ceil(t.slots / t.columns)
+  tile.stones.forEach((stone, i) => {
+    if (stone.place === 'exposed') {
+      const y = tile.bed.heights[sample(stone)]
+      const rock = add(shape(material,
+        box(rockColor(i), 0, y + 0.055, 0, 0.62, 0.38, 0.68)
+      ), 'exposed', i, stone.x, stone.z - t.length / 2)
+      rock.rotation.y = Math.sin(stone.z * 4) * 0.22
+    } else if (stone.place === 'pile') {
+      add(shape(material, box(rockColor(i), 0, 0.18, 0, 0.69, 0.36, 0.82)),
+        'pile', i, half + 0.78 + (i % 2) * 0.75, (Math.floor(i / 2) - 1) * 0.91)
+    }
+  })
+  if (paving) {
+    for (let i = 0; i < t.slots; i++) {
       const x = -half + (i % t.columns + 0.5) * w
       const z = -t.length / 2 + (Math.floor(i / t.columns) + 0.5) * d
-      const color = (i + id) % 2 ? '#a6aaac' : '#bac0c0'
-      const slab = set
-        ? box(color, 0, y / 2 + 0.02, 0, w - 0.05, t.depth + 0.04, d - 0.05)
-        : box('#b7885f', 0, y + 0.01, 0, w - 0.14, 0.02, d - 0.14)
-      add(shape(material, slab), set ? 'ground' : 'slot', i, x, z)
-      if (job === 'lay' && tile.pile[i]) add(shape(material, box(color, 0, 0.18, 0, 0.69, 0.36, 0.82)),
-        'pile', i, half + 0.78 + (i % 2) * 0.75, (Math.floor(i / 2) - 1) * 0.91)
-    })
+      const index = tile.stones.findIndex(s => s.place === i)
+      const slab = index >= 0
+        ? box(rockColor(index), 0, -t.firmDepth / 2 + 0.02, 0, w - 0.05, t.firmDepth + 0.04, d - 0.05)
+        : box('#888e80', 0, -t.firmDepth + 0.01, 0, w - 0.14, 0.02, d - 0.14)
+      add(shape(material, slab), index >= 0 ? 'ground' : 'slot', i, x, z)
+    }
   }
   return meshes
-}
-
-export function bumpScale(ms: number) {
-  return 1 - 0.94 * ms / t.levelMs
 }
