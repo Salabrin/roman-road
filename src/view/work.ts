@@ -58,7 +58,7 @@ export function earth(material: StandardMaterial, camera: FreeCamera) {
     flights.push({ start, duration: t.dustMs, bits, update(p) {
       bits.forEach((bit, i) => {
         const angle = 2 * Math.PI * i / bits.length
-        const r = (hard ? t.ramWidth * 0.8 : 0.16) + t.dustRadius * strength * p * (0.75 + 0.22 * Math.sin(i * 5))
+        const r = (mining ? 0.16 : t.ramWidth * (hard ? 0.8 : 0.57)) + t.dustRadius * strength * p * (0.75 + 0.22 * Math.sin(i * 5))
         const y = mining && i % 2 ? 1.2 * p - 1.7 * p * p : t.dustSize + p * t.dustHeight * strength
         bit.position.set(at.x + r * Math.cos(angle), at.y + y, at.z + r * Math.sin(angle))
         bit.rotation.z = i + p

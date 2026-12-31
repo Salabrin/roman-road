@@ -480,9 +480,14 @@ try {
       await stand(sx, sz - 0.88)
       await aim(sx, sz, -0.4)
       await check('empty slot')
-      if (!id && i === 3) await pair('lay')
+      if (!id && i === 3) await pair('lay-target')
       await click()
       assert.equal(await carried.count(), 0)
+      if (!id && i === 2) {
+        await stand(0, -0.82)
+        await look(0, 0.79)
+        await pair('lay')
+      }
     }
     if (!id) {
       await notice(4, /Paved.*Clear/)
@@ -543,6 +548,9 @@ try {
       const b = layout.boulders[0]
       await mine(b, b.capacity - mined)
       await roadside(b, 'gone')
+      const nextRock = layout.boulders[1]
+      await mine(nextRock, 4)
+      await roadside(nextRock, 'half-mined')
       await stand(0, -2.65)
       await look(0, 0.31)
       await pair('road')
