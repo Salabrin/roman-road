@@ -16,11 +16,6 @@ export const cells = Array.from({ length: stride * (t.along + 1) }, (_, i) => ({
 // read the same row of samples, including the normals on each side.
 export const rows = 32
 export const span = step * rows
-export const heapCount = Math.ceil(t.length / t.heapSpacing)
-export const heapIndex = (z: number) => Math.max(0, Math.min(heapCount - 1, Math.floor(z / t.heapSpacing)))
-export const heapZ = (i: number) => (i + 0.5) * t.heapSpacing
-export const heapScale = (volume: number) => Math.cbrt(volume / (t.width * t.heapSpacing * t.firmDepth))
-
 export function makeGround(phase: number) {
   const relief = Float64Array.from(cells, ({ x, z }) => t.looseRelief *
     (0.5 + 0.22 * Math.sin(11*x + 5*z + phase + Math.cos(8*z)) +
@@ -85,7 +80,7 @@ export function area(i: number) {
   return step ** 2 * (edge ? 0.5 : 1) * (i < stride || i >= cells.length - stride ? 0.5 : 1)
 }
 
-function update(bed: Bed, i: number, height?: number) {
+export function update(bed: Bed, i: number, height?: number) {
   bed.heights[i] = height ?? -bed.depth[i] + (1 - bed.firmness[i]) * bed.relief[i] + bed.rim[i]
   const row = Math.floor(i / stride)
   for (let j = Math.max(0, Math.floor((row - 2) / rows)); j <= Math.min(bed.revisions.length-1, Math.floor((row+2)/rows)); j++)
@@ -171,7 +166,7 @@ export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blo
   return { moved, volume }
 }
 
-const loose = Math.tan(t.looseAngle*Math.PI/180)
+export const loose = Math.tan(t.looseAngle*Math.PI/180)
 const firm = Math.tan(t.firmAngle*Math.PI/180)
 const neighbours = [-stride, stride, -1, 1, -stride-1, -stride+1, stride-1, stride+1]
 

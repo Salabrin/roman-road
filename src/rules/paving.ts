@@ -1,5 +1,6 @@
 import { tuning as t } from '../tuning.ts'
-import { inside, patch } from './bed.ts'
+import { inside, patch, update } from './bed.ts'
+import { cover, clearCover, soilIndex } from './soil.ts'
 import type { Point } from './bed.ts'
 import type { Road } from './road.ts'
 import type { Loose } from './stones.ts'
@@ -49,12 +50,37 @@ function refusal(road: Road, p: Point) {
   if (road.plants.some(a => a.cuts && Math.hypot(Math.max(0, Math.abs(a.x - p.x) - w / 2),
     Math.max(0, Math.abs(a.z - p.z) - d / 2)) <= a.size * t.rootRadius)) return 'plant'
   if (road.loose.some(s => Math.abs(s.z - p.z) < d && footprint(s)(p, w / 2, d / 2))) return 'stone'
-  let shallow = 0, loose = 0
-  patch(p, w / 2, d / 2, i => {
-    if (road.bed.depth[i] < t.firmDepth) shallow++
-    else if (road.bed.firmness[i] < 1) loose++
+  const {ready,total,high,shallow} = readiness(road,p)
+  if (high || ready < total*t.readyShare) return shallow ? 'shallow' : 'loose'
+}
+
+export function readiness(road: Road, p: Point) {
+  let total = 0, ready = 0, high = false, shallow = false
+  patch(p,w/2,d/2,(i,q) => {
+    total++
+    const gap = t.firmDepth - road.bed.depth[i] + cover(road,q)
+    if (Math.abs(gap) > t.bumpLimit+eps || Math.abs(road.bed.heights[i]+t.firmDepth+cover(road,q)) > t.bumpLimit+eps) high = true
+    if (Math.abs(gap) > eps) shallow = true
+    else if (road.bed.firmness[i] === 1) ready++
   })
-  if (shallow + loose > t.straySamples) return shallow ? 'shallow' : 'loose'
+  return {ready,total,high,shallow}
+}
+
+export function pressFlat(road: Road, p: Point) {
+  const bed = road.bed
+  patch(p,w/2,d/2,(i,q) => {
+    clearCover(road,soilIndex(q))
+    bed.depth[i] = t.firmDepth
+    bed.firmness[i] = 1
+    bed.rim[i] = 0
+    update(bed,i)
+  })
+}
+
+export function covered(road: Road, p: Point) {
+  let dirty = false
+  patch(p,w/2,d/2,(_,q) => { if (cover(road,q)) dirty = true })
+  return dirty
 }
 
 export function fit(road: Road, aim: Point) {
@@ -84,7 +110,8 @@ export function finished(road: Road) {
 }
 
 export function walkingSpeed(road: Road, feet: Point, speed: number, elapsedMs: number) {
-  const target = pavedAt(road, feet) ? t.speed * (1+t.pavingBoost) : t.speed
+  const stone = pavedAt(road, feet)
+  const target = stone && !covered(road,stone) ? t.speed * (1+t.pavingBoost) : t.speed
   const delta = t.speed*t.pavingBoost*elapsedMs/t.speedEaseMs
   return speed + Math.max(-delta, Math.min(delta, target-speed))
 }

@@ -2,10 +2,11 @@ import { Charge } from '../src/rules/charge.ts'
 import { expect, test } from 'vitest'
 import { advance, apply, scatter, start } from '../src/rules/road.ts'
 import type { Order, Road } from '../src/rules/road.ts'
-import { area, cells, heapZ, sample, patch, step, stride, wedge, slump, makeGround } from '../src/rules/bed.ts'
+import { area, cells, sample, patch, step, stride, wedge, slump, makeGround } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
 import { outsideRocks, rockScale } from '../src/rules/supply.ts'
 import { fit, finished, pavedLength, walkingSpeed } from '../src/rules/paving.ts'
+import { cover, soilIndex, extent } from '../src/rules/soil.ts'
 import { player } from '../scripts/player.ts'
 
 const points = [0.9, 2.7].flatMap(z => [-1.6, 0, 1.6].map(x => ({ x, z })))
@@ -150,18 +151,22 @@ test('looking down places beside the feet, including on top of a previous stone'
   }
 })
 
-test('a heap cannot hide a stone, including when it grows underneath one', () => {
-  const { road, lift } = stock()
-  const z = heapZ(0)
-  play(road, [lift(500), drop(t.heapX, z), lift(501), drop(t.heapX, z + t.heapSpacing)])
-  advance(road, 3000)
-  player(road).prepare(0, t.heapSpacing * 2)
-  advance(road, 4000)
-  for (const stone of road.loose.slice(0,2)) {
-    expect(stone.sleeping).toBe(true)
-    const radius = Math.hypot(stone.x - t.heapX, stone.z - ((stone.id - 500) * t.heapSpacing + z))
-    expect(radius > t.heapWidth / 2 || stone.y > t.heapHeight * 0.8).toBe(true)
-  }
+function soilTotal(r:Road) {
+  return r.soil.depth.reduce((sum,d)=>sum+d*step**2,0)+r.soil.flights.reduce((sum,f)=>sum+f.volume,0)
+}
+
+test('toss onto settled verge soil stays supported above the original verge',()=>{
+  const {road:r,lift}=stock()
+  player(r).clear(4)
+  const p={x:-1,z:2}
+  play(r,[{tool:'spade',from:{x:0,z:2},point:p,timeMs:0}])
+  advance(r,2000)
+  const q={x:-3.8,z:2}
+  expect(cover(r,q)).toBeGreaterThan(0)
+  play(r,[lift(500),drop(q.x,q.z,cover(r,q))])
+  advance(r,4000)
+  expect(r.loose[0].sleeping).toBe(true)
+  expect(r.loose[0].y).toBeGreaterThan(0.17)
 })
 
 test('seeded green moves on each blow, a tap, miss and full bar all do ordinary work', () => {
@@ -173,12 +178,12 @@ test('seeded green moves on each blow, a tap, miss and full bar all do ordinary 
     const work = []
     const holds = [0, 50, t.meterMs, t.meterMs + 250]
     for (const [i, point] of [points[0], points[2], points[3], points[5]].entries()) {
-      expect(road.green).toBeGreaterThan(0.05)
+      expect(road.green).toBeGreaterThan(0.5)
       expect(road.green + t.zoneWidth).toBeLessThan(1)
       const good = (road.green + t.zoneWidth / 2) * t.meterMs
       play(road, [pound(i * cycle, point, green ? good : holds[i])])
       work.push(bed.firmness[sample(point)])
-      expect(road.green).not.toBe(zones.at(-1))
+      expect(Math.abs(road.green-zones.at(-1)!)).toBeGreaterThanOrEqual(t.zoneShift-1e-10)
       zones.push(road.green)
     }
     return { zones, work }
@@ -191,15 +196,13 @@ test('seeded green moves on each blow, a tap, miss and full bar all do ordinary 
   expect(plain.zones).toEqual(hard.zones)
   expect(plain.zones).not.toEqual(blows(13, false).zones)
 })
-test('a horizontal throw into the heap settles visibly outside the dirt', () => {
-  const { road, lift } = stock()
+test('a horizontal throw at a worked verge remains reachable',()=>{
+  const {road,lift}=stock()
   player(road).prepare(0,4.8)
-  play(road, [lift(500), { tool: 'hands', target: 'toss', from: { x: -2.95, z: heapZ(0) },
-    point: { x: -8, y: t.eye, z: heapZ(0) } }])
-  advance(road, 4000)
-  const s = road.loose.at(-1)!
-  expect(s.sleeping).toBe(true)
-  expect(Math.hypot(s.x - t.heapX, s.z - heapZ(0)) > t.heapWidth / 2 || s.y > t.heapHeight * 0.8).toBe(true)
+  play(road,[lift(500),{tool:'hands',target:'toss',from:{x:-2.95,z:2.4},point:{x:-8,y:t.eye,z:2.4}}])
+  advance(road,4000)
+  expect(road.loose.at(-1)!.sleeping).toBe(true)
+  play(road,[take(500)])
 })
 
 test('a full bar releases once, late mouse-up cannot repeat it and early release still works', () => {
@@ -268,9 +271,9 @@ test('walking into an outcrop stops at its shrinking edge and no other object', 
     }
     expect(Math.abs(p.x)).toBeCloseTo(Math.abs(rock.x) - t.boulderRadius - t.playerRadius)
   }
-  const p = { x: t.heapX, z: t.length / 2 }
+  const p = { x: -t.boulderX, z: t.length / 2 }
   outsideRocks(p, road.boulders)
-  expect(p).toEqual({ x: t.heapX, z: t.length / 2 })
+  expect(p).toEqual({ x: -t.boulderX, z: t.length / 2 })
 })
 
 test('a stone at the face cannot stop mining and a depleted outcrop cannot stop walking', () => {
@@ -304,8 +307,7 @@ for (const seed of seeds) {
     }
     expect(total).toBeGreaterThanOrEqual(Math.ceil(need * 1.1 - 1e-8))
     expect(total).toBeLessThanOrEqual(Math.floor(need * 1.15))
-    for (const b of r.boulders) for (let i = 0; i < r.heaps.length; i++)
-      expect(Math.hypot(t.heapX - b.x, heapZ(i) - b.z)).toBeGreaterThan(t.boulderRadius + t.heapWidth / 2)
+    expect(r.boulders.every(b=>Math.abs(b.x)>t.width/2+t.boulderRadius)).toBe(true)
   })
   for (const scattered of [false,true]) test('finish from orders ' + seed + ', scattered ' + scattered, { timeout: 30000 }, () => {
     const road = start(seed), bot = player(road)
@@ -340,7 +342,7 @@ test('snap to edges and neighbours, free aim, lift and correct a stranded gap', 
   expect(road.paving[3].z - road.paving[1].z).toBeCloseTo(t.paverLength)
 })
 
-test('all refusals retain the stone, one stray sample allowed, two refused', () => {
+test('all refusals retain the stone, small traces allowed, deep bump refused', () => {
   const { road, lift } = stock()
   const p = points[1]
   play(road, [lift(500)])
@@ -363,10 +365,14 @@ test('all refusals retain the stone, one stray sample allowed, two refused', () 
   const i = sample(p)
   road.bed.firmness[i] = 0
   expect(fit(road,p).reason).toBeUndefined()
-  road.bed.depth[i+1] = 0
+  road.bed.depth[i+1] = t.firmDepth - 0.051
   reject(p, 'shallow')
   road.bed.depth[i+1] = t.firmDepth
+  road.bed.depth[i+1] -= 0.049
   play(road,[pave(p),{tool:'hands',target:'paved',id:500}])
+  expect(road.bed.firmness[i]).toBe(1)
+  expect(road.bed.depth[i+1]).toBe(t.firmDepth)
+  expect(road.bed.heights[i+1]).toBe(-t.firmDepth)
   road.paving.push({...p,id:502})
   reject(p, 'overlap')
 })
@@ -434,9 +440,7 @@ test('local strokes respect cooldown, edges, roots, depth and firmness independe
     expect(heights[i]).toBe(-t.firmDepth)
   }
   expect(firmness[sample({x:0,z:7})]).toBe(0)
-  expect(r.heaps[0]).toBeGreaterThan(0)
-  expect(r.heaps[1]).toBeGreaterThan(0)
-  expect(r.heaps[2]).toBe(0)
+  expect(soilTotal(r)).toBeGreaterThan(0)
   expect(apply(r,dig(r.ready.spade,{x:2.41,z:8}))).toBe(false)
 })
 
@@ -487,9 +491,9 @@ test('every order and fixed step replays the same excavations, supply, piles and
     bot.pave(0,9,true)
     bot.mine()
     advance(r,2300)
-    const { bed, plants, buried, boulders, loose, green, paving, heaps } = r
+    const { bed, plants, buried, boulders, loose, green, paving, soil } = r
     return { depth:bed.depth, firmness:bed.firmness, heights:bed.heights, plants, buried,
-      boulders, loose, green, paving, heaps }
+      boulders, loose, green, paving, soil }
   }
   expect(run()).toEqual(run())
 })
@@ -519,9 +523,9 @@ test('a directional ragged cut moves only its own soil and two strokes reach the
       expect(bed.depth[sample({x:0,z:1.2})]).toBeGreaterThan(bed.depth[sample({x:0,z:0.6})])
       expect(bed.depth.some(d=>d<0)).toBe(true)
     }
-    expect(volume()).toBeCloseTo(road.heaps[0],9)
+    expect(volume()).toBeCloseTo(soilTotal(road),9)
     advance(road,t.strokeMs)
-    expect(volume()).toBeCloseTo(road.heaps[0],9)
+    expect(volume()).toBeCloseTo(soilTotal(road),9)
   }
   expect(bed.depth[sample(p)]).toBe(t.firmDepth)
   expect(outlines[0]).not.toEqual(outlines[1])
@@ -539,7 +543,7 @@ test('slump is local, conserves soil at the verge and settles within the loose a
     else for(let n=0;n<30;n++) {advance(r,23);advance(r,17)}
     expect(bed.active.size).toBe(0)
     expect(bed.depth).not.toEqual(before)
-    expect(bed.depth.reduce((a,d,i)=>a+d*area(i),0)).toBeCloseTo(r.heaps[0],9)
+    expect(bed.depth.reduce((a,d,i)=>a+d*area(i),0)).toBeCloseTo(soilTotal(r),9)
     patch(p,1.2,1.2,(i,q)=>{
       if (Math.hypot(q.x-p.x,q.z-p.z)>1) expect(bed.depth[i]).toBe(0)
       for (const offset of [1,stride,stride+1]) {
@@ -617,11 +621,147 @@ test('fixed soil updates and falling stone replay together over irregular frames
     const p = points[1]
     road.physics.toss(500,{x:0.6,z:p.z},{x:0.6,z:p.z,y:0.1})
     for(let n=0;n<3;n++) {
-      play(road,[dig(n*300,{x:-n*0.13,z:p.z})])
+      play(road,[dig(n*t.strokeMs,{x:-n*0.13,z:p.z})])
       if(split) for(let j=0;j<5;j++) { advance(road,37); advance(road,23) }
       else advance(road,300)
     }
-    return {bed:road.bed,loose:road.loose,heaps:road.heaps,seed:road.biteSeed}
+    return {bed:road.bed,loose:road.loose,soil:road.soil,seed:road.biteSeed}
   }
   expect(run(false)).toEqual(run(true))
+})
+
+function blank() {
+  const r=start(42)
+  r.plants.length=r.buried.length=0
+  return r
+}
+function sideways(x:number,z:number,velocity=0):Order {
+  return {tool:'spade',point:{x,z},from:{x:x-1,z},velocity:{x:velocity,z:0},timeMs:0}
+}
+
+test('the throw follows stance and movement, clamps at the verge and conserves volume',()=>{
+  for (const sign of [-1,1]) {
+    const hit=(speed:number)=>{
+      const r=blank(),p={x:2.1*sign,z:6}
+      play(r,[{tool:'spade',timeMs:0,from:{x:sign,z:6},point:p,velocity:{x:sign*speed,z:0}}])
+      const removed=r.bed.depth.reduce((v,d,i)=>v+d*area(i),0)
+      expect(soilTotal(r)).toBeCloseTo(removed,10)
+      expect(r.soil.landed).toBe(0)
+      const positions=r.soil.flights.map(a=>sign*a.x)
+      advance(r,2500)
+      expect(soilTotal(r)).toBeCloseTo(removed,10)
+      expect(r.soil.landed).toBeCloseTo(removed,10)
+      expect(r.soil.flights).toHaveLength(0)
+      expect(apply(r,dig(2000,{x:sign*4.9,z:6}))).toBe(false)
+      expect(apply(r,pound(2000,{x:sign*4.9,z:6}))).toBe(false)
+      expect(positions.every(x=>x<=extent && x>t.width/2)).toBe(true)
+      return positions
+    }
+    const rest=hit(0), moving=hit(t.speed)
+    expect(moving.every((x,i)=>x>rest[i])).toBe(true)
+    expect(moving).toContain(extent)
+  }
+})
+
+function prepareFloor(r:Road,firm=true) {
+  r.bed.depth.fill(t.firmDepth)
+  r.bed.firmness.fill(firm?1:0)
+  r.bed.heights.fill(-t.firmDepth)
+  patch({x:-2,z:5},0.54,0.55,i=>{
+    r.bed.depth[i]=0
+    r.bed.heights[i]=0
+    r.bed.firmness[i]=0
+  })
+}
+
+test('a dug or rammed hollow fills with fresh loose earth and the spade uncovers the original bed',()=>{
+  for(const firm of [false,true]){
+    const r=blank(),p={x:0.84,z:5}
+    prepareFloor(r,firm)
+    play(r,[sideways(-2,5)])
+    advance(r,2000)
+    expect(cover(r,p)).toBeGreaterThan(0.05)
+    expect(fit(r,p).reason).toBe('shallow')
+    for(let i=1;i<=5 && cover(r,p)>0;i++) play(r,[dig(i*400,p)])
+    expect(cover(r,p)).toBe(0)
+    expect(r.bed.depth[sample(p)]).toBe(t.firmDepth)
+    expect(r.bed.firmness[sample(p)]).toBe(Number(firm))
+  }
+})
+
+test('a dirty slab still counts but cannot be lifted or speed walking until cleaned',()=>{
+  const r=blank(),p={x:0.84,z:5}
+  prepareFloor(r)
+  r.held=900
+  play(r,[pave(p),sideways(-2,5)])
+  advance(r,2000)
+  const lift: Order={tool:'hands',target:'paved',id:900}
+  expect(cover(r,p)).toBeGreaterThan(0)
+  expect(pavedLength(r)).toBeCloseTo(0.6)
+  expect(walkingSpeed(r,p,t.speed,500)).toBe(t.speed)
+  expect(apply(r,lift)).toBe(false)
+  patch(p,0.8,0.9,(_,q)=>{
+    for(let k=0;k<6 && cover(r,q)>0;k++) play(r,[dig(r.ready.spade,q)])
+  })
+  expect(walkingSpeed(r,p,t.speed,500)).toBeGreaterThan(t.speed)
+  play(r,[lift])
+  expect(r.held).toBe(900)
+})
+
+test('85 percent ready and a maximum 5 cm error are independent limits',()=>{
+  const r=blank(),p=points[1]
+  prepareFloor(r)
+  const ids:number[]=[]
+  patch(p,t.paverWidth/2,t.paverLength/2,i=>ids.push(i))
+  const n=Math.floor(ids.length*0.15)
+  for(const i of ids.slice(0,n)) r.bed.firmness[i]=0
+  expect(fit(r,p).reason).toBeUndefined()
+  r.bed.firmness[ids[n]]=0
+  expect(fit(r,p).reason).toBe('loose')
+  r.bed.firmness.fill(1)
+  r.soil.depth[soilIndex(p)]=0.051
+  expect(fit(r,p).reason).toBe('shallow')
+  r.soil.depth[soilIndex(p)]=0.05
+  r.held=400
+  play(r,[pave(p)])
+  expect(cover(r,p)).toBe(0)
+})
+
+test('a plant and an outcrop intercept a throw and take no dirt inside their footprints',()=>{
+  for(const plant of [false,true]){
+    const r=blank()
+    const a={x:plant?1:2.5,z:5}
+    if(plant) r.plants.push({...a,cuts:1,size:1})
+    else Object.assign(r.boulders[0],a)
+    play(r,[sideways(0,5)])
+    expect(r.soil.flights.every(f=>f.x<a.x)).toBe(true)
+    advance(r,2000)
+    expect(cover(r,a)).toBe(0)
+    expect(r.soil.landed).toBeGreaterThan(0)
+  }
+})
+
+test('dirt buries a loose stone, and only the cap over a verge stone can be dug',()=>{
+  for(const x of [0.9,3.9]) {
+    const r=blank(),p={x,z:5}
+    r.physics.toss(500,p,{...p,y:0})
+    advance(r,2000)
+    // Multiple passes from slightly different directions cover the edges too.
+    for (let n=0;n<10;n++) {
+      const z=5+(n%3-1)*0.24
+      const from=x-2.85+(n%2?0.24:-0.24)
+      const o=sideways(from,z)
+      if (o.tool==='spade') o.timeMs=r.ready.spade
+      apply(r,o)
+      advance(r,850)
+    }
+    expect(cover(r,p)).toBeGreaterThan(0)
+    expect(apply(r,take(500))).toBe(false)
+    const outside={x:x+0.39,z:5}
+    const old=cover(r,outside)
+    if(x>3) expect(apply(r,dig(r.ready.spade,outside))).toBe(false)
+    for(let i=0;i<10 && cover(r,p)>0;i++) play(r,[dig(r.ready.spade,p)])
+    if(x>3) expect(cover(r,outside)).toBe(old)
+    play(r,[take(500)])
+  }
 })

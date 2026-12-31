@@ -2,8 +2,10 @@ import { rockScale } from './supply.ts'
 import type { Boulder } from './supply.ts'
 import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
 import { tuning as t } from '../tuning.ts'
-import { heapIndex, heapScale, heapZ, rows, span, step, stride } from './bed.ts'
+import { rows, span, step, stride } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
+import { footprint } from './paving.ts'
+import { columns, extent, soilIndex } from './soil.ts'
 import type { Road } from './road.ts'
 
 const half = t.width / 2
@@ -26,7 +28,7 @@ export class Stones {
   #bodies = new Map<number, Body>()
   #terrain = new Map<number, Body>()
   #rocks = new Map<number, Body>()
-  #heaps = new Map<number, Body>()
+  #soil?: Road['soil']
   #dirty = new Set<number>()
   #active = false
   #remainder = 0
@@ -82,11 +84,34 @@ export class Stones {
     if (old) this.#world.removeBody(old)
     const center = (id + 0.5) * span
     const body = new Body({ position: new Vec3(0, 0, center) })
-    const data = Array.from({ length: stride }, (_, col) =>
-      Array.from({ length: rows + 1 }, (_, row) => road.bed.heights[((id + 1) * rows - row) * stride + col]))
-    const field = new Heightfield(data, { elementSize: step })
+    const margin = (columns-stride)/2
+    // Leave the support under an already buried stone alone. Include the
+    // adjoining samples so an interpolated flank cannot jack up its edge.
+    const capped = new Set(Array.from(road.soil.supports.values(),a=>a.id))
+    const masks = road.loose.filter(a=>capped.has(a.id) && Math.abs(a.z-center)<span).map(footprint)
+    const height = (col:number,row:number) => {
+        const z = (id+1)*rows-row, i=z*columns+col
+        const dirt = road.soil.depth[i]
+        const bed = col<margin || col>=margin+stride ? 0 : road.bed.heights[z*stride+col-margin]
+        if (!dirt) return bed
+        const cap = road.soil.supports.get(i)
+        if (cap) return bed+cap.under
+        if (masks.some(mask=>mask({x:col*step-extent,z:z*step},step,step))) return bed
+        return road.soil.base[i]+dirt
+    }
     const rotation = body.quaternion.clone().setFromEuler(-Math.PI / 2, 0, 0)
-    body.addShape(field, new Vec3(-half, 0, span / 2), rotation)
+    function field(first:number,last:number,skip:number) {
+      const data=Array.from({length:1+(last-first)/skip},(_,col)=>
+        Array.from({length:1+rows/skip},(_,row)=>height(first+col*skip,row*skip)))
+      const shape=new Heightfield(data,{elementSize:step*skip})
+      body.addShape(shape,new Vec3(first*step-extent,0,span/2),rotation)
+    }
+    field(margin,margin+stride-1,1)
+    // Keep the existing flat collision boxes on untouched verges.
+    if (road.soil.revisions[id]) {
+      field(0,margin,2)
+      field(margin+stride-1,columns-1,2)
+    }
     for (const s of road.paving) if (Math.floor(s.z / span) === id)
       body.addShape(new Box(new Vec3(t.paverWidth / 2, 0.5, t.paverLength / 2)),
         new Vec3(s.x, -0.46, s.z - center))
@@ -105,30 +130,8 @@ export class Stones {
     this.#sync()
   }
 
-  // A single tapered static support per heap. Raise sleepers clear of
-  // newly added soil before waking them, including a stack put there first.
-  heap(index: number, removed: number) {
-    const old = this.#heaps.get(index)
-    if (old) this.#world.removeBody(old)
-    const scale = heapScale(removed)
-    const h = t.heapHeight * scale, r = t.heapWidth * scale / 2
-    const z = heapZ(index)
-    const heap = new Body({
-      position: new Vec3(t.heapX, h / 2, z),
-      shape: new Cylinder(r * 0.22, r * 1.08, h, 10),
-    })
-    this.#world.addBody(heap)
-    this.#heaps.set(index, heap)
-    for (const body of this.#bodies.values()) {
-      body.updateAABB()
-      const { lowerBound: lo, upperBound: hi } = body.aabb
-      const gap = Math.hypot(Math.max(lo.x - t.heapX, t.heapX - hi.x, 0), Math.max(lo.z - z, z - hi.z, 0))
-      if (gap > r * 1.08) continue
-      body.position.y += h - (old ? old.position.y * 2 : 0)
-      body.aabbNeedsUpdate = true
-      body.wakeUp()
-      this.#active = true
-    }
+  soilChanged(id: number) {
+    this.#dirty.add(id)
   }
 
   rock(b: Boulder) {
@@ -157,7 +160,7 @@ export class Stones {
     const side = (b.capacity - b.remaining) % 2 ? -1 : 1
     const scale = rockScale(b)
     const z = b.z + side * (t.boulderRadius * scale + t.stoneLength / 2 + 0.03)
-    // Shed off the road-facing edge, away from the dirt heaps.
+    // Shed off the road-facing edge, with seeded lateral variation.
     const x = Math.sign(b.x) * (t.boulderX + 0.68 * Math.sin(id * 2.4))
     const body = this.#release(id, x, z, t.boulderHeight * scale * 0.55)
     body.velocity.x = Math.sign(b.x) * (0.82 + 1.55 * Math.cos(id * 4.5))
@@ -184,9 +187,10 @@ export class Stones {
   }
 
   #release(id: number, x: number, z: number, top: number) {
-    const heap = this.#heaps.get(heapIndex(z))
-    if (heap && Math.hypot(x - t.heapX, z - heap.position.z) < t.heapWidth / 2 + t.stoneLength / 2)
-      top = Math.max(top, heap.position.y * 2)
+    if (this.#soil && Math.abs(x)<=extent && z>=0 && z<=end) {
+      const i = soilIndex({x,z})
+      if (this.#soil.depth[i]) top=Math.max(top,this.#soil.base[i]+this.#soil.depth[i])
+    }
     for (const rock of this.#rocks.values()) {
       const dist = Math.hypot(x - rock.position.x, z - rock.position.z)
       if (dist < t.boulderRadius * (2 * rock.position.y / t.boulderHeight) + t.stoneLength / 2) top = Math.max(top, rock.position.y * 2)
@@ -241,6 +245,7 @@ export class Stones {
 
   advance(road: Road, elapsedMs: number) {
     if (!(elapsedMs > 0 && Number.isFinite(elapsedMs))) return
+    this.#soil=road.soil
     this.#remainder += elapsedMs
     const ticks = Math.floor(this.#remainder / t.stepMs)
     this.#remainder -= ticks * t.stepMs
@@ -249,7 +254,7 @@ export class Stones {
       for (const body of this.#bodies.values()) {
         if (body.sleepState === Body.SLEEPING) continue
         const { x, z } = body.position
-        if (Math.abs(x) > half + t.stoneLength) continue
+        if (Math.abs(x) > (road.soil.landed ? extent : half) + t.stoneLength) continue
         const id = Math.floor(z / span)
         for (let j = id - 1; j <= id + 1; j++) this.#support(j, road)
       }

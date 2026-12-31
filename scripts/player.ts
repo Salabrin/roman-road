@@ -2,7 +2,8 @@ import { advance, apply, plantAt, stoneAt } from '../src/rules/road.ts'
 import type { Road, Order } from '../src/rules/road.ts'
 import { cells, inside, patch, rockFace, sample, stride, step } from '../src/rules/bed.ts'
 import type { Point } from '../src/rules/bed.ts'
-import { walkingSpeed } from '../src/rules/paving.ts'
+import { cover } from '../src/rules/soil.ts'
+import { walkingSpeed, readiness } from '../src/rules/paving.ts'
 import { tuning as t } from '../src/tuning.ts'
 
 // Work along the strip in alternating sweeps. Return to the visible
@@ -23,7 +24,7 @@ export function trace(r: Road, from: number, end: number, ram: boolean) {
   const last = stride*(Math.round(end/step)+1)
   let trapped
   for (let i=first;i<last;i++) {
-    if (ram ? r.bed.firmness[i] === 1 : r.bed.depth[i] === t.firmDepth) continue
+    if (ram ? r.bed.firmness[i] === 1 : r.bed.depth[i] === t.firmDepth && !cover(r,cells[i])) continue
     const p = cells[i]
     const rock = r.buried.find(s => rockFace(s,p))
     if (rock && stoneAt(r,p)) {
@@ -49,7 +50,7 @@ export function player(road: Road, timed = false) {
   let orders = 0, ms = 0, speed: number = t.speed, strokes = 0, prints = 0
   const feet = { x: 0, z: -2.7 }
   function spend(job: keyof typeof times, duration: number) {
-    if (timed || road.bed.active.size) advance(road,duration)
+    if (timed || road.bed.active.size || road.soil.active.size || road.soil.flights.length) advance(road,duration)
     times[job] += duration
     ms += duration
   }
@@ -83,11 +84,8 @@ export function player(road: Road, timed = false) {
       approach(s)
       spend('lifting',1400)
       send({tool:'hands', target:'loose', id:s.id})
-      const point = { x: 3.12, z: 0.5 + stock.size * 0.91, y: 0 }
-      // Use the other shoulder where an outcrop would tip a stored
-      // stone back onto the working surface.
-      if (road.boulders.some(b => Math.hypot(b.x-point.x,b.z-point.z) < t.boulderRadius+t.stoneLength))
-        point.x = -3
+      // Store the finds behind the start, away from both spoil banks.
+      const point = { x: (stock.size%9-4)*0.88, z: -0.78 - Math.floor(stock.size/9)*0.92, y: 0 }
       approach(point,t.placeRadius-0.01)
       spend('carrying',1400)
       send({tool:'hands', target:'toss', from:feet, point})
@@ -98,14 +96,22 @@ export function player(road: Road, timed = false) {
     clear(end)
     spend('digging',750)
     function work(point: Point, press: boolean) {
-      approach(point)
       if (press) {
+        approach(point)
         const holdMs = Math.round((road.green+t.zoneWidth/2)*t.meterMs)
         spend('ramming',holdMs)
         send({tool:'rammer',point,holdMs,timeMs:ms})
         prints++
         spend('ramming',t.fastBeatMs)
       } else {
+        // Work outward. Near a rock, angle the throw past the nearer end
+        // instead of building a pile in the narrow gap beside the bed.
+        let sign=point.x<0 ? -1:1
+        const rock=road.boulders.find(b=>sign*b.x>0 && Math.abs(b.z-point.z)<2.2)
+        if(rock && Math.abs(point.x)<0.35) sign=-sign
+        const tilt=rock && sign*rock.x>0 ? (point.z<rock.z?-1:1) * Math.min(1,Math.abs(point.x)*0.64) : 0
+        const reach=Math.min(1.5,Math.abs(point.x)+0.06)
+        approach({x:point.x-sign*reach,z:point.z-tilt*reach},0)
         send({tool:'spade',point,from:{...feet},timeMs:ms})
         strokes++
         spend('digging',t.strokeMs)
@@ -122,9 +128,23 @@ export function player(road: Road, timed = false) {
           work(p,press)
         }
       }
+      // Compare both acceptance rules on the same ground after the first
+      // rolling pass, before the bot goes back for individual traces.
+      if (press && timed) {
+        for(let z=from+t.paverLength/2;z<end;z+=t.paverLength)
+          for(let x=-t.paverWidth;x<=t.paverWidth;x+=t.paverWidth) {
+            const a=readiness(road,{x,z})
+            if(a.total-a.ready<=1) beforeOld++
+            if(!a.high && a.ready>=t.readyShare*a.total) beforeNew++
+          }
+      }
+      if (!press) spend('digging',t.throwMs+t.castMs)
       for(let n=0;;n++) {
         const p = trace(road,from,end,press)
-        if (!p) break
+        if (!p) {
+          if (!press && road.soil.flights.length) {spend('digging',t.throwMs+t.castMs);continue}
+          break
+        }
         if (n>3000 || !inside(p)) throw Error('Stuck '+JSON.stringify(p))
         work(p,press)
       }
@@ -142,6 +162,7 @@ export function player(road: Road, timed = false) {
   function nearest(point: Point) {
     return road.boulders.reduce((a,b) => Math.abs(a.z-point.z) < Math.abs(b.z-point.z) ? a : b)
   }
+  let forgiven=0, beforeOld=0, beforeNew=0
   function lay(point: Point) {
     if (!road.loose.length) mine(nearest(point))
 
@@ -151,6 +172,8 @@ export function player(road: Road, timed = false) {
     send({ tool: 'hands', target: 'loose', id: stone.id })
     approach(point)
     spend('laying',1400)
+    const {total,ready}=readiness(road,point)
+    if (total-ready>1) forgiven++
     send({ tool: 'hands', target: 'pave', point })
   }
   function pave(from: number, end: number, scattered = false) {
@@ -166,5 +189,5 @@ export function player(road: Road, timed = false) {
       lay(p)
     }
   }
-  return { clear, prepare, lay, mine, pave, stats: () => ({ orders, ms, times, strokes, prints }) }
+  return { clear, prepare, lay, mine, pave, stats: () => ({ orders, ms, times, strokes, prints, forgiven, beforeOld, beforeNew }) }
 }
