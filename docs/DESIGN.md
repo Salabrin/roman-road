@@ -24,7 +24,7 @@ The work is irregular (D15). Plants grow where they grow, and digging and rammin
 
 Each job has its own hand action, and the four must feel different from each other. The actions being tried are in the [stage 1 note](stages/1/NOTE.md) (A3).
 
-Stone comes out of the ground (D16, D19): digging uncovers stones, you carry each one to the tile's pile, and they are what you lay. A tile always yields enough to pave itself. There is no cutting, quarry or hauling.
+Stone comes out of the ground (D16, D19): digging uncovers stones, you carry each one out and put it down beside the trench, and they are what you lay (D23). Each tile yields as many stones as it has slots. There is no cutting, quarry or hauling.
 
 The dirt you dig is thrown aside into a bank by the road (D18). It is only seen; nothing is ever done with it.
 
