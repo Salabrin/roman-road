@@ -1,8 +1,8 @@
 import { advance, apply } from '../src/rules/road.ts'
 import type { Road } from '../src/rules/road.ts'
 import { launch, cover, soilIndex, points } from '../src/rules/soil.ts'
-import { covered } from '../src/rules/paving.ts'
-import { sample, patch } from '../src/rules/bed.ts'
+import { covered, readiness } from '../src/rules/paving.ts'
+import { sample, patch, stride, step, cells, update } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
 import { player, trace } from './player.ts'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
@@ -13,6 +13,24 @@ export function prepare(r: Road, camera: FreeCamera) {
   const kind = location.hash.slice(1)
   if (!kind) return
   const bot = player(r)
+  if(kind.startsWith('patch-')){
+    // Controlled starting samples, same geometry and size at both
+    // elevations. Every change after this setup goes through controls.
+    const digging=kind.includes('dig')
+    bot.prepare(6.3,9.9,!digging)
+    const z=kind.endsWith('shade')?6.3:8.1
+    const seed=(x:number,depth:number)=>{
+      patch({x,z},step,step,i=>{
+        r.bed.depth[i]=depth
+        r.bed.firmness[i]=0
+        update(r.bed,i)
+      })
+    }
+    seed(0.375,t.firmDepth-(digging?0.14:0))
+    seed(-0.45,t.firmDepth-(digging?0.18:0))
+    camera.position.set(-0.45,t.eye,z+1.52)
+    camera.rotation.x=0.91
+  }
   if(kind==='glance'){
     bot.prepare(0,3.6)
     const a=r.loose[0]
@@ -84,7 +102,7 @@ export function prepare(r: Road, camera: FreeCamera) {
     // Show the lip on the sunward side without the earlier casts over it.
     bot.prepare(18,21.6,false)
     timeMs=r.ready.rammer
-    stamp(0.42,18.28)
+    stamp(-1.35,18.08)
     stamp(-1.26,7.42)
     for (const [x,z] of [[0.6,7.2],[1.45,7.24],[0.78,7.93],[1.56,8.08]]) stamp(x,z)
   }
@@ -138,9 +156,62 @@ export function observe(r: Road, camera: FreeCamera, scene: Scene, aim: () => an
       const depth=cover(r,q)
       if (depth && (!dirty || depth>dirty.depth)) dirty={...q,y:r.soil.base[soilIndex(q)]+depth,depth}
     })
-    return { x,z, eye:camera.position.y, bump, volume:r.soil.landed, dirty, soiled:soiled.length, flights:r.soil.flights, point,target,offer,inReach, held:r.held, green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<(location.hash ? 15 : 5.4)),
+    const center=sample({x:0.375,z:location.hash.endsWith('shade')?6.3:8.1})
+    const done=location.hash.includes('dig')?r.bed.depth[center]===t.firmDepth:r.bed.firmness[center]===1
+    return { patch:done,puffs:(window as any).lastPuffs,x,z, eye:camera.position.y, bump, volume:r.soil.landed, dirty, soiled:soiled.length, flights:r.soil.flights, point,target,offer,inReach, held:r.held, green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<(location.hash ? 15 : 5.4)),
       buried:r.buried.filter(s=>s.z<14), loose:r.loose, b:r.boulders[0], count:r.paving.length,
       dig:location.hash ? undefined : next(false),ram:location.hash ? undefined : next(true) }
+  }, measure() {
+    const p=aim().offer
+    if(!p) throw Error('No paving offer')
+    const {ready,total,high}=readiness(r,p)
+    let max=0, shallow=0, loose=0, soil=0, tall=0
+    const faults=new Set<number>()
+    patch(p,t.paverWidth/2,t.paverLength/2,(i,q)=>{
+      const d=cover(r,q)
+      const gap=t.firmDepth-r.bed.depth[i]
+      const h=Math.max(Math.abs(gap+d),Math.abs(t.firmDepth+r.bed.heights[i]+d))
+      max=Math.max(h,max)
+      if(d>0) soil++
+      if(h>t.bumpLimit+1e-8) tall++
+      if(gap>1e-8 || d>t.thinFilm+1e-8) shallow++
+      else if(r.bed.firmness[i]<1) loose++
+      else return
+      faults.add(i)
+    })
+    // Measure the full connected patch even where it extends outside
+    // the offered stone, so an unfinished edge isn't called an island.
+    const groups=[]
+    const visited=new Set<number>()
+    for(const seed of faults){
+      if(visited.has(seed)) continue
+      const group=[seed]
+      visited.add(seed)
+      let edge=false,peak=0,landed=0
+      let left=cells[seed].x,right=left,first=cells[seed].z,last=first
+      for(const i of group){
+        const {x,z}=cells[i]
+        left=Math.min(left,x)
+        right=Math.max(right,x)
+        first=Math.min(first,z)
+        last=Math.max(last,z)
+        if(faults.has(i)){
+          const d=cover(r,cells[i])
+          peak=Math.max(peak,t.firmDepth-r.bed.depth[i]+d,t.firmDepth+r.bed.heights[i]+d)
+          landed=Math.max(landed,d)
+        }
+        for(let dz=-1;dz<=1;dz++) for(let dx=-1;dx<=1;dx++){
+          const j=i+dz*stride+dx
+          if(!cells[j] || Math.abs(cells[j].x-x)>step*1.1){edge=true;continue}
+          if(visited.has(j)) continue
+          if(r.bed.depth[j]>=t.firmDepth && cover(r,cells[j])<=t.thinFilm && r.bed.firmness[j]===1) continue
+          visited.add(j)
+          group.push(j)
+        }
+      }
+      if(peak>t.bumpLimit || group.length>9) groups.push({edge,peak,landed,width:right-left+step,length:last-first+step})
+    }
+    return {x:p.x,z:p.z,reason:p.reason,ready,total,high,tall,shallow,loose,soil,max,groups}
   }, bank() {
     let mass=0, moment=0
     let peak={x:0,z:0,y:0}

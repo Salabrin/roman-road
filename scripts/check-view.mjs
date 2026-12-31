@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
-const root = 'artifacts/fix13/'
+const root = 'artifacts/fix14/'
 const plain = process.argv.includes('--static')
 const width = Number(process.env.WIDTH || 1280)
 const height = width === 1024 ? 768 : width === 1920 ? 1080 : 720
@@ -22,7 +22,7 @@ if (!plain) await build({
     name: 'observe', enforce: 'pre',
     transform(code, id) {
       if (!id.endsWith('/src/main.ts')) return
-      return code.replace('  feedback.restore()', '  const startFrame=performance.now();feedback.restore()')
+      return code.replace('  for(const p of puffs)', '  window.lastPuffs=puffs;for(const p of puffs)').replace('  feedback.restore()', '  const startFrame=performance.now();feedback.restore()')
         .replace('  scene.render()', `
           scene.render()
           if(location.hash.includes('speed')) (window.stats??=[]).push([document.timeline.currentTime,performance.now()-startFrame,road.biteSeed,road.bed.active.size])
@@ -32,9 +32,9 @@ if (!plain) await build({
         landscape(material)
       `) + `\nobserve(road,camera,scene,aim)
         window.glancing=()=>!!stroke?.glance
-        if(location.hash==='#ground') window.inspectSoil=(x,z,pitch,dist,clods)=>{
+        if(location.hash==='#ground' || location.hash.startsWith('#patch-')) window.inspectSoil=(x,z,pitch,dist,clods)=>{
           camera.position.set(x,t.eye,z-dist)
-          camera.rotation.set(pitch,0,0)
+          camera.rotation.set(pitch,dist<0 ? Math.PI : 0,0)
           if(clods) effects.scatter(performance.now()-820,{x,z},road.biteSeed)
         }`
     },
@@ -147,7 +147,7 @@ try {
       }})
     }
   })
-  const stamp = 'Stage 1 · 14 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
+  const stamp = 'Stage 1 · 15 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
   async function open(scene='') {
     if(scene) await page.goto('about:blank')
     await page.goto(host+'/stage/index.html'+scene)
@@ -301,15 +301,57 @@ try {
         } else await shot(name)
       }
     }
+    else if(process.argv.includes('--patches')){
+      for(const job of ['dig','ram']) for(const light of ['day','shade']) {
+        const scene='patch-'+job+'-'+light
+        await open('#'+scene)
+        await tick(240000)
+        const z=light==='day'?8.1:6.3
+        const capture=async (stage,above)=>{
+          await page.evaluate(args=>window.inspectSoil(...args),[0,z,above?1.56:light==='day'?0.85:0.95,above?0:-1.52])
+          for(let n=0;n<6;n++) await tick(100)
+          await shot(scene+'-'+stage+'-'+(above?'above':'stand'))
+        }
+        await tool(job==='dig'?2:3)
+        await capture('before',true)
+        await capture('before',false)
+        const pitch=Math.atan2((await read()).eye+(job==='dig'?0.2:0.36),1.52)
+        await page.evaluate(([z,angle])=>window.inspectSoil(-0.45,z,angle,-1.52),[z,pitch])
+        await tick(100)
+        const before=await read()
+        await input('down')
+        if(job==='ram') await tick(Math.round((before.green+0.1)*tuning.meterMs))
+        await input('up')
+        await tick(job==='dig'?165:140)
+        await tick(55)
+        await shot(scene+'-puff')
+        const after=await read()
+        console.log(scene,before.patch,after.patch,after.puffs)
+        assert.equal(before.patch,false)
+        assert.equal(after.patch,true)
+        assert.ok(after.puffs.some(p=>Math.abs(p.x-0.375)<0.05))
+        await tick(1200)
+        await tool(4)
+        await capture('after',false)
+        await capture('after',true)
+      }
+    }
     else if (process.argv.includes('--ground')) {
       await open('#ground')
       await tool(4)
-      for(const [name,x,z] of [['bite',-1.28,1.1],['three',1.05,1.17],['hole',1.08,3.4],['layers',1.14,3.65],['buried',-1.42,3.44],['print',-1.26,7.42],['prints',1.1,7.58],['looks',0,9.34],['shade',0,18.24]]) {
+      for(const [name,x,z] of [['bite',-1.28,1.1],['three',1.05,1.17],['hole',1.08,3.4],['layers',1.14,3.65],['buried',-1.42,3.44],['print',-1.26,7.42],['prints',1.1,7.58],['looks',0,9.34],['shade',-0.96,18.08]]) {
         for(const above of [false,true]){
           await page.evaluate(args=>window.inspectSoil(...args),
-            [x,z,above?1.56:name==='layers'?1.16:0.905,above?0: name==='layers'?0.93:1.58,!above && ['bite','three','hole'].includes(name)])
+            [x,z,above?1.56:name==='layers'?1.16:0.905,above?0:name==='shade'?-1.58:name==='layers'?0.93:1.58,!above && ['bite','three','hole'].includes(name)])
           for(let j=0;j<5;j++) await tick(100)
-          await shot(name+(above?'-above':'-stand'))
+          const view=name+(above?'-above':'-stand')
+          await shot(view)
+          if(['looks','shade','print','prints'].includes(name)){
+            await page.evaluate(()=>document.body.style.filter='grayscale(1)')
+            await tick(20)
+            await shot(view+'-grey')
+            await page.evaluate(()=>document.body.style.filter='')
+          }
         }
       }
     }
@@ -317,7 +359,9 @@ try {
     else if (speed || process.argv.includes('--dig-speed')) await measure()
     else if (process.argv.includes('--outline')) await outlines()
     else if (plain && !process.argv.includes('--smoke')) {
-      const moves = JSON.parse(await readFile(width===1920 ? root+'inputs-1280.json' : file,'utf8'))
+      const tapeFile = process.argv.includes('--sweep') ? root+'sweep-'+width+'.json'
+        : width===1920 ? root+'inputs-1280.json' : file
+      const moves = JSON.parse(await readFile(tapeFile,'utf8'))
       for(const event of moves) {
         if(width===1920 && event[0]==='move') {
           event[1]+=320
@@ -338,6 +382,10 @@ try {
     throw e
   }
   async function play(){
+    const regular=process.argv.includes('--sweep')
+    const measured=regular || process.argv.includes('--offers')
+    const gaps=process.argv.includes('--gaps')
+    const traces=regular ? 0 : measured ? gaps ? 175 : width===1024 ? 185 : 155 : 900
     let state = await read()
     const b = state.b
     async function clear(list) {
@@ -363,7 +411,7 @@ try {
       await tick(1400)
       for(const s of (await read()).loose.filter(s=>Math.abs(s.x)<2.7)) {
         await lift(s)
-        await focus({x:-3.05,z:0.4+lifted++*0.88})
+        await focus({x:-3.05,z:(regular?-2:0.4)+lifted++*0.88})
         await click(600)
         assert.equal((await read()).held,null)
       }
@@ -373,7 +421,7 @@ try {
     const dig = async (p, d=0.13, n=1)=>{
       await tool(2)
       const q=p.depth ? {...p,x:clamp(p.x,-2.37,2.37),z:clamp(p.z,0.03,35.97)} : goal(p)
-      await stand(q.x-Math.abs(d),q.z)
+      await stand(q.x-(regular?Math.sign(q.x):1)*Math.abs(d),q.z)
       const a=await aim(q.x,q.z,q.y)
       await input('down')
       for(let j=1;j<n;j++) {
@@ -386,9 +434,15 @@ try {
       if((await read()).loose.some(s=>Math.abs(s.x)<2.7)) await collect()
       return a
     }
-    const cuts=sweep(0,3.6,false).sort((a,b)=>a.x-b.x || a.z-b.z)
+    // Fixed, overlapping sweeps from the middle out. The route never
+    // reads the trace location to direct either tool.
+    const lanes=[]
+    for(let i=0;i<6;i++) for(const sign of [1,-1]) for(let j=0;j<16;j++) {
+      lanes.push({x:sign*(0.2+i*0.39),z:(j+0.5)*0.26})
+    }
+    const cuts=regular ? lanes : sweep(0,3.6,false).sort((a,b)=>a.x-b.x || a.z-b.z)
     for (const [i,p] of cuts.entries()){
-      await dig(p,0.11,2)
+      await dig(p,0.11,regular?3:2)
       if(i===5) await snap('digging')
       if(i===2) { await tick(100); await snap('flight') }
       if(i%15===0) console.log('cut',i)
@@ -397,11 +451,11 @@ try {
     // small to hit directly between the stone and a slumped face.
     const first=state.buried[0]
     for (const dz of [-0.46,0.46]) for (const dx of [0,-0.31,0.31]) {
-      if (lifted) break
+      if (lifted || regular) break
       await dig({x:first.x+dx,z:first.z+dz},0.12,2)
     }
     let last, repeat=0
-    for(let i=0;i<900;i++){
+    for(let i=0;i<traces;i++){
       state=await read()
       if (!state.dig) {
         if (state.flights.length) {await tick(1100);continue}
@@ -416,18 +470,21 @@ try {
       const a=await dig(p,repeat%2?-0.12:0.13)
       if(i%10===0 || repeat>6) console.log('dig',i,p.x,p.z,a.target?.kind,lifted)
     }
-    assert.ok(lifted>=1)
-    assert.ok(!(await read()).dig)
+    if(!measured){
+      assert.ok(lifted>=1)
+      assert.ok(!(await read()).dig)
+    }
     console.log('Dug',lifted)
     await tool(3)
     const stamps = sweep(0,3.6,true)
     for(let i=0;i<100;i++) {
       state=await read()
-      if(!state.ram) break
+      if(!state.ram || (measured && i>=stamps.length)) break
+      if(gaps && (i===2 || i===10)) continue
       const p=stamps[i]??state.ram
       await focus({...goal(p),y:-0.392})
       await input('down')
-      if(i===0) {
+      if(i===0 && !regular) {
         await tick(300)
         await snap('late')
         await tick(tuning.meterMs-300)
@@ -442,12 +499,14 @@ try {
       }
       if(i===3) await snap('ramming')
     }
-    assert.ok(!(await read()).ram)
+    if(!measured) assert.ok(!(await read()).ram)
     console.log('Rammed')
-    await stand(0,0.7)
-    await look(0,0.68)
-    await snap('in-bed')
-    assert.ok((await read()).eye<tuning.eye-0.32)
+    if(!measured){
+      await stand(0,0.7)
+      await look(0,0.68)
+      await snap('in-bed')
+      assert.ok((await read()).eye<tuning.eye-0.32)
+    }
     await tool(5)
     await stand(b.x+2.35,b.z)
     await aim(b.x,b.z,0.44)
@@ -460,6 +519,29 @@ try {
     assert.ok(state.loose.length>=6)
     await snap('quarry')
     const places = Array.from({length:6},(_,i)=>({x:1.6*(i%3-1),z:0.9+1.8*Math.floor(i/3),y:-0.42}))
+    if(measured){
+      let failures=0
+      for(const p of places){
+        state=await read()
+        if(state.held===null) await lift(state.loose.toSorted((a,b)=>b.y-a.y)[0])
+        const hit=await focus(p,0.65)
+        const measurement=await page.evaluate(()=>window.measure())
+        await click(400)
+        const after=await read()
+        console.log('attempt',JSON.stringify({...measurement,held:after.held}))
+        if(hit.offer.reason) failures++
+        assert.equal(after.held!==null,!!hit.offer.reason)
+      }
+      console.log('Refusals',failures,'of',places.length)
+      if(regular){
+        await stand(0,-1.7)
+        await look(0,0.51)
+        await snap('sweep-end')
+        assert.equal((await read()).count,6)
+        await writeFile(root+'sweep-'+width+'.json',JSON.stringify(tape))
+      }
+      return
+    }
     for (const [i,n] of [2,0,1,4,5,3].entries()) {
       state=await read()
       const stone=state.loose.toSorted((a,b)=>b.y-a.y)[0]

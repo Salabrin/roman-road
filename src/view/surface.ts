@@ -4,6 +4,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { Vector2 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
+import { clodMap } from './clods.ts'
 import { cells, rows, step, stride } from '../rules/bed.ts'
 import type { Road } from '../rules/road.ts'
 import { pavedAt } from '../rules/paving.ts'
@@ -16,11 +17,18 @@ function weights(x: number) {
   return [(1-x)**3/6, (4-6*x*x+3*x**3)/6, (1+3*x+3*x*x-3*x**3)/6, x**3/6]
 }
 const bound = (x: number, last: number) => Math.max(0,Math.min(last,x))
+// Amplify loose relief in the drawn mesh only. Contact marks, picking
+// and the shader use the same samples. Keep the structural floor intact.
+function bedHeight(road:Road,i:number) {
+  const b=road.bed
+  if(b.depth[i]<t.firmDepth || b.firmness[i]===1) return b.heights[i]
+  return b.heights[i]+1.55*b.relief[i]-0.031
+}
 function height(road: Road, col: number, row: number, wx: number[], wz: number[]) {
   let h = 0
   for (let j=0;j<4;j++) {
     const base = bound(row+j-1,t.along)*stride
-    for (let k=0;k<4;k++) h += road.bed.heights[base+bound(col+k-1,t.across)] * wx[k] * wz[j]
+    for (let k=0;k<4;k++) h += bedHeight(road,base+bound(col+k-1,t.across)) * wx[k] * wz[j]
   }
   return h
 }
@@ -51,6 +59,7 @@ const fragmentSource = `
   varying vec2 ground;
   uniform highp sampler2D soil;
   uniform sampler2D grain;
+  uniform sampler2D clods;
   uniform vec2 size;
   uniform float pitch;
   uniform float rowOffset;
@@ -106,10 +115,14 @@ const fragmentSource = `
     else earth+=steep*(.048*sin(41.*h+1.7*broad.y)+.045*smoothstep(.57,.61,layer));
     vec3 base=mix(earth,vec3(.975,.845,.625),pale);
     float firm=smoothstep(.82,.96,compact)*smoothstep(.44,.75,field.g);
-    base=mix(base,vec3(.38,.36,.303),firm);
+    float rough=thrown ? 1. : smoothstep(.46,.73,field.g)*(1.-firm);
+    vec4 lumps=texture2D(clods,ground/3.2);
+    vec2 slopes=(lumps.rg-vec2(.502))*3.54;
+    normal=normalize(vec3(-grad.x-rough*slopes.x,1.,-grad.y-rough*slopes.y));
+    base*=1.-.085*firm;
     float sand=.16*crumbs.x+.085*grit.x+.09*broad.y-.12*smoothstep(.23,.46,crumbs.y);
     float mineral=.14*grit.y+.07*broad.x-.22*smoothstep(.24,.47,grit.z);
-    float textureLight=mix(sand,mineral,pale)*(1.-.5*compact);
+    float textureLight=mix(sand,mineral,pale)*(1.-.76*firm);
     float diffuse=dot(normal,normalize(vec3(-.62,.78,-.43)));
     float light=.56+.55*diffuse;
     // A raised lip on the sunward side shades the trench floor.
@@ -118,16 +131,15 @@ const fragmentSource = `
       mix(texture2D(soil,sun/size).r,texture2D(soil,(sun+vec2(1.,0.))/size).r,f.x),
       mix(texture2D(soil,(sun+vec2(0.,1.))/size).r,texture2D(soil,(sun+1.)/size).r,f.x),f.y)-h;
     light*=1.-.28*smoothstep(.14,.35,wall);
-    float valley=thrown ? 0.85 : clamp((field.a+h)/.06,0.,1.);
-    light*=mix(.89+.20*valley,.87,compact);
+    light*=mix(1.,.92+.17*lumps.a-.36*lumps.b,rough);
     float printEdge=1.-smoothstep(.033,.09,field.a);
-    light-=.055*printEdge*compact;
+    light-=.023*printEdge*firm;
     gl_FragColor=vec4(base*(light+textureLight),1.);
   }`
 
 // Use the same spline and procedural grain for a sparse second surface.
 // Empty samples tuck underneath the exposed bed, paving or grass.
-function deposits(scene:Scene,road:Road,grain:RawTexture) {
+function deposits(scene:Scene,road:Road,grain:RawTexture,clods:RawTexture) {
   const layer=road.soil
   const data=new Float32Array(layer.depth.length*4)
   const half=weights(0.5)
@@ -140,9 +152,9 @@ function deposits(scene:Scene,road:Road,grain:RawTexture) {
       Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
     image.wrapU=image.wrapV=Constants.TEXTURE_CLAMP_ADDRESSMODE
     const mat=new ShaderMaterial('deposits',scene,{vertexSource,fragmentSource},{
-      attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain']
+      attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain','clods']
     })
-    mat.setTexture('soil',image).setTexture('grain',grain).setVector2('size',new Vector2(columns,rows+5))
+    mat.setTexture('clods',clods).setTexture('soil',image).setTexture('grain',grain).setVector2('size',new Vector2(columns,rows+5))
       .setFloat('rowOffset',apronRows-offset+2).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
     const mesh=new Mesh('spoil',scene)
     mesh.metadata={kind:'ground',index:id}
@@ -214,7 +226,7 @@ for (let r=0;r<rows*subdivisions;r++) for (let c=0;c<width-1;c++) {
 
 export function surface(scene: Scene, road: Road) {
   const material = new ShaderMaterial('soil',scene,{vertexSource,fragmentSource},{
-    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain'],
+    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain','clods'],
   })
   const data = new Float32Array(cells.length*4)
   const soil = RawTexture.CreateRGBATexture(data,stride,t.along+1,scene,false,false,
@@ -227,10 +239,13 @@ export function surface(scene: Scene, road: Road) {
   })
   const grain = RawTexture.CreateRGBATexture(texels,256,256,scene,true,false,Constants.TEXTURE_TRILINEAR_SAMPLINGMODE)
   grain.wrapU = grain.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
-  material.setTexture('soil',soil).setTexture('grain',grain)
+  const relief=clodMap(seed)
+  const clods=RawTexture.CreateRGBATexture(relief.pixels,relief.size,relief.size,scene,true,false,Constants.TEXTURE_TRILINEAR_SAMPLINGMODE)
+  clods.wrapU=clods.wrapV=Constants.TEXTURE_WRAP_ADDRESSMODE
+  material.setTexture('clods',clods).setTexture('soil',soil).setTexture('grain',grain)
     .setVector2('size',new Vector2(stride,t.along+1)).setFloat('rowOffset',0).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
 
-  const overlay=deposits(scene,road,grain)
+  const overlay=deposits(scene,road,grain,clods)
   const {bed} = road
   const strips = Array.from(bed.revisions,(_,id)=>{
     const mesh = new Mesh('bed',scene)
@@ -243,7 +258,7 @@ export function surface(scene: Scene, road: Road) {
       if (drawn === bed.revisions[id]) return false
       for (let r=0;r<=rows;r++) for (let c=0;c<stride;c++) {
         const i = (id*rows+r)*stride+c
-        data[i*4] = bed.heights[i]
+        data[i*4] = bedHeight(road,i)
         data[i*4+1] = Number(bed.depth[i]>=t.firmDepth)
         data[i*4+2] = bed.firmness[i]
         data[i*4+3] = bed.impression[i]
@@ -255,7 +270,7 @@ export function surface(scene: Scene, road: Road) {
         scan.fill(0)
         for (let k=0;k<4;k++) {
           const start = bound(Math.floor(v)+k-1,t.along)*stride
-          for (let c=0;c<stride;c++) scan[c] += wz[k]*bed.heights[start+c]
+          for (let c=0;c<stride;c++) scan[c] += wz[k]*bedHeight(road,start+c)
         }
         for (let c=0;c<width;c++) {
           const i = 3*(r*width+c), col = Math.floor(c/subdivisions)

@@ -89,6 +89,20 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
       })
     } })
   }
+  function puff(start:number,at:Point,dig:boolean){
+    const y=surfaceHeight(road,at.x,at.z)
+    const bits=Array.from({length:7},(_,i)=>shape(material,crumb(i%2?'#e7b97e':'#b37a48')))
+    flights.push({start,duration:t.dustMs,bits,update(p){
+      bits.forEach((bit,i)=>{
+        const a=2*Math.PI*i/bits.length
+        const d=0.025+p*(dig?0.13:0.18)
+        const h=dig ? 0.1+0.36*p-0.44*p*p : 0.03+0.09*Math.sin(p*Math.PI)
+        bit.position.set(at.x+d*Math.sin(a),y+h,at.z+d*Math.cos(a))
+        bit.rotation.x=p*5+i
+        bit.scaling.setAll((0.055+0.015*(i%3))*(1-p))
+      })
+    }})
+  }
   function animate(now: number) {
     throwing()
     for (let i=clods.length-1;i>=0;i--) if (!clods[i].move(now-clods[i].start)) {
@@ -104,5 +118,5 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
       flights.splice(i, 1)
     }
   }
-  return { scatter, dust, animate }
+  return { scatter, dust, puff, animate }
 }

@@ -114,7 +114,9 @@ function aim() {
 function work(order: Order) {
   const removed = order.tool === 'hands' && order.target === 'paved'
     ? road.paving.find(p => p.id === order.id) : undefined
-  if (!apply(road, order)) return false
+  const puffs:Point[]=[]
+  if (!apply(road, order, puffs)) return false
+  for(const p of puffs) effects.puff(performance.now(),p,order.tool==='spade')
   for (const stone of road.loose) if (!loose.has(stone.id)) {
     loose.set(stone.id, drawLoose(material, stone))
     if (order.tool === 'spade') refresh(stone.z)
