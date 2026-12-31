@@ -6,8 +6,8 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { PickWithRay } from '@babylonjs/core/Culling/ray'
-import { tools } from './content.ts'
-import { advance, apply, next, start } from './rules/road.ts'
+import { sequence, tools } from './content.ts'
+import { advance, apply, finished, greenHit, next, start } from './rules/road.ts'
 import type { Order } from './rules/road.ts'
 import { tuning as t } from './tuning.ts'
 import { sample } from './rules/bed.ts'
@@ -17,7 +17,8 @@ import { updateSurface } from './view/surface.ts'
 import { drawTile, drawLoose, moveLoose, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
-import { hud } from './view/hud.ts'
+import { cues, sound, unlockSound } from './view/feedback.ts'
+import { completed, hud } from './view/hud.ts'
 import './style.css'
 
 const canvas = document.querySelector('canvas')!
@@ -39,7 +40,21 @@ landscape(material)
 const tiles = road.tiles.map((_, i) => drawTile(material, road, i))
 const pose = hands(camera, material)
 
-const effects = earth(material)
+const effects = earth(material, camera)
+const feedback = cues(material, tiles)
+const progress = tiles.map(() => 0)
+function announce(now: number) {
+  for (const [id, tile] of road.tiles.entries()) {
+    const step = sequence.indexOf(next(tile))
+    // Clearing a returned stone should not award the same cue twice.
+    if (step <= progress[id]) continue
+    progress[id] = step
+    if (step === 2) effects.finishHeap(id, tile.bed.removed)
+    feedback.flash(id, now)
+    sound('finish')
+    completed(id, step - 1, now, finished(road) === road.tiles.length)
+  }
+}
 const loose = new Map<number, ReturnType<typeof drawLoose>>()
 const keys = new Set<string>()
 let tool = tools[0] as typeof tools[number]
@@ -50,7 +65,9 @@ let fallback = window !== window.top && (window.origin === 'null' ||
   (frame instanceof HTMLIFrameElement && frame.hasAttribute('sandbox') && !frame.sandbox.contains('allow-pointer-lock')))
 let drag: { x: number, y: number } | undefined
 let pressing = false
+let raisedAt: number | undefined
 type Stroke = {
+  holdMs: number, hard: boolean,
   tool: 'spade' | 'rammer', start: number, landed: boolean, tile: number, point: Point, distance: number
 }
 let stroke: Stroke | undefined
@@ -65,13 +82,16 @@ function aim() {
   const position = hit?.pickedPoint
   const point = position ? { x: position.x, y: position.y, z: position.z } : undefined
   const distance = hit?.distance ?? Infinity
-  return { target, point, distance, inReach: distance <= t.reach }
+  const nearFeet = !!point && point.y < t.eye && distance <= t.reach &&
+    Math.hypot(point.x - camera.position.x, point.z - camera.position.z) <= t.placeRadius
+  return { target, point, distance, inReach: distance <= t.reach, nearFeet,
+    mesh: hit?.pickedMesh, position }
 }
 
 function work(order: Order) {
   if (!apply(road, order)) return false
   if (order.tool === 'billhook' || order.tool === 'hands') lastSwing = performance.now()
-  if (order.tool === 'hands' && order.target === 'drop') {
+  if (order.tool === 'hands' && order.target === 'toss') {
     const stone = road.loose.at(-1)!
     loose.set(stone.id, drawLoose(material, stone))
     return true
@@ -83,6 +103,7 @@ function work(order: Order) {
   }
   const tile = road.tiles[order.tile]
   if (order.tool === 'rammer' && next(tile) === 'ram') {
+    feedback.resetBed(tiles[order.tile][0])
     updateSurface(tiles[order.tile][0], tile.bed)
     return true
   }
@@ -93,13 +114,13 @@ function work(order: Order) {
   return true
 }
 
-function begin(now: number, hit: ReturnType<typeof aim>) {
+function begin(now: number, hit: ReturnType<typeof aim>, holdMs = 0) {
   const { target, inReach, point, distance } = hit
   if (stroke || !target || !point || !inReach || (tool !== 'spade' && tool !== 'rammer')) return
   if (now < road.ready[tool] || (target.kind !== 'ground' && !(tool === 'spade' && target.kind === 'exposed'))) return
   const tile = target.tile
   if (next(road.tiles[tile]) !== (tool === 'spade' ? 'dig' : 'ram')) return
-  stroke = { tool, tile, start: now, distance, landed: false, point: {
+  stroke = { tool, tile, holdMs, hard: tool === 'rammer' && greenHit(road, holdMs), start: now, distance, landed: false, point: {
     x: clamp(point.x, -t.width / 2, t.width / 2),
     z: clamp(point.z - tile * t.length, 0, t.length),
   } }
@@ -111,16 +132,18 @@ function land(action: Stroke, now: number) {
   const bed = road.tiles[tile].bed
   const before = bed.removed
   const at = new Vector3(point.x, bed.heights[sample(point)], point.z + tile * t.length)
-  if (!work({ tool, tile, point, timeMs: start })) return
-  if (tool === 'spade') effects.toss(now, at, tile, bed.removed, bed.removed - before)
+  if (!work({ tool, tile, point, timeMs: start, holdMs: action.holdMs })) return
+  if (tool === 'spade') effects.toss(start, tile, bed.removed, bed.removed - before)
   else {
     at.y = bed.heights[sample(point)]
-    effects.dust(now, at)
+    effects.dust(now, at, action.hard)
+    sound(action.hard ? 'hard' : 'ordinary')
   }
 }
 
 function release() {
   pressing = false
+  raisedAt = undefined
   drag = undefined
   stroke = undefined
 }
@@ -171,6 +194,7 @@ canvas.addEventListener('pointerdown', async e => {
     return
   }
   if (e.button !== 0) return
+  unlockSound()
   if (!locked() && !fallback) {
     try { await canvas.requestPointerLock() }
     catch { fallback = true }
@@ -178,24 +202,40 @@ canvas.addEventListener('pointerdown', async e => {
   }
 
   const hit = aim()
-  if (tool === 'spade' || tool === 'rammer') pressing = true
-  begin(performance.now(), hit)
+  const now = performance.now()
   const { target, point, inReach } = hit
+  if (tool === 'spade') {
+    pressing = true
+    begin(now, hit)
+  }
+  if (tool === 'rammer' && !stroke && inReach && target?.kind === 'ground' &&
+      next(road.tiles[target.tile]) === 'ram' && now >= road.ready.rammer) raisedAt = now
+  if (tool === 'hands' && road.held !== null &&
+      !(target?.kind === 'slot' && inReach && next(road.tiles[target.tile]) === 'lay')) {
+    const ray = camera.getForwardRay(camera.maxZ)
+    const sight = point ?? ray.origin.add(ray.direction.scale(camera.maxZ))
+    work({ tool, target: 'toss', from: camera.position, point: sight })
+    return
+  }
   if (!target || !inReach || !point) return
   const { tile, kind, index } = target
   if (tool === 'billhook' && kind === 'clump') work({ tile, tool, clump: index })
   if (tool !== 'hands') return
-  if (road.held !== null && kind !== 'slot') {
-    work({ tool, target: 'drop', point })
-    return
-  }
   if (kind === 'loose') work({ tool, target: kind, id: index })
   if (kind === 'exposed') work({ tool, target: kind, tile, id: index })
   if (kind === 'slot') work({ tool, target: kind, tile, index })
 })
 window.addEventListener('pointerup', e => {
   if (e.button === 2) drag = undefined
-  if (e.button === 0) pressing = false
+  if (e.button === 0) {
+    pressing = false
+    // At the far end the marker stays put. Only releasing commits a blow.
+    if (raisedAt !== undefined) {
+      const now = performance.now()
+      begin(now, aim(), now - raisedAt)
+      raisedAt = undefined
+    }
+  }
 })
 
 function walk(seconds: number) {
@@ -221,13 +261,17 @@ engine.runRenderLoop(() => {
   if (stroke) {
     const age = now - stroke.start
     const dig = stroke.tool === 'spade'
-    if (!stroke.landed && age >= (dig ? t.digContactMs : t.strikeMs)) land(stroke, now)
-    if (age >= (dig ? t.strokeMs : t.ramBeatMs)) stroke = undefined
+    if (!stroke.landed && age >= (dig ? t.digContactMs : stroke.hard ? t.fastStrikeMs : t.strikeMs)) land(stroke, now)
+    if (age >= (dig ? t.strokeMs : stroke.hard ? t.fastBeatMs : t.ramBeatMs)) stroke = undefined
   }
   const hit = aim()
   if (pressing && !stroke) begin(now, hit)
-  pose(tool, road.held, swingAt(now - lastSwing), stroke && { age: now - stroke.start, distance: stroke.distance })
+  const holding = raisedAt === undefined ? undefined : now - raisedAt
+  pose(tool, road.held, swingAt(now - lastSwing), stroke && { ...stroke, age: now - stroke.start }, holding)
   effects.animate(now)
-  hud(road, tool, hit.target, hit.inReach, locked(), fallback)
+  announce(now)
+  const cue = hud(road, tool, hit.target, hit.inReach, locked(), fallback, now, holding, hit.nearFeet)
+  feedback.update(now, cue.highlight ? hit.mesh as ReturnType<typeof drawLoose> : undefined,
+    cue.mark ? hit.position ?? undefined : undefined)
   scene.render()
 })

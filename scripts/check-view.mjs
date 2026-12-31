@@ -36,14 +36,14 @@ try {
   })
   page.on('pageerror', e => { console.log(e.stack); errors.push(e.message) })
   page.on('request', req => {
-    if (!req.url().startsWith(host + '/') || /\.wasm(?:[?#]|$)/i.test(req.url())) errors.push(req.url())
+    if (!req.url().startsWith(host + '/') || /\.(?:wasm|wav|mp3|ogg|flac|m4a)(?:[?#]|$)/i.test(req.url())) errors.push(req.url())
   })
   page.on('response', res => {
     if (/application\/wasm/i.test(res.headers()['content-type'])) errors.push(res.url())
   })
   page.setDefaultTimeout(5000)
   const wait = ms => page.waitForTimeout(ms)
-  const folder = speed ? 'artifacts/fix4/speed/' : 'artifacts/fix4/screens/'
+  const folder = speed ? 'artifacts/fix5/speed/' : 'artifacts/fix5/screens/'
   await mkdir(folder, { recursive: true })
   const shot = name => page.screenshot({ path: folder + name + '.png' })
   const mouse = page.mouse
@@ -60,11 +60,21 @@ try {
   }
 
   // Exercise right-drag looking in an opaque frame without pointer lock.
+  // Observe Web Audio at the browser boundary, including whether it
+  // actually runs after the user gesture. Do not change the graph.
+  await page.addInitScript(() => {
+    window.tones = []
+    const start = OscillatorNode.prototype.start
+    OscillatorNode.prototype.start = function (...args) {
+      window.tones.push({ type: this.type, state: this.context.state })
+      return start.apply(this, args)
+    }
+  })
   await page.goto(host)
   const frame = page.frameLocator('iframe')
   await frame.locator('#look').getByText(/Hold right/).waitFor()
   await frame.locator('canvas').hover()
-  await frame.locator('#hint').filter({ hasText: 'Move closer' }).waitFor()
+  await frame.locator('#hint').filter({ hasText: 'Step closer' }).waitFor()
   await mouse.click(640, 360)
   await wait(450)
   await mouse.down({ button: 'right' })
@@ -88,12 +98,13 @@ try {
   const active = page.locator('#aim.active')
   const count = page.locator('#count')
   const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
-  await hint.filter({ hasText: 'Move closer' }).waitFor()
+  await hint.filter({ hasText: 'Step closer' }).waitFor()
   assert.equal(await page.title(), 'Roman Road · One tile at a time')
-  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 06 · ' + commit)
+  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 07 · ' + commit)
   await wait(450)
   await page.clock.pauseAt(new Date(epoch.getTime() + 30000))
   await pair('start')
+  assert.deepEqual(await page.evaluate(() => window.tones), [])
   await mouse.click(640, 360)
   await page.waitForFunction(() => !!document.pointerLockElement, undefined, { polling: 50 })
   await advance(40)
@@ -163,6 +174,13 @@ try {
     await pair('heap-' + stage)
   }
   const carried = page.locator('#tool').filter({ hasText: 'Hands · Stone' })
+  async function notice(step, text) {
+    assert.equal(await page.locator('#jobs li.checked').count(), step)
+    assert.equal(await page.locator('#notice').isVisible(), true)
+    assert.match(await page.locator('#notice').innerText(), text)
+    await pair('finish-' + step)
+  }
+  let zone
   async function tile(id) {
     const base = id * tuning.length
     const { plants, stones } = layout.tiles[id]
@@ -177,6 +195,7 @@ try {
         if (!id && !i && !cut) await pair('clear')
       }
     }
+    if (!id) await notice(1, /Cleared.*dig/)
     console.log('Cleared')
     await mouse.wheel(0, 100)
     await wait(60)
@@ -191,23 +210,45 @@ try {
       const limit = Math.sqrt(tuning.reach ** 2 - tuning.eye ** 2)
       await stand(0, 0)
       await aim(0, limit + 0.12, 0, false)
-      await check('Move closer')
+      await check('Step closer')
+      assert.equal(await active.count(), 0)
+      await pair('outside')
       await aim(0, limit - 0.12)
-      await check('sweep')
+      await pair('inside')
+      await check('hold to dig')
       console.log('Corners and reach passed')
     }
     for (const row of [0.9, 2.7]) {
       const at = base + row
       await stand(-1.6, at - 0.8)
       await aim(-1.6, at)
-      await check('sweep')
+      await check('hold to dig')
+      if (!id && row === 0.9) {
+        // Watch one full stroke with the left shoulder in frame.
+        await stand(0.52, at)
+        await look(-Math.PI / 2, 0.69)
+        await mouse.down()
+        await mouse.up()
+        await advance(150)
+        await pair('drive')
+        await advance(105)
+        await pair('lever')
+        await advance(75)
+        await pair('lift')
+        await advance(20)
+        await shot('cast')
+        await advance(230)
+        await shot('flight')
+        await advance(228)
+        await shot('landing')
+        await advance(100)
+        await shot('landed')
+        await stand(0, at - 0.8)
+        await aim(0, at)
+      }
       await mouse.down()
-      for (let i = 0; i < 3; i++) {
-        if (!id && row === 0.9 && !i) {
-          await walk(0.64, 0)
-          await pair('dig')
-          await walk(0.96, 0)
-        } else if (i < 2) await walk(1.6, 0)
+      for (let i = !id && row === 0.9 ? 1 : 0; i < 3; i++) {
+        if (i < 2) await walk(1.6, 0)
         else await mouse.up() // releasing during the last stroke still finishes it
         await advance(i < 2 ? 100 : tuning.strokeMs + 100)
       }
@@ -227,9 +268,23 @@ try {
       await stand(stone.x, at - 0.92)
       await aim(stone.x, at, -0.13)
       await check('lift')
+      if (!id && !i) await pair('highlight')
       await click()
       assert.equal(await carried.count(), 1)
+      if (!id && i === stones.length - 1) await notice(2, /Dug.*ram/)
       if (!id && !i) {
+        await stand(3.25, -1.8)
+        await look(0, 0)
+        await check('toss')
+        await click()
+        await advance(160)
+        await shot('airborne')
+        await advance(1800)
+        await aim(3.25, -0.27, 0.2)
+        await check('lift')
+        await click()
+        assert.equal(await carried.count(), 1)
+        await stand(0, 0.1)
         await aim(0, 1, -0.36)
         await click()
         await advance(1800)
@@ -263,6 +318,7 @@ try {
       await click()
       assert.equal(await carried.count(), 1)
       await advance(1500)
+      await stand(3.22, -0.15)
       await aim(3.22, 0.93, 0.72)
       await shot('middle-removed')
       await click()
@@ -274,28 +330,50 @@ try {
       await stand(p.px, p.pz - 0.63)
       await aim(p.px, p.pz, -0.37)
       await check('hold')
-      await mouse.down()
-      if (!id && !i) {
-        let initial, partial
-        for (let j = 0; j < 26; j++) {
-          await advance(40)
-          const red = await bedFrame('held-' + j)
-          if (!j) initial = red
-          if (j === 8) await pair('impact')
-          if (j === 14) partial = red
-          if (j === 25) assert.ok(red < partial && partial < initial)
+      const green = i === 1 || i === 2
+      const monitor = !id && !i
+      const initial = monitor && await bedFrame('before')
+      let partial
+      for (let blow = 0; blow < (green ? 1 : 2); blow++) {
+        await mouse.down()
+        await advance(40)
+        assert.equal(await page.locator('#meter').isVisible(), true)
+        const current = await page.locator('#meter i').evaluate(el => parseFloat(el.style.left) / 100)
+        assert.notEqual(current, zone)
+        zone = current
+        if (monitor && !blow) {
+          await advance(tuning.meterMs + 400)
+          await advance(600)
+          assert.equal(await page.locator('#meter b').evaluate(el => el.style.left), '100%')
+          assert.equal(await page.evaluate(() => window.tones.filter(t => t.type === 'triangle').length), 0)
+          await pair('held-end')
+        }
+        if (green) {
+          const center = Math.round((zone + tuning.zoneWidth / 2) * tuning.meterMs)
+          await advance(center - (!id && i === 1 ? 60 : 40))
+          if (!id && i === 1) await pair('green')
         }
         await mouse.up()
-      } else if (!id && i === 1) {
-        await mouse.up()
-        await advance(tuning.ramBeatMs + 20)
-        await click()
-        await advance(tuning.ramBeatMs + 20)
-      } else {
-        await advance(tuning.strikeMs)
-        await advance(tuning.ramBeatMs - tuning.strikeMs)
-        await mouse.up()
-        await advance(tuning.ramBeatMs)
+        if (monitor) {
+          for (let j = 0; j < 14; j++) {
+            await advance(40)
+            await bedFrame('blow-' + blow + '-' + j)
+            if (!blow && j === 8) await pair('impact')
+          }
+          const red = await bedFrame('after-' + blow)
+          assert.equal(await page.evaluate(() => window.tones.filter(t => t.type === 'triangle').length), blow + 1)
+          if (!blow) partial = red
+          else assert.ok(red < partial && partial < initial)
+        } else {
+          await advance(green ? tuning.fastStrikeMs : tuning.strikeMs)
+          if (!id && i === 1) await pair('hard')
+          if (!id && i === areas.length - 1 && blow === 1) {
+            await advance(100)
+            await notice(3, /Rammed.*lay/)
+          }
+          await advance((green ? tuning.fastBeatMs : tuning.ramBeatMs) + 20)
+        }
+        assert.equal(await page.locator('#meter').isVisible(), false)
       }
       if (!id && i === 1) {
         await stand(0, base - 0.6)
@@ -315,7 +393,7 @@ try {
       await check('lift')
       await click()
       assert.equal(await carried.count(), 1)
-      await check('put down')
+      await check('set down|toss')
       const sx = (i % 3 - 1) * 1.6, sz = base + (i < 3 ? 0.9 : 2.7)
       await stand(sx, sz - 0.88)
       await aim(sx, sz, -0.4)
@@ -324,12 +402,20 @@ try {
       await click()
       assert.equal(await carried.count(), 0)
     }
+    if (!id) {
+      await notice(4, /Paved.*Clear/)
+      const tones = await page.evaluate(() => window.tones)
+      assert.ok(tones.every(t => t.state === 'running'))
+      assert.equal(tones.filter(t => t.type === 'sine').length, 4)
+      assert.equal(tones.filter(t => t.type === 'triangle').length, 6)
+      console.log('Four completion sounds, six blows')
+    }
     assert.equal(await count.innerText(), total + ' / 40 tiles')
     console.log('Paved', id + 1)
   }
   try {
     await click()
-    await check('Move closer')
+    await check('Step closer')
     await pair('reach')
     if (speed) {
       // Each finished tile keeps its six original stones loose on the
@@ -377,6 +463,8 @@ try {
       await stand(0, -2.65)
       await look(0, 0.31)
       await pair('road')
+      await advance(tuning.noticeMs)
+      assert.equal(await page.locator('#notice').isVisible(), false)
     }
     await key('Escape')
     await wait(60)

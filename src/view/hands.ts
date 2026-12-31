@@ -40,6 +40,9 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     box(edge, 0, 0, -0.032, t.spadeWidth, 0.083, 0.064),
     box('#485166', 0, 0.055, -0.39, 0.11, 0.09, 0.32),
     box(edge, 0, 0, -t.spadeHeight, t.spadeWidth, 0.096, 0.04))
+  const clod = shape(material, box('#a85a30', 0, 0.13, -0.23, 0.32, 0.2, 0.27, 0.14))
+  clod.parent = blade
+  clod.renderingGroupId = 1
   const grips = [-1, 1].map(side => shape(material,
     box(skin, 0, 0, 0, 0.16, 0.16, 0.16, side * 0.18),
     box('#f5af7a', -side * 0.06, 0.03, -0.067, 0.08, 0.09, 0.07, -side * 0.5)))
@@ -59,13 +62,14 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     mesh.rotation.set(-Math.asin(v.y / mesh.scaling.z), Math.atan2(v.x, v.z), 0)
   }
   const ease = (x: number) => x * x * (3 - 2 * x)
-  return (tool: Tool, held: number | null, swing: number, action?: { age: number, distance: number }) => {
+  return (tool: Tool, held: number | null, swing: number, action?: { age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
     const bare = tool === 'hands'
     const digging = tool === 'spade'
     const long = digging || tool === 'rammer'
     billhook.setEnabled(tool === 'billhook')
     pole.setEnabled(long)
     blade.setEnabled(digging)
+    clod.setEnabled(digging && !!action && action.age >= t.digContactMs && action.age < t.castMs)
     rammer.setEnabled(tool === 'rammer')
     left.setEnabled(!long)
     right.setEnabled(!long)
@@ -77,26 +81,42 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       const rest = new Vector3(0.75, -0.25, 1.84)
       const tip = rest.clone()
       const handle = new Vector3(0.46, -0.31, 0.72)
-      if (action) {
+      const raised = new Vector3(0.38, 0.55, 1.64)
+      let tilt = 0.58
+      if (raising !== undefined) {
+        tip.copyFrom(Vector3.Lerp(rest, raised, ease(Math.min(1, raising / t.liftMs))))
+        handle.y += 0.34 * (tip.y - rest.y)
+      } else if (action) {
         const { age, distance } = action
         const contact = new Vector3(0, 0, distance)
-        const raised = new Vector3(0.3, 0.47, 1.75)
         if (digging) {
-          const push = age / t.digContactMs
-          const pull = (age - t.digContactMs) / (t.strokeMs - t.digContactMs)
-          if (push <= 1) tip.copyFrom(Vector3.Lerp(rest, contact, ease(push)))
-          else {
-            tip.copyFrom(Vector3.Lerp(contact, rest, ease(pull)))
-            tip.y += 0.38 * Math.sin(Math.PI * pull)
-          }
+          // Drive along the sight line. Pivot the shaft around the buried
+          // blade, then lift the loaded blade and flick the soil clear.
+          const lever = new Vector3(0.05, 0.07, distance - 0.12)
+          const loaded = new Vector3(-0.36, 0.53, 1.53)
+          const drive = ease(Math.min(1, age / t.digContactMs))
+          const pry = ease(Math.max(0, Math.min(1, (age - t.digContactMs) / (t.leverMs - t.digContactMs))))
+          const lift = ease(Math.max(0, Math.min(1, (age - t.leverMs) / (t.castMs - t.leverMs))))
+          const back = ease(Math.max(0, (age - t.castMs) / (t.strokeMs - t.castMs)))
+          tip.copyFrom(Vector3.Lerp(rest, contact, drive))
+          tip.copyFrom(Vector3.Lerp(tip, lever, pry))
+          tip.copyFrom(Vector3.Lerp(tip, loaded, lift))
+          tip.copyFrom(Vector3.Lerp(tip, rest, back))
+          handle.y += (0.48 * drive - 0.86 * pry + 0.48 * lift) * (1 - back)
+          handle.x -= 0.21 * pry * (1 - back)
+          tilt += (0.28 * drive - 0.82 * pry) * (1 - back)
         } else {
-          const p = age / t.strikeMs
-          if (p < t.riseFraction) tip.copyFrom(Vector3.Lerp(rest, raised, ease(p / t.riseFraction)))
-          else if (p <= 1) tip.copyFrom(Vector3.Lerp(raised, contact, ((p - t.riseFraction) / (1 - t.riseFraction)) ** 2))
-          else tip.copyFrom(Vector3.Lerp(contact, rest, ease((age - t.strikeMs) / (t.ramBeatMs - t.strikeMs))))
+          const strike = action.hard ? t.fastStrikeMs : t.strikeMs
+          const beat = action.hard ? t.fastBeatMs : t.ramBeatMs
+          const height = Math.min(1, (action.holdMs ?? 0) / t.liftMs)
+          const start = Vector3.Lerp(rest, raised, ease(height))
+          const rise = 0.46 * strike * (1 - height)
+          if (age < rise) tip.copyFrom(Vector3.Lerp(start, raised, ease(age / rise)))
+          else if (age <= strike) tip.copyFrom(Vector3.Lerp(raised, contact, ((age - rise) / (strike - rise)) ** 2))
+          else tip.copyFrom(Vector3.Lerp(contact, rest, ease((age - strike) / (beat - strike))))
+          handle.y += 0.34 * (tip.y - rest.y)
         }
         handle.x -= 0.07 * (1 - tip.x / rest.x)
-        handle.y += 0.34 * (tip.y - rest.y)
       }
       const axis = tip.subtract(handle)
       const end = handle.subtract(axis.normalizeToNew().scale(0.08))
@@ -106,7 +126,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       if (digging) {
         // Angle the blade below the shaft, keeping the socket on its end.
         const socket = axis.normalizeToNew().scale(0.39)
-        head.rotation.x += 0.58
+        head.rotation.x += tilt
         const dir = new Vector3(Math.sin(head.rotation.y) * Math.cos(head.rotation.x),
           -Math.sin(head.rotation.x), Math.cos(head.rotation.y) * Math.cos(head.rotation.x))
         head.position.addInPlace(dir.scale(0.39).subtract(socket))

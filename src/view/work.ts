@@ -1,3 +1,5 @@
+import { heapScale } from '../rules/bed.ts'
+import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -7,7 +9,7 @@ import { box, shape, taper } from './shapes.ts'
 const fraction = (x: number) => Math.min(1, Math.max(0, x))
 const smooth = (x: number) => x * x * (3 - 2 * x)
 
-export function earth(material: StandardMaterial) {
+export function earth(material: StandardMaterial, camera: FreeCamera) {
   const heaps = new Map<number, Mesh>()
   const flights: { start: number, duration: number, bits: Mesh[], update: (p: number) => void }[] = []
   function heap(tile: number) {
@@ -25,35 +27,39 @@ export function earth(material: StandardMaterial) {
     }
     return mesh
   }
-  function toss(start: number, from: Vector3, tile: number, volume: number, amount: number) {
+  function toss(start: number, tile: number, volume: number, amount: number) {
     const pile = heap(tile)
     const capacity = t.width * t.length * (t.depth + t.looseRelief)
-    const scale = Math.cbrt(volume / capacity)
+    const scale = heapScale(volume)
+    let from: Vector3 | undefined
     const size = t.clodSize * Math.min(1, Math.cbrt(amount / (capacity / t.slots)))
     const bits = Array.from({ length: t.clods }, (_, i) =>
       shape(material, box(i % 2 ? '#82412a' : '#b56632', 0, 0, 0, size, size, size)))
-    flights.push({ start: start + t.throwDelayMs, duration: t.throwMs, bits, update(p) {
+    flights.push({ start: start + t.castMs, duration: t.throwMs, bits, update(p) {
+      if (p > 0) from ??= Vector3.TransformCoordinates(new Vector3(-0.32, 0.55, 1.45), camera.getWorldMatrix())
+      const origin = from ?? camera.position
       bits.forEach((bit, i) => {
         const u = fraction(p * (1 + 0.18 * i / bits.length))
         const z = pile.position.z + t.heapWidth * scale * 0.09 * Math.sin(i * 5)
         bit.setEnabled(p > 0)
-        bit.position.set(from.x + (t.heapX - from.x) * u,
-          from.y * (1 - u) + t.heapHeight * scale * u + 4 * u * (1 - u) * t.throwHeight * (1 + i * 0.04),
-          from.z + (z - from.z) * u)
+        bit.position.set(origin.x + (t.heapX - origin.x) * u,
+          origin.y * (1 - u) + t.heapHeight * scale * u + 4 * u * (1 - u) * t.throwHeight * (1 + i * 0.04),
+          origin.z + (z - origin.z) * u)
         bit.rotation.set(i + 5 * u, 6 * u, i)
-        bit.scaling.setAll(1 - smooth(fraction((u - 0.85) / 0.15)))
+        bit.scaling.setAll((i === 0 ? 1.65 : 0.79) * (1 - smooth(fraction((u - 0.96) / 0.04))))
       })
       if (p === 1) pile.scaling.setAll(Math.max(scale, pile.scaling.y))
     } })
   }
-  function dust(start: number, at: Vector3) {
-    const bits = Array.from({ length: t.dustCount }, (_, i) =>
+  function dust(start: number, at: Vector3, hard: boolean) {
+    const strength = hard ? 1.45 : 1
+    const bits = Array.from({ length: Math.round(t.dustCount * strength) }, (_, i) =>
       shape(material, taper(i % 2 ? '#d99c62' : '#efc28b', 0, 0, 0, t.dustSize, t.dustSize * 0.63, t.dustSize)))
     flights.push({ start, duration: t.dustMs, bits, update(p) {
       bits.forEach((bit, i) => {
         const angle = 2 * Math.PI * i / bits.length
-        const r = t.ramWidth * 0.7 + t.dustRadius * p * (0.75 + 0.22 * Math.sin(i * 5))
-        bit.position.set(at.x + r * Math.cos(angle), at.y + t.dustSize + p * t.dustHeight, at.z + r * Math.sin(angle))
+        const r = t.ramWidth * 0.7 + t.dustRadius * strength * p * (0.75 + 0.22 * Math.sin(i * 5))
+        bit.position.set(at.x + r * Math.cos(angle), at.y + t.dustSize + p * t.dustHeight * strength, at.z + r * Math.sin(angle))
         bit.rotation.z = i + p
         bit.scaling.setAll((1 - p) * (1 + 0.35 * Math.cos(i)))
       })
@@ -69,5 +75,8 @@ export function earth(material: StandardMaterial) {
       flights.splice(i, 1)
     }
   }
-  return { toss, dust, animate }
+  function finishHeap(tile: number, volume: number) {
+    heap(tile).scaling.setAll(heapScale(volume))
+  }
+  return { toss, dust, animate, finishHeap }
 }

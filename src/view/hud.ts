@@ -1,4 +1,5 @@
-import { jobs, tools } from '../content.ts'
+import { tuning as t } from '../tuning.ts'
+import { jobs, sequence, tools } from '../content.ts'
 import type { Tool } from '../content.ts'
 import { dug } from '../rules/bed.ts'
 import { next, finished } from '../rules/road.ts'
@@ -11,6 +12,22 @@ const toolKey = element('#tool b'), toolName = element('#tool span')
 const count = element('#count'), hint = element('#hint'), look = element('#look')
 const aim = element('#aim')
 
+const meter = element('#meter'), green = element('#meter i'), marker = element('#meter b')
+const notice = element('#notice'), title = element('#jobs strong')
+const steps = words.steps.map(name => {
+  const row = document.createElement('li')
+  row.textContent = name
+  element('#jobs ol').append(row)
+  return row
+})
+let tileId = 0, until = 0
+
+export function completed(id: number, step: number, now: number, final: boolean) {
+  tileId = id
+  until = now + t.noticeMs
+  label(notice, final ? words.complete : words.notices[step])
+}
+
 declare const __COMMIT__: string
 element('small').textContent = words.stamp + ' · ' + __COMMIT__
 
@@ -19,7 +36,21 @@ function label(node: HTMLElement, value: string) {
 }
 
 export function hud(road: Road, tool: Tool, target: Target | undefined, inReach: boolean,
-  locked: boolean, fallback: boolean) {
+  locked: boolean, fallback: boolean, now: number, holding: number | undefined, nearFeet: boolean) {
+  meter.hidden = holding === undefined
+  if (holding !== undefined) {
+    green.style.left = road.green * 100 + '%'
+    green.style.width = t.zoneWidth * 100 + '%'
+    marker.style.left = Math.min(1, holding / t.meterMs) * 100 + '%'
+  }
+  notice.hidden = now >= until
+  if (target && target.tile >= 0 && (notice.hidden || inReach)) tileId = target.tile
+  label(title, words.tile(tileId + 1))
+  const step = sequence.indexOf(next(road.tiles[tileId]))
+  steps.forEach((row, i) => {
+    const status = i < step ? 'checked' : i === step ? 'current' : ''
+    if (row.className !== status) row.className = status
+  })
   const total = finished(road)
   const held = road.held !== null
   label(toolKey, String(tools.indexOf(tool) + 1))
@@ -33,18 +64,19 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   const kind = target?.kind
   const stone = kind === 'exposed' || kind === 'loose'
   const carrying = tool === 'hands' && held
-  const canDrop = carrying && !!kind && kind !== 'slot'
+  const pave = carrying && kind === 'slot' && job === 'lay'
   const canLift = !held && stone && tool === 'hands'
   const needed = tools.find(key => jobs[key] === job)
   const wantsLift = job === 'dig' && tile && (tile.blocked || tile.stones.some(s => s.place === 'exposed')) &&
     (tool === 'hands' || kind === 'exposed' || (dug(tile.bed) && !tile.stones.some(s => s.place === 'buried')))
-  const usable = job === 'clear' ? kind === 'clump' : job === 'lay' ? held && kind === 'slot'
-    : kind === 'ground' && !wantsLift
-  aim.classList.toggle('active', inReach && !!(canLift || canDrop || (usable && needed === tool)))
+  const work = needed === tool && kind === 'ground' && !wantsLift && (job === 'dig' || job === 'ram')
+  const usable = canLift || (carrying && kind !== 'slot') || pave || work ||
+    (job === 'clear' && tool === 'billhook' && kind === 'clump')
+  aim.classList.toggle('active', inReach && !!usable)
   let line: string
   if (total === road.tiles.length) line = words.complete
-  else if (target && !inReach && (tile || stone || carrying)) line = words.closer
-  else if (carrying) line = kind === 'slot' && job === 'lay' ? words.slot : words.drop
+  else if (target && !inReach && (pave || (!carrying && (tile || stone)))) line = words.closer
+  else if (carrying) line = pave ? words.slot : nearFeet ? words.place : words.toss
   else if (canLift) line = words.lift
   else if (kind === 'loose') line = words.toHands
   else if (!job) line = words.aim
@@ -55,4 +87,5 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   else if (job === 'clear' && kind === 'clump' && tile!.plants[target.index].cuts > 1) line = words.large
   else line = words[job]
   label(hint, line)
+  return { highlight: inReach && (stone || kind === 'clump'), mark: work && inReach }
 }

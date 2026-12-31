@@ -69,7 +69,8 @@ export function finishDig(bed: Bed) {
     const edgeX = i % stride === 0 || i % stride === t.across
     const edgeZ = i < stride || i >= count - stride
     bed.removed += (bed.heights[i] + t.depth) * area * (edgeX ? 0.5 : 1) * (edgeZ ? 0.5 : 1)
-    bed.heights[i] = Math.fround(-t.depth - 1e-7)
+    // Float32 rounds 0.32 toward zero. Keep the stored sample at least that deep.
+    bed.heights[i] = -t.depth - 1e-7
   }
   bed.dug = count
 }

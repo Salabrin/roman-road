@@ -116,7 +116,10 @@ export class Stones {
     this.#world.addBody(heap)
     this.#heaps.set(tile, heap)
     for (const body of this.#bodies.values()) {
-      if (Math.hypot(body.position.x - t.heapX, body.position.z - z) > r + t.stoneLength) continue
+      body.updateAABB()
+      const { lowerBound: lo, upperBound: hi } = body.aabb
+      const gap = Math.hypot(Math.max(lo.x - t.heapX, t.heapX - hi.x, 0), Math.max(lo.z - z, z - hi.z, 0))
+      if (gap > r * 1.08) continue
       body.position.y += h - (old ? old.position.y * 2 : 0)
       body.aabbNeedsUpdate = true
       body.wakeUp()
