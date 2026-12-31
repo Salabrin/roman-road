@@ -7,7 +7,7 @@ What the director decided, in his words, and what the planner only assumed. A pr
 | # | Date | Subject | His words | What it means |
 |---|---|---|---|---|
 | D1 | 2026-12-31 | Setting | "You are a Roman road builder in the times of the Roman Empire." | Brief, "Decided". |
-| D2 | 2026-12-31 | The job | "The job is to clear the ground, flatten it out, dig it out, then lay stones (or similar)." | Four jobs in that order. |
+| D2 | 2026-12-31 | The job | "The job is to clear the ground, flatten it out, dig it out, then lay stones (or similar)." | Four jobs. The order was changed by D14. |
 | D3 | 2026-12-31 | Roads | "You build roads between settlements." | |
 | D4 | 2026-12-31 | After a road | "Completed roads then require maintenance and security." | Decided features; they begin after v1 (see D6). |
 | D5 | 2026-12-31 | Hiring | "You start by hand-building the road, then hire people (or animals) to take over those jobs." | |
@@ -19,6 +19,9 @@ What the director decided, in his words, and what the planner only assumed. A pr
 | D11 | 2026-12-31 | Workers in v1 | "Agreed" | To: hired locals with stand-in names, no slavery, legion soldiers left until later. |
 | D12 | 2026-12-31 | Everything else | "We'll settle the rest as we proceed" | Art and the AI-art rule, size and price, timing of maintenance and security, and the name stay open. |
 | D13 | 2026-12-31 | Roles | "You plan and review. You do not build stages unless I say so." "Do not start other agents, chats or models." | |
+| D14 | 2026-12-31 | Job order | "Doesn't make sense to me to flatten the ground before digging" and, to the proposed order clear, dig, ram, lay stone: "That's fine, just needs to make logical sense and match the known history" | The order is clear, dig, ram, lay stone. "Level" becomes "ram": compacting the dug bed. Sources in [ROAD-CONSTRUCTION](reference/ROAD-CONSTRUCTION.md). The game's order of work must make sense and match known history. |
+| D15 | 2026-12-31 | Irregular work | "make the work a bit less regular (i.e. random placement of plants to remove, ground deformation that isn't node based, etc.)" | Plants are placed irregularly. Digging and ramming shape the ground where the player works, not at fixed spots. |
+| D16 | 2026-12-31 | Where stone comes from | Chose "Dig up stones, lay them as found" on the planner's card, after asking whether "you collect the stones - as you're digging, you encounter stones and need to remove them, and then cut them into tiles" | Digging uncovers stones; the player lifts them out and lays them. No cutting job in v1. Cutting stays an open idea for after v1. |
 
 ## Assumed
 
