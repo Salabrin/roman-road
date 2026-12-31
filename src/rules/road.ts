@@ -1,33 +1,24 @@
 import { supply } from './supply.ts'
 import { Stones } from './stones.ts'
-import { ground } from '../content.ts'
 import { tuning as t } from '../tuning.ts'
-import { cells, places, placeAt, dug, finishDig, finishRam, firm, makeGround, measure, ram, sample, scoop } from './bed.ts'
-import type { Point } from './bed.ts'
+import { brush, exposure, heapIndex, inside, makeGround, rockFace, sample } from './bed.ts'
+import type { Point, Embedded } from './bed.ts'
+import { fit, footprint, pavedAt } from './paving.ts'
 
-type Stone = Point & { id: number, place: 'buried' | 'exposed' }
-
-export function scatter(random: () => number, count: number, margin: number, gap: number) {
+export function scatter(random: () => number, count: number, margin: number, gap: number, from: number, prior: Point[]) {
   const spots: Point[] = []
+  const near = prior.filter(p => p.z >= from - gap)
+  const start = Math.max(from, margin), end = Math.min(from + t.supplySpan, t.length - margin)
   for (let attempt = 0; spots.length < count && attempt < t.scatterAttempts; attempt++) {
     const x = (random() - 0.5) * (t.width - 2 * margin)
-    const z = margin + random() * (t.length - 2 * margin)
-    if (spots.every(p => Math.hypot(x - p.x, z - p.z) >= gap)) spots.push({ x, z })
+    const z = start + random() * (end - start)
+    if (near.every(p => Math.hypot(x - p.x, z - p.z) >= gap)) {
+      near.push({ x, z })
+      spots.push({ x, z })
+    }
   }
   if (spots.length < count) throw new RangeError('Scatter attempt limit reached for ' + count + ' spots')
   return spots
-}
-
-function newTile(random: () => number, tile: number, bed: ReturnType<typeof makeGround>) {
-  const count = t.plantsMin + Math.floor(random() * (1 + t.plantsMax - t.plantsMin))
-  const plants = scatter(random, count, t.plantMargin, t.plantGap).map(p => {
-    const roll = random()
-    const size = roll < t.smallChance ? 0 : roll < 1 - t.largeChance ? 1 : 2
-    return { ...p, size: t.plants[size].size, cuts: Number(t.plants[size].cuts) }
-  })
-  const stones: Stone[] = scatter(random, t.slots, t.stoneMargin, t.stoneGap)
-    .map((p, i) => ({ ...p, id: tile * t.slots + i, place: 'buried' }))
-  return { ground, plants, stones, revision: 0, pendingRam: false, slots: Array<number | null>(t.slots).fill(null), bed: bed(tile, random() * 2 * Math.PI) }
 }
 
 const nextSeed = (state: number) => (Math.imul(1664525, state) + 1013904223) >>> 0
@@ -38,16 +29,28 @@ export function start(seed: number) {
     state = nextSeed(state)
     return state / 4294967296
   }
+  const count = (min: number, max: number) => min + Math.floor(random() * (1 + max - min))
   const physics = new Stones()
-  const groundGrid = makeGround()
-  const tiles = Array.from({ length: t.tiles }, (_, i) => newTile(random, i, groundGrid))
-  const boulders = supply(tiles, random)
+  const bed = makeGround(random() * 2 * Math.PI)
+  const plants: (Point & { cuts: number, size: number })[] = []
+  const buried: Embedded[] = []
+  for (let i = 0; i < t.length / t.supplySpan; i++) {
+    const from = i * t.supplySpan
+    for (const p of scatter(random, count(t.plantsMin, t.plantsMax), t.plantMargin, t.plantGap, from, plants)) {
+      const roll = random()
+      plants.push({ ...p, ...t.plants[roll < t.smallChance ? 0 : roll < 1 - t.largeChance ? 1 : 2] })
+    }
+    for (const p of scatter(random, count(t.buriedMin, t.buriedMax), t.stoneMargin, t.stoneGap, from, buried)) {
+      const y = -t.stoneHeight / 2 - t.coverMin - random() * (t.coverMax - t.coverMin)
+      buried.push({ ...p, id: buried.length, y, tilt: (2 * random() - 1) * t.maxTilt, exposure: 0 })
+    }
+  }
+  const boulders = supply(buried, random)
   for (const b of boulders) physics.rock(b)
   const road = {
-    seed, tiles, boulders,
-    randomState: state,
-    green: 0,
-    held: null as number | null,
+    seed, plants, bed, buried, boulders, paving: [] as (Point & { id: number })[],
+    heaps: new Float64Array(t.length / t.heapSpacing),
+    randomState: state, green: 0, held: null as number | null,
     physics, loose: physics.loose,
     ready: { spade: 0, rammer: 0, pick: 0 },
   }
@@ -70,100 +73,29 @@ export function greenHit(road: Road, holdMs: number) {
 }
 
 export type Road = ReturnType<typeof start>
-export type Tile = Road['tiles'][number]
 export type Order =
   | { tool: 'pick', first: number, timeMs: number }
-  | { tool: 'billhook', tile: number, clump: number }
-  | { tool: 'spade', tile: number, point: Point, timeMs: number }
-  | { tool: 'rammer', holdMs: number, tile: number, point: Point, timeMs: number }
-  | { tool: 'hands', target: 'exposed', tile: number, id: number }
-  | { tool: 'hands', target: 'loose', id: number }
+  | { tool: 'billhook', clump: number }
+  | { tool: 'spade', point: Point, timeMs: number }
+  | { tool: 'rammer', holdMs: number, point: Point, timeMs: number }
+  | { tool: 'hands', target: 'loose' | 'paved', id: number }
   | { tool: 'hands', target: 'toss', from: Point, point: Point & { y: number } }
-  | { tool: 'hands', target: 'slot', tile: number, index: number }
+  | { tool: 'hands', target: 'pave', point: Point }
 
-export function readings(tile: Tile) {
-  return [tile.plants.every(p => !p.cuts), dug(tile.bed), firm(tile.bed), !tile.slots.includes(null)]
+export function plantAt(road: Road, p: Point) {
+  return road.plants.findIndex(a => a.cuts && (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2)
 }
 
-export function finished(road: Road) {
-  return road.tiles.filter(tile => !tile.slots.includes(null)).length
-}
-
-export function plantAt(tile: Tile, p: Point) {
-  return tile.plants.findIndex(a => a.cuts && (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2)
-}
-
-function covers(p: Point, x: number, z: number) {
-  return Math.abs(x - p.x) <= t.stoneWidth / 2 && Math.abs(z - p.z) <= t.stoneLength / 2
-}
-
-// Only inspect stones close to this tile when masking an entire brush.
-function blockers(road: Road, id: number) {
-  const offset = id * t.length
-  const exposed = road.tiles[id].stones.filter(s => s.place === 'exposed')
-  const loose = road.loose.filter(s => Math.abs(s.x) < t.width / 2 + t.stoneWidth &&
-    s.z >= offset - t.stoneLength && s.z <= offset + t.length + t.stoneLength)
-  return (p: Point) => exposed.find(s => covers(p, s.x, s.z)) ?? loose.find(s => covers(p, s.x, s.z - offset))
-}
-
-export function stoneAt(road: Road, id: number, p: Point) {
-  return blockers(road, id)(p)
-}
-
-export function level(tile: Tile, index: number) {
-  return places[index].every(i => tile.bed.soil[i] <= -t.depth && tile.bed.firmness[i] === 1)
-}
-
-export function readyPlace(road: Road, id: number, index: number) {
-  const tile = road.tiles[id]
-  if (!tile || tile.slots[index] !== null || !level(tile, index)) return false
-  const blocked = blockers(road, id)
-  return places[index].every(i => plantAt(tile, cells[i]) < 0 && !blocked(cells[i]))
-}
-
-function changed(road: Road, id: number) {
-  road.tiles[id].revision++
-  road.physics.changed(id)
-}
-
-// Refresh the other owner of a changed edge, even when the change came
-// from threshold cleanup or lifting an obstruction after the stroke.
-function tidy(road: Road, id: number, worked = false) {
-  const tile = road.tiles[id], bed = tile.bed
-  const before = bed.removed, firmBefore = bed.firm
-  if (worked) {
-    measure(bed)
-    if (bed.firm > firmBefore) tile.pendingRam = true
-    if (bed.removed > before) tile.pendingRam = false
-  }
-  const roots = (i: number) => plantAt(tile, cells[i]) >= 0
-  const covered = blockers(road, id)
-  if (finishDig(bed, i => roots(i) || !!covered(cells[i]))) measure(bed)
-  for (const stone of tile.stones)
-    if (bed.soil[sample(stone)] <= -t.uncoverDepth) stone.place = 'exposed'
-  if (tile.pendingRam) {
-    const blocked = blockers(road, id)
-    if (finishRam(bed, i => roots(i) || !!blocked(cells[i]))) measure(bed)
-    tile.pendingRam = !firm(bed) && bed.firm >= cells.length * t.firmFraction
-  }
-  if (before !== bed.removed) road.physics.heap(id, bed.removed)
-  if (worked || before !== bed.removed || firmBefore !== bed.firm) changed(road, id)
-  const { nearChanged, farChanged } = bed
-  bed.nearChanged = bed.farChanged = false
-  if (nearChanged && id > 0) tidy(road, id - 1, true)
-  if (farChanged && id + 1 < road.tiles.length) tidy(road, id + 1, true)
+export function stoneAt(road: Road, p: Point) {
+  return road.loose.find(s => Math.abs(s.z - p.z) < t.stoneLength && footprint(s)(p)) ??
+    road.buried.find(s => {
+      const face = rockFace(s, p)
+      return face && road.bed.depth[sample(p)] >= -face.top
+    })
 }
 
 export function advance(road: Road, elapsedMs: number) {
-  // A rolling stone can uncover a protected sample mid-frame. Resolve
-  // cleanup on the same fixed physics tick regardless of frame batching.
-  const pending: number[] = []
-  for (const [id, { bed, pendingRam }] of road.tiles.entries()) {
-    if ((!dug(bed) && bed.dug >= cells.length * t.dugFraction) || pendingRam) pending.push(id)
-  }
-  road.physics.advance(road.tiles, elapsedMs, pending.length ? () => {
-    for (const id of pending) tidy(road, id)
-  } : undefined)
+  road.physics.advance(road, elapsedMs)
 }
 
 function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
@@ -172,29 +104,21 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
     road.held = null
     return true
   }
-  if (order.target === 'slot') {
-    const tile = road.tiles[order.tile]
-    if (!tile || road.held === null || !readyPlace(road, order.tile, order.index)) return false
-    tile.slots[order.index] = road.held
-    changed(road, order.tile)
+  if (order.target === 'pave') {
+    const { x, z, reason } = fit(road, order.point)
+    if (road.held === null || reason) return false
+    road.paving.push({ x, z, id: road.held })
+    road.physics.changed(z, t.paverLength / 2)
     road.held = null
     return true
   }
   if (road.held !== null) return false
-  if (order.target === 'exposed') {
-    const tile = road.tiles[order.tile]
-    if (!tile) return false
-    const i = tile.stones.findIndex(s => s.id === order.id && s.place === 'exposed')
+  if (order.target === 'paved') {
+    const i = road.paving.findIndex(p => p.id === order.id)
     if (i < 0) return false
-    tile.stones.splice(i, 1)
-    tidy(road, order.tile)
-    changed(road, order.tile)
-  } else {
-    const stone = road.loose.find(s => s.id === order.id)
-    if (!stone || !road.physics.take(order.id)) return false
-    const near = Math.floor(stone.z / t.length)
-    for (let i = near - 1; i <= near + 1; i++) if (road.tiles[i]) tidy(road, i)
-  }
+    const [p] = road.paving.splice(i, 1)
+    road.physics.changed(p.z, t.paverLength / 2)
+  } else if (!road.physics.take(order.id)) return false
   road.held = order.id
   return true
 }
@@ -214,43 +138,43 @@ export function apply(road: Road, order: Order): boolean {
     return true
   }
   if (order.tool === 'hands') return useHands(road, order)
-  const tile = road.tiles[order.tile]
-  if (!tile) return false
   if (order.tool === 'billhook') {
-    const plant = tile.plants[order.clump]
+    const plant = road.plants[order.clump]
     if (!plant?.cuts) return false
     plant.cuts--
-    tidy(road, order.tile)
-    changed(road, order.tile)
     return true
   }
 
   const { tool, timeMs, point } = order
-  if (!Number.isFinite(timeMs) || timeMs < road.ready[tool]) return false
-  if (!(Math.abs(point.x) <= t.width / 2 && point.z >= 0 && point.z <= t.length) ||
-      tile.slots[placeAt(point)] !== null || plantAt(tile, point) >= 0) return false
+  if (!Number.isFinite(timeMs) || timeMs < road.ready[tool] || !inside(point) ||
+      pavedAt(road, point) || plantAt(road, point) >= 0 || stoneAt(road, point)) return false
   const ramming = tool === 'rammer'
-  if (ramming && (stoneAt(road, order.tile, point) || !Number.isFinite(order.holdMs) || order.holdMs < 0)) return false
+  if (ramming && (!Number.isFinite(order.holdMs) || order.holdMs < 0)) return false
   const hard = ramming && greenHit(road, order.holdMs)
   const radius = ramming ? t.ramRadius : t.digRadius
-  const first = point.z < radius && order.tile > 0 ? order.tile - 1 : order.tile
-  const last = point.z > t.length - radius && order.tile + 1 < road.tiles.length ? order.tile + 1 : order.tile
-  const worked: number[] = []
-  for (let id = first; id <= last; id++) {
-    const target = road.tiles[id]
-    const local = { x: point.x, z: point.z + (order.tile - id) * t.length }
-    const roots = (i: number) => plantAt(target, cells[i]) >= 0
-    const blocked = blockers(road, id)
-    const moved = ramming
-      ? ram(target.bed, local, id !== first, hard ? t.greenPower : 1, i => roots(i) || !!blocked(cells[i]))
-      : scoop(target.bed, local, id !== first, road.tiles[0].bed.phase, roots)
-    if (moved) worked.push(id)
-  }
-  if (!worked.length) return false
-  for (const id of worked) tidy(road, id, true)
+  const nearby = (p: Point) => Math.abs(p.z - point.z) < radius + t.paverLength / 2
+  const roots = road.plants.filter(p => p.cuts && nearby(p))
+  const rocks = road.buried.filter(nearby)
+  const loose = road.loose.filter(nearby).map(footprint)
+  const paving = road.paving.filter(nearby)
+  const { moved, volume } = brush(road.bed, point, ramming ? hard ? t.greenPower : 1 : 0, rocks, p =>
+    roots.some(a => (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2) ||
+    loose.some(covers => covers(p)) || paving.some(a =>
+      Math.abs(a.x - p.x) <= t.paverWidth / 2 && Math.abs(a.z - p.z) <= t.paverLength / 2))
+  if (!moved) return false
+  road.physics.changed(point.z, radius)
   if (ramming) {
     road.ready.rammer = timeMs + (hard ? t.fastBeatMs : t.ramBeatMs)
     moveGreen(road)
-  } else road.ready.spade = timeMs + t.strokeMs
+  } else {
+    road.ready.spade = timeMs + t.strokeMs
+    const i = heapIndex(point.z)
+    road.heaps[i] += volume
+    road.physics.heap(i, road.heaps[i])
+    for (const s of rocks) if (exposure(road.bed, s)) {
+      road.buried.splice(road.buried.indexOf(s), 1)
+      road.physics.unearth(s)
+    }
+  }
   return true
 }

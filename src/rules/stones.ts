@@ -2,12 +2,12 @@ import { rockScale } from './supply.ts'
 import type { Boulder } from './supply.ts'
 import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
 import { tuning as t } from '../tuning.ts'
-import { heapScale, sample, stride } from './bed.ts'
-import type { Point } from './bed.ts'
-import type { Tile } from './road.ts'
+import { heapIndex, heapScale, heapZ, rows, span, step, stride } from './bed.ts'
+import type { Point, Embedded } from './bed.ts'
+import type { Road } from './road.ts'
 
 const half = t.width / 2
-const end = t.tiles * t.length
+const end = t.length
 const radius = Math.sqrt(t.reach ** 2 - t.eye ** 2)
 const side = t.walkX + radius + t.stoneWidth / 2
 const near = t.walkStart - radius - t.stoneLength / 2
@@ -59,63 +59,66 @@ export class Stones {
     block(0, -0.5, near / 2, t.width, 1, -near, world.defaultMaterial)
     block(0, -0.5, (far + end) / 2, t.width, 1, far - end, world.defaultMaterial)
     for (const z of [near - 0.5, far + 0.5]) block(0, 2, z, side * 2, 6, 1)
-    for (let i = 0; i < t.tiles; i++) this.#dirty.add(i)
+    for (let i = 0; i < t.along / rows; i++) this.#dirty.add(i)
   }
 
   // A bed may change under a pile. Rebuild only changed supports near
   // loose stones, and wake sleepers when their support is disturbed.
-  changed(tile: number) {
-    this.#dirty.add(tile)
+  changed(z: number, radius: number) {
+    const first = Math.max(0, Math.floor((z - radius) / span))
+    const last = Math.min(t.along / rows - 1, Math.floor((z + radius) / span))
+    for (let i = first; i <= last; i++) this.#dirty.add(i)
     for (const body of this.#bodies.values()) {
-      if (Math.abs(body.position.z - (tile + 0.5) * t.length) > t.length / 2 + t.stoneLength ||
+      if (Math.abs(body.position.z - z) > radius + t.stoneLength ||
           Math.abs(body.position.x) > half + t.stoneWidth) continue
       body.wakeUp()
       this.#active = true
     }
   }
 
-  #support(id: number, tile: Tile) {
+  #support(id: number, road: Road) {
     if (!this.#dirty.delete(id)) return
     const old = this.#terrain.get(id)
     if (old) this.#world.removeBody(old)
-    const body = new Body({ position: new Vec3(0, 0, (id + 0.5) * t.length) })
-    if (!tile.bed.removed && !tile.bed.firmness.some(Boolean)) {
-      body.addShape(new Box(new Vec3(half, 0.5, t.length / 2)), new Vec3(0, -0.5, 0))
-    } else {
-      // Heightfield uses local +Z for up. Rotate its rows toward road -Z.
-      const data = Array.from({ length: stride }, (_, col) =>
-        Array.from({ length: t.along + 1 }, (_, row) => tile.bed.heights[(t.along - row) * stride + col]))
-      const field = new Heightfield(data, { elementSize: t.width / t.across })
-      const rotation = body.quaternion.clone().setFromEuler(-Math.PI / 2, 0, 0)
-      body.addShape(field, new Vec3(-half, 0, t.length / 2), rotation)
-      const w = t.width / t.columns, d = t.length / Math.ceil(t.slots / t.columns)
-      for (const [index, stone] of tile.slots.entries()) if (stone !== null) {
-        body.addShape(new Box(new Vec3(w / 2, 0.5, d / 2)),
-          new Vec3((index % t.columns + 0.5) * w - half, -0.46, (Math.floor(index / t.columns) + 0.5) * d - t.length / 2))
-      }
-      for (const s of tile.stones) if (s.place === 'exposed') {
-        body.addShape(new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),
-          new Vec3(s.x, tile.bed.heights[sample(s)] + 0.055, s.z - t.length / 2))
-      }
-    }
+    const center = (id + 0.5) * span
+    const body = new Body({ position: new Vec3(0, 0, center) })
+    const data = Array.from({ length: stride }, (_, col) =>
+      Array.from({ length: rows + 1 }, (_, row) => road.bed.heights[((id + 1) * rows - row) * stride + col]))
+    const field = new Heightfield(data, { elementSize: step })
+    const rotation = body.quaternion.clone().setFromEuler(-Math.PI / 2, 0, 0)
+    body.addShape(field, new Vec3(-half, 0, span / 2), rotation)
+    for (const s of road.paving) if (Math.floor(s.z / span) === id)
+      body.addShape(new Box(new Vec3(t.paverWidth / 2, 0.5, t.paverLength / 2)),
+        new Vec3(s.x, -0.46, s.z - center))
+    for (const s of road.buried) if (Math.floor(s.z / span) === id)
+      body.addShape(new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),
+        new Vec3(s.x, s.y, s.z - center), body.quaternion.clone().setFromEuler(0, 0, s.tilt))
     this.#world.addBody(body)
     this.#terrain.set(id, body)
   }
 
+  unearth(s: Embedded) {
+    this.changed(s.z, t.stoneLength)
+    const body = this.#release(s.id, s.x, s.z, s.y - t.stoneHeight / 2 - t.releaseGap)
+    body.quaternion.setFromEuler(0, 0, s.tilt)
+    body.aabbNeedsUpdate = true
+    this.#sync()
+  }
+
   // A single tapered static support per heap. Raise sleepers clear of
   // newly added soil before waking them, including a stack put there first.
-  heap(tile: number, removed: number) {
-    const old = this.#heaps.get(tile)
+  heap(index: number, removed: number) {
+    const old = this.#heaps.get(index)
     if (old) this.#world.removeBody(old)
     const scale = heapScale(removed)
     const h = t.heapHeight * scale, r = t.heapWidth * scale / 2
-    const z = (tile + 0.5) * t.length
+    const z = heapZ(index)
     const heap = new Body({
       position: new Vec3(t.heapX, h / 2, z),
       shape: new Cylinder(r * 0.22, r * 1.08, h, 10),
     })
     this.#world.addBody(heap)
-    this.#heaps.set(tile, heap)
+    this.#heaps.set(index, heap)
     for (const body of this.#bodies.values()) {
       body.updateAABB()
       const { lowerBound: lo, upperBound: hi } = body.aabb
@@ -181,7 +184,7 @@ export class Stones {
   }
 
   #release(id: number, x: number, z: number, top: number) {
-    const heap = this.#heaps.get(Math.floor(z / t.length))
+    const heap = this.#heaps.get(heapIndex(z))
     if (heap && Math.hypot(x - t.heapX, z - heap.position.z) < t.heapWidth / 2 + t.stoneLength / 2)
       top = Math.max(top, heap.position.y * 2)
     for (const rock of this.#rocks.values()) {
@@ -236,7 +239,7 @@ export class Stones {
     return true
   }
 
-  advance(tiles: Tile[], elapsedMs: number, afterTick?: () => void) {
+  advance(road: Road, elapsedMs: number) {
     if (!(elapsedMs > 0 && Number.isFinite(elapsedMs))) return
     this.#remainder += elapsedMs
     const ticks = Math.floor(this.#remainder / t.stepMs)
@@ -247,17 +250,13 @@ export class Stones {
         if (body.sleepState === Body.SLEEPING) continue
         const { x, z } = body.position
         if (Math.abs(x) > half + t.stoneLength) continue
-        const tile = Math.floor(z / t.length)
-        for (let j = tile - 1; j <= tile + 1; j++) if (tiles[j]) this.#support(j, tiles[j])
+        const id = Math.floor(z / span)
+        for (let j = id - 1; j <= id + 1; j++) this.#support(j, road)
       }
       this.#world.step(t.stepMs / 1000)
       this.#active = this.loose.some(s => this.#bodies.get(s.id)!.sleepState !== Body.SLEEPING)
-      if (afterTick) {
-        this.#sync()
-        afterTick()
-      }
     }
-    if (!afterTick) this.#sync()
+    this.#sync()
   }
 
   #sync() {

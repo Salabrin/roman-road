@@ -1,37 +1,32 @@
 import { tuning as t } from '../tuning.ts'
-import type { Tile } from './road.ts'
 import type { Point } from './bed.ts'
 
 export type Boulder = Point & {
-  first: number, span: number, capacity: number, remaining: number, hits: number, nextStone: number
+  first: number, capacity: number, remaining: number, hits: number, nextStone: number
 }
 
 export function rockScale(b: Boulder) {
   return b.remaining ? 0.23 + 0.77 * b.remaining / b.capacity : 0
 }
 
-// Give each consecutive group its own shortfall plus a share of the
-// road's surplus. The seam is within the four-tile look-ahead.
-export function supply(tiles: Tile[], random: () => number) {
-  const pick = (min: number, max: number) => min + Math.floor(random() * (max - min + 1))
-  const needed = tiles.length * t.slots
-  const extra = pick(Math.ceil(needed * t.extraMin), Math.floor(needed * t.extraMax))
-  for (const tile of tiles) tile.stones.length = pick(t.buriedMin, t.buriedMax)
+// Count material by distance only at generation. Each rock covers its
+// catchment's shortfall and is reachable within lookAhead of its start.
+export function supply(buried: Point[], random: () => number) {
+  const needed = t.width * t.length / (t.paverWidth * t.paverLength)
+  const min = Math.ceil(needed * t.extraMin)
+  const extra = min + Math.floor(random() * (1 + Math.floor(needed * t.extraMax) - min))
   const rocks: Boulder[] = []
-  let nextStone = needed
-  for (let i = 0; i < t.outcrops; i++) {
-    const first = Math.floor(i * tiles.length / t.outcrops)
-    const end = Math.floor((i + 1) * tiles.length / t.outcrops)
-    const span = end - first
-    const surplus = Math.floor(end * extra / tiles.length) - Math.floor(first * extra / tiles.length)
-    const capacity = tiles.slice(first, end).reduce((n, tile) => n + t.slots - tile.stones.length, surplus)
-    // Near a tile boundary on either verge, between the mid-tile heaps.
-    const left = (random() < 0.5) === (i % 2 === 1)
+  let nextStone = buried.length
+  for (let first = 0; first < t.outcrops; first++) {
+    const from = t.length * first / t.outcrops, to = t.length * (first + 1) / t.outcrops
+    const target = (i: number) => Math.round(i * (needed + extra) / t.outcrops)
+    const capacity = target(first + 1) - target(first)
+      - buried.filter(s => s.z >= from && s.z < to).length
+    const left = random() < 0.5
     const x = left ? t.heapX - t.heapClearance - random() * t.shoulderSpread
       : t.boulderX + (2 * random() - 1) * t.shoulderSpread
-    const seam = pick(t.lookAhead - 1, t.lookAhead)
-    const z = (first + seam) * t.length + (2 * random() - 1) * t.boundarySpread
-    rocks.push({ first, span, x, z, capacity, remaining: capacity, hits: 0, nextStone })
+    const z = from + t.lookAhead - random() * t.boundarySpread
+    rocks.push({ first, x, z, capacity, remaining: capacity, hits: 0, nextStone })
     nextStone += capacity
   }
   return rocks
