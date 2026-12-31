@@ -9,7 +9,7 @@ import { box, shape, taper, rockColor } from './shapes.ts'
 
 export type Target = {
   tile: number
-  kind: 'ground' | 'clump' | 'exposed' | 'slot' | 'pile'
+  kind: 'ground' | 'clump' | 'exposed' | 'slot' | 'pile' | 'drop'
   index: number
 }
 
@@ -86,6 +86,16 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
     add(shape(material, box('#424644', 0, -t.firmDepth - 0.1, 0, t.width, 0.2, t.length)), 'ground')
   } else add(surface(material, tile.bed), 'ground')
 
+  if (job === 'dig' || job === 'ram') {
+    const pad = [box('#ba9156', 0, 0.01, 0, t.pileWidth, 0.02, t.pileLength)]
+    for (const side of [-1, 1]) {
+      pad.push(box('#ffe296', side * (t.pileWidth - t.pileBorder) / 2, 0.021, 0,
+        t.pileBorder, 0.012, t.pileLength))
+      pad.push(box('#ffe296', 0, 0.021, side * (t.pileLength - t.pileBorder) / 2,
+        t.pileWidth, 0.012, t.pileBorder))
+    }
+    add(shape(material, ...pad), 'drop', 0, t.pileX)
+  }
   const w = t.width / t.columns
   const d = t.length / Math.ceil(t.slots / t.columns)
   tile.stones.forEach((stone, i) => {
@@ -97,7 +107,7 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
       rock.rotation.y = Math.sin(stone.z * 4) * 0.22
     } else if (stone.place === 'pile') {
       add(shape(material, box(rockColor(i), 0, 0.18, 0, 0.69, 0.36, 0.82)),
-        'pile', i, half + 0.78 + (i % 2) * 0.75, (Math.floor(i / 2) - 1) * 0.91)
+        'pile', i, t.pileX + (i % 2 - 0.5) * 0.75, (Math.floor(i / 2) - 1) * 0.91)
     }
   })
   if (paving) {

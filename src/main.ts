@@ -7,9 +7,13 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { PickWithRay } from '@babylonjs/core/Culling/ray'
 import { tools } from './content.ts'
-import { apply, meterAt, next, start } from './rules/road.ts'
+import { apply, next, start } from './rules/road.ts'
 import type { Order } from './rules/road.ts'
 import { tuning as t } from './tuning.ts'
+import { sample, spadePhase } from './rules/bed.ts'
+import type { Point } from './rules/bed.ts'
+import { earth, workTools } from './view/work.ts'
+import type { Contact, Drive } from './view/work.ts'
 import { updateSurface } from './view/surface.ts'
 import { drawTile, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
@@ -36,6 +40,8 @@ landscape(material)
 const tiles = road.tiles.map((_, i) => drawTile(material, road, i))
 const pose = hands(camera, material)
 
+const effects = earth(material)
+const showTools = workTools(material)
 const keys = new Set<string>()
 let tool = tools[0] as typeof tools[number]
 // Chromium logs a security error even when a sandbox denial is caught.
@@ -45,8 +51,9 @@ let fallback = window !== window.top && (window.origin === 'null' ||
   (frame instanceof HTMLIFrameElement && frame.hasAttribute('sandbox') && !frame.sandbox.contains('allow-pointer-lock')))
 let drag: { x: number, y: number } | undefined
 let pressing = false
-let ramStart = 0
-let dig: { tile: number, time: number } | undefined
+let ramStart: number | undefined
+let impact: (Contact & { time: number }) | undefined
+let dig: (Drive & { tile: number, point: Point }) | undefined
 let lastSwing = -Infinity
 window.addEventListener('pointercancel', reset)
 const locked = () => document.pointerLockElement === canvas
@@ -64,19 +71,42 @@ function aim() {
 }
 
 function work(order: Order) {
-  if (!apply(road, order)) return
+  if (!apply(road, order)) return false
   const tile = road.tiles[order.tile]
   if (order.tool === 'rammer' && next(tile) === 'ram') {
     updateSurface(tiles[order.tile][0], tile.bed)
-    return
+    return true
   }
-  if (order.tool !== 'rammer') lastSwing = performance.now()
+  if (order.tool === 'billhook' || order.tool === 'hands') lastSwing = performance.now()
   for (const mesh of tiles[order.tile]) mesh.dispose()
   tiles[order.tile] = drawTile(material, road, order.tile)
+  return true
+}
+
+function contact(tile: number, point: Point): Contact {
+  const height = road.tiles[tile].bed.heights[sample(point)]
+  return { at: new Vector3(point.x, height, point.z + tile * t.length), yaw: camera.rotation.y }
+}
+
+function heave(now: number) {
+  if (!dig || dig.lifted !== undefined) return
+  const elapsedMs = now - dig.start
+  if (spadePhase(elapsedMs) === 'expired') {
+    dig.lifted = dig.start + t.driveMs + t.seatedMs
+    return
+  }
+  const { tile, point, at } = dig
+  const removed = road.tiles[tile].bed.removed
+  const before = removed.left + removed.right
+  dig.lifted = now
+  if (work({ tile, tool: 'spade', point, elapsedMs }))
+    effects.toss(now, at, tile, removed, removed.left + removed.right - before)
 }
 
 function release() {
   pressing = false
+  ramStart = undefined
+  impact = undefined
   drag = undefined
   dig = undefined
 }
@@ -133,24 +163,30 @@ canvas.addEventListener('pointerdown', async e => {
     return
   }
 
-  pressing = true
-  ramStart = performance.now()
-  const { target, inReach } = aim()
-  if (!target || !inReach) return
+  const now = performance.now()
+  if (tool === 'spade' && dig) {
+    heave(now)
+    return
+  }
+  const { target, point, inReach } = aim()
+  if (!target || !inReach || !point) return
   const { tile, kind, index } = target
   if (tool === 'billhook' && kind === 'clump') work({ tile, tool, clump: index })
-  if (tool === 'spade' && kind !== 'pile' && next(road.tiles[tile]) === 'dig') dig = { tile, time: performance.now() }
-  if (tool === 'hands' && (kind === 'pile' || kind === 'slot' || kind === 'exposed')) work({ tile, tool, target: kind, index })
+  if (tool === 'spade' && (kind === 'ground' || kind === 'exposed') && next(road.tiles[tile]) === 'dig')
+    dig = { tile, point, start: now, ...contact(tile, point) }
+  if (tool === 'rammer') pressing = true
+  if (tool === 'hands') {
+    if (road.held && (kind === 'drop' || kind === 'pile'))
+      work({ tile, tool, target: 'drop', index: road.held.index })
+    else if (kind === 'pile' || kind === 'slot' || kind === 'exposed')
+      work({ tile, tool, target: kind, index })
+  }
 })
 window.addEventListener('pointerup', e => {
   drag = undefined
-  if (e.button !== 0) { release(); return }
-  pressing = false
-  if (dig) {
-    const { target, point, inReach } = aim()
-    if (target?.tile === dig.tile && target.kind !== 'pile' && point && inReach)
-      work({ tile: dig.tile, tool: 'spade', point, meter: meterAt(performance.now() - dig.time) })
-    dig = undefined
+  if (e.button === 0) {
+    pressing = false
+    ramStart = undefined
   }
 })
 
@@ -173,13 +209,37 @@ engine.runRenderLoop(() => {
   previous = now
   walk(dt / 1000)
   const { target, point, inReach } = aim()
-  let beat = 0
+  if (dig && dig.lifted === undefined && spadePhase(now - dig.start) === 'expired') heave(now)
+  if (dig?.lifted !== undefined && now - dig.lifted >= t.heaveMs) dig = undefined
+  const phase = dig && (dig.lifted !== undefined ? 'returning' : spadePhase(now - dig.start))
+
+  let blow: Contact | undefined
+  let lift = 0
   if (pressing && tool === 'rammer' && target?.kind === 'ground' && point && inReach && next(road.tiles[target.tile]) === 'ram') {
-    work({ tile: target.tile, tool, point, heldMs: Math.min(dt, now - ramStart) })
-    beat = Math.sin(Math.PI * ((now - ramStart) % t.beatMs) / t.beatMs)
+    ramStart ??= now
+    const tile = target.tile
+    const cycle = now - ramStart
+    if (cycle >= t.beatMs) {
+      // A suspended tab must never catch up with invisible blows.
+      ramStart = now - cycle % t.beatMs
+      work({ tile, tool, point })
+      impact = { ...contact(tile, point), time: now }
+      effects.dust(now, impact.at)
+    } else {
+      blow = contact(tile, point)
+      const pause = impact && impact.time >= ramStart ? t.contactMs : 0
+      const p = Math.max(0, (cycle - pause) / (t.beatMs - pause))
+      lift = p < t.riseFraction ? Math.sin(Math.PI / 2 * p / t.riseFraction)
+        : 1 - ((p - t.riseFraction) / (1 - t.riseFraction)) ** 2
+    }
+  } else ramStart = undefined
+  if (impact && now - impact.time < t.contactMs) {
+    blow = impact
+    lift = 0
   }
-  const fill = dig ? meterAt(now - dig.time) : null
-  pose(tool, road.held?.index, swingAt(now - lastSwing), beat, fill ?? 0)
-  hud(road, tool, target, inReach, locked(), fallback, fill)
+  pose(tool, road.held?.index, swingAt(now - lastSwing), !!dig || !!blow)
+  showTools(now, dig, blow, lift)
+  effects.animate(now)
+  hud(road, tool, target, inReach, locked(), fallback, phase)
   scene.render()
 })

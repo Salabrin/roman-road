@@ -37,8 +37,8 @@ try {
   page.on('request', req => { if (!req.url().startsWith(host + '/')) errors.push(req.url()) })
   page.setDefaultTimeout(5000)
   const wait = ms => page.waitForTimeout(ms)
-  await mkdir('artifacts/fix1/screens', { recursive: true })
-  const shot = name => page.screenshot({ path: 'artifacts/fix1/screens/' + name + '.png' })
+  await mkdir('artifacts/fix2/screens', { recursive: true })
+  const shot = name => page.screenshot({ path: 'artifacts/fix2/screens/' + name + '.png' })
   const mouse = page.mouse
   const keyboard = page.keyboard
   const key = code => keyboard.press(code)
@@ -85,7 +85,7 @@ try {
   await active.waitFor()
   const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
   assert.equal(await page.title(), 'Roman Road · One tile at a time')
-  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 03 · ' + commit)
+  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 04 · ' + commit)
   console.log('Title and stamp passed', commit)
   await wait(500)
   await pair('start')
@@ -140,25 +140,55 @@ try {
     await checkHint('Press 2')
     console.log('Cleared')
     await mouse.wheel(0, 100)
-    await checkHint('gold zone')
+    await checkHint('drive')
+    if (n === 1) {
+      await point(-1.6, 0.9)
+      await click()
+      await checkHint('heave')
+      await checkHint('drive')
+      console.log('Expired drive returned empty')
+    }
     for (const [i, p] of sweep.entries()) {
       await point(p.x, p.z)
-      await mouse.down()
-      await page.locator('#meter').waitFor()
-      if (n === 1 && i === 3) await pair('meter')
-      await page.waitForFunction(() => parseFloat(document.querySelector('#meter b').style.left) >= 77)
-      await mouse.up()
-      await wait(150)
+      await click()
+      await checkHint('heave')
+      if (n === 1 && i === 0) {
+        await shot('seated-1280')
+        // Turn off the trench before the heave. The original corner must dig.
+        await look(-1.12, 0.38)
+      }
+      if (n === 1 && i === 3) await shot('seated-1920')
+      await click()
+      if (n === 1 && (i === 1 || i === 3)) {
+        await wait(tuning.throwDelayMs + 65)
+        await shot('throw-' + (i === 1 ? 1280 : 1920))
+      }
+      await wait(tuning.throwDelayMs + tuning.throwMs)
       if (n === 1 && i === 2) {
         await look(0, 0.62)
         await pair('dig')
+        await page.setViewportSize({ width: 1920, height: 1080 })
       }
+    }
+    if (n === 1) {
+      await look(0.72, 0.5)
+      await pair('bank')
     }
     await key('Digit4')
     for (const [i, stone] of stones.toSorted((a, b) => a.z - b.z).entries()) {
       await target(stone.x, stone.z, -0.2)
       await checkHint('lift')
       await click()
+      await checkHint('marked pile')
+      if (n === 1 && !i) {
+        await look(0.46, 0.52)
+        await pair('carry')
+        await click()
+        await checkHint('marked pile')
+      }
+      await target(tuning.pileX, 1.8, 0.02)
+      await click()
+      await page.locator('#tool').filter({ hasText: 'Hands · Stone' }).waitFor({ state: 'hidden' })
       if (n === 1 && i === 2) {
         await look(0.24, 0.59)
         await pair('lift')
@@ -166,26 +196,35 @@ try {
     }
     await look(0, 0.56)
     await checkHint('Press 3')
-    console.log('Dug and lifted')
+    console.log('Dug and carried to pile')
     await key('Digit3')
-    await checkHint('sweep')
-    for (const [i, p] of sweep.entries()) {
+    await checkHint('strike')
+    const areas = [0.9, 2.7].flatMap(z => [-1.2, 1.2].map(x => ({ x, z })))
+    for (const [i, p] of areas.entries()) {
       await target(p.x, p.z, -0.37)
       await mouse.down()
-      await wait(915)
+      if (n === 1 && (i === 0 || i === 2)) {
+        await wait(tuning.beatMs)
+        await shot('impact-' + (i === 0 ? 1280 : 1920))
+        await wait(tuning.beatMs + 80)
+      } else await wait(2 * tuning.beatMs + 110)
       await mouse.up()
-      if (n === 1 && i === 2) {
+      if (n === 1 && i === 1) {
         await look(0, 0.62)
         await pair('ram')
+        await page.setViewportSize({ width: 1920, height: 1080 })
       }
     }
     await look(0, 0.56)
     await checkHint('Press 4')
+    if (n === 1) await page.setViewportSize({ width: 1280, height: 720 })
     console.log('Rammed')
     await key('Digit4')
     for (const i of [5, 4, 3, 2, 1, 0]) {
       // Take from the opposite column so pickup and placement differ.
-      const stone = [3.18 + (1 - i % 2) * 0.75, 0.89 + Math.floor(i / 2) * 0.91, 0.29]
+      // Clear the near row first so nearer stones can't occlude the
+      // low verification ray on a still occupied row.
+      const stone = [3.18 + (1 - i % 2) * 0.75, 0.89 + Math.floor((5 - i) / 2) * 0.91, 0.12]
       await target(...stone)
       await click()
       await page.locator('#tool').filter({ hasText: 'Hands · Stone' }).waitFor()
@@ -198,9 +237,7 @@ try {
       await click()
       await checkHint(i ? 'on the pile' : 'Tile finished')
       if (i && n === 1) {
-        // Check low on the same block. The original high ray can now
-        // land on the top of the next stone behind the empty space.
-        await point(stone[0], stone[1], 0.12)
+        await point(...stone)
         assert.equal(await active.count(), 0, 'The lifted stone should be gone')
       }
     }

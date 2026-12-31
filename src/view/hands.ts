@@ -42,7 +42,8 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     mesh.parent = grip
     mesh.renderingGroupId = 1
   }
-  return (tool: Tool, held: number | undefined, swing: number, beat: number, fill: number) => {
+  return (tool: Tool, held: number | undefined, swing: number, working: boolean) => {
+    grip.setEnabled(!working)
     const bare = tool === 'hands'
     for (const [name, mesh] of Object.entries(models)) mesh.setEnabled(name === tool)
     stones.forEach((stone, i) => stone.setEnabled(bare && held === i))
@@ -54,9 +55,9 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       if (tool === 'rammer') right.position.y -= 0.075
       model.position.copyFrom(right.position)
       model.scaling.setAll(tool === 'rammer' ? 0.74 : 0.86)
-      model.rotation.set(0.41 + swing * 1.15 + fill * 0.88, -0.2, 0.035 + swing * 0.8)
+      model.rotation.set(0.41 + swing * 1.15, -0.2, 0.035 + swing * 0.8)
     }
-    grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06 + beat * 0.11, beat * 0.065)
+    grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06, 0)
   }
 }
 

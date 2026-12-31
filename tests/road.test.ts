@@ -94,6 +94,21 @@ test('drive timing, inclusive seat start, timeout and soft local edges', () => {
   expect(apply(road, dig(t.driveMs, { x: 3, z: 1 }))).toBe(false)
 })
 
+test('the excavated volume counts just the soil removed on each heave', () => {
+  const road = start(42)
+  play(road, route(road).cuts)
+  const bed = road.tiles[0].bed
+  // Interior scoop, so every affected vertex represents a full sample area.
+  const point = { x: -0.2, z: 1.8 }
+  play(road, [dig(0, point)])
+  const first = bed.removed.left
+  play(road, [dig(t.driveMs, point)])
+  expect(bed.removed.left).toBeGreaterThan(first)
+  expect(bed.removed.right).toBe(0)
+  const area = t.width * t.length / (t.across * t.along)
+  expect(bed.removed.left).toBeCloseTo(-bed.heights.reduce((a, h) => a + h, 0) * area, 8)
+})
+
 test('rapid double clicks lose over the whole trench even without any aiming time', () => {
   function finish(ms: number) {
     const road = start(42)
