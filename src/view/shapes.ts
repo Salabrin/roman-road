@@ -1,3 +1,4 @@
+import { CreateSphereVertexData } from '@babylonjs/core/Meshes/Builders/sphereBuilder'
 import { CreateBoxVertexData } from '@babylonjs/core/Meshes/Builders/boxBuilder'
 import { CreateCylinderVertexData } from '@babylonjs/core/Meshes/Builders/cylinderBuilder'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -21,8 +22,8 @@ export function box(hex: string, x: number, y: number, z: number, width: number,
 
 export const rockColor = (i: number) => ['#a5abb0', '#c9c9bd', '#b3bac2'][i % 3]
 
-export function taper(hex: string, x: number, y: number, z: number, base: number, top: number, height: number, roll = 0) {
-  return part(CreateCylinderVertexData({ diameterBottom: base, diameterTop: top, height, tessellation: 7 }), hex, x, y, z, roll, 0)
+export function taper(hex: string, x: number, y: number, z: number, base: number, top: number, height: number, roll = 0, tessellation = 7) {
+  return part(CreateCylinderVertexData({ diameterBottom: base, diameterTop: top, height, tessellation }), hex, x, y, z, roll, 0)
 }
 
 export function shape(material: StandardMaterial, ...parts: VertexData[]) {
@@ -31,4 +32,14 @@ export function shape(material: StandardMaterial, ...parts: VertexData[]) {
   mesh.material = material
   mesh.isPickable = false
   return mesh
+}
+
+export function crumb(hex: string) {
+  const data = CreateSphereVertexData({diameter:1,segments:6})
+  const xyz = data.positions!
+  for (let i=0;i<xyz.length;i+=3) {
+    const scale = 1+0.12*Math.sin(9*xyz[i]+12*xyz[i+1]-6*xyz[i+2])
+    for (let j=i;j<i+3;j++) xyz[j] *= scale
+  }
+  return part(data,hex,0,0,0,0,0)
 }

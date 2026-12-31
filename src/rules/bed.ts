@@ -26,6 +26,9 @@ export function makeGround(phase: number) {
     (0.5 + 0.22 * Math.sin(11*x + 5*z + phase + Math.cos(8*z)) +
       0.18 * Math.cos(14*z - 6*x - phase + Math.sin(7*x)) + 0.1 * Math.sin(887*x + 111*z*z)))
   return {
+    // Distance to the nearest impression edge, retained where another
+    // blow overlaps it. Visual detail only, never tested for firmness.
+    impression: new Float32Array(cells.length).fill(step*2),
     active: new Set<number>(), rim: new Float64Array(cells.length),
     relief, heights: Float64Array.from(relief), depth: new Float64Array(cells.length),
     firmness: new Float64Array(cells.length), revisions: new Uint32Array(t.along / rows),
@@ -142,6 +145,7 @@ export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blo
       const depth = Math.min(t.firmDepth, before + weight*t.bite)
       const reached = face && depth >= -face.top
       bed.depth[i] = reached ? -face.bottom : depth
+      bed.impression[i] = step*2
       bed.rim[i] = bed.firmness[i] = 0
       volume += ((reached ? -face.top : depth) - before) * area(i)
       update(bed,i,reached ? face.bottom : undefined)
@@ -159,6 +163,11 @@ export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blo
     }
     update(bed,i)
   }
+  if (moved && power) patch(at,radius,radius,(i,p) => {
+    if (bed.firmness[i] === 0) return
+    const dist = Math.abs(Math.hypot(p.x-at.x,p.z-at.z)-ramRadius)
+    bed.impression[i] = Math.min(bed.impression[i],dist)
+  })
   return { moved, volume }
 }
 
@@ -190,6 +199,7 @@ export function slump(bed: Bed, blocked: (p: Point) => boolean) {
       const amount = Math.min((t.firmDepth-bed.depth[hi])*a, excess/(1/a+1/b))
       bed.depth[hi] = Math.min(t.firmDepth, bed.depth[hi]+amount/a)
       bed.depth[lo] -= amount/b
+      bed.impression[lo] = step*2
       bed.firmness[lo] = bed.rim[lo] = 0
       update(bed,hi)
       update(bed,lo)

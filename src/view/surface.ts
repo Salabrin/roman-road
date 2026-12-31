@@ -1,69 +1,187 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
-import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
+import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
+import { Constants } from '@babylonjs/core/Engines/constants'
+import { Vector2 } from '@babylonjs/core/Maths/math.vector'
+import type { Scene } from '@babylonjs/core/scene'
 import { cells, rows, step, stride } from '../rules/bed.ts'
 import type { Road } from '../rules/road.ts'
 import { tuning as t } from '../tuning.ts'
 
-// The ends and verges already have vertical faces. Interior joins need
-// only the same row of vertices in each mesh, with matching normals.
-const indices: number[] = []
-for (let row = 0; row < rows; row++) {
-  for (let col = 0; col < t.across; col++) {
-    const i = row * stride + col
-    indices.push(i, i + 1, i + stride, i + 1, i + stride + 1, i + stride)
+// A uniform cubic B-spline across cache boundaries. Use the same basis
+// for contact marks, the finer silhouette and the per-pixel derivatives.
+function weights(x: number) {
+  return [(1-x)**3/6, (4-6*x*x+3*x**3)/6, (1+3*x+3*x*x-3*x**3)/6, x**3/6]
+}
+const bound = (x: number, last: number) => Math.max(0,Math.min(last,x))
+function height(road: Road, col: number, row: number, wx: number[], wz: number[]) {
+  let h = 0
+  for (let j=0;j<4;j++) {
+    const base = bound(row+j-1,t.along)*stride
+    for (let k=0;k<4;k++) h += road.bed.heights[base+bound(col+k-1,t.across)] * wx[k] * wz[j]
   }
+  return h
 }
 
-const last = t.along
-function height(road: Road, col: number, row: number) {
-  return road.bed.heights[row * stride + col]
-}
-
-// Project the contact marks onto the same two triangles as the ground.
 export function surfaceHeight(road: Road, x: number, z: number) {
-  if (Math.abs(x) > t.width / 2 || z < 0 || z > t.length) return 0
-  const u = (x / t.width + 0.5) * t.across, v = z / step
-  const col = Math.min(t.across - 1, Math.floor(u)), row = Math.min(last - 1, Math.floor(v))
-  const dx = u - col, dz = v - row
-  const b = height(road, col + 1, row), c = height(road, col, row + 1)
-  if (dx + dz <= 1) return height(road, col, row) * (1 - dx - dz) + b * dx + c * dz
-  return height(road, col + 1, row + 1) * (dx + dz - 1) + b * (1 - dz) + c * (1 - dx)
+  if (Math.abs(x)>t.width/2 || z<0 || z>t.length) return 0
+  const u = (x+t.width/2)/step, v = z/step
+  const a = Math.floor(u), b = Math.floor(v)
+  return height(road,a,b,weights(u-a),weights(v-b))
 }
 
-export function surface(material: StandardMaterial, road: Road, id: number) {
-  const mesh = new Mesh('bed', material.getScene())
-  mesh.material = material
-  const bed = road.bed
-  const count = stride * (rows + 1)
-  const xyz = new Float32Array(count * 3)
-  const normals = new Float32Array(xyz.length)
-  const colors = new Float32Array(count * 4)
-  for (let i = 0; i < count; i++) {
-    const col = i % stride, row = id * rows + Math.floor(i / stride)
-    const k = id * rows * stride + i
-    xyz[3 * i] = cells[k].x
-    xyz[3 * i + 1] = bed.heights[k]
-    xyz[3 * i + 2] = row * step
+const vertexSource = `
+  precision highp float;
+  attribute vec3 position;
+  uniform mat4 worldViewProjection;
+  varying vec2 ground;
+  void main() {
+    ground = position.xz;
+    gl_Position = worldViewProjection * vec4(position,1.);
+  }`
 
-    const l = Math.max(0, col - 1), r = Math.min(t.across, col + 1)
-    const a = Math.max(0, row - 1), b = Math.min(last, row + 1)
-    const nx = (height(road, l, row) - height(road, r, row)) / ((r - l) * t.width / t.across)
-    const nz = (height(road, col, a) - height(road, col, b)) / ((b - a) * step)
-    const length = Math.hypot(nx, 1, nz)
-    normals[3 * i] = nx / length
-    normals[3 * i + 1] = 1 / length
-    normals[3 * i + 2] = nz / length
+const fragmentSource = `
+  precision highp float;
+  varying vec2 ground;
+  uniform highp sampler2D soil;
+  uniform sampler2D grain;
+  uniform vec2 size;
+  uniform float pitch;
+  uniform float floorDepth;
 
-    const pale = bed.depth[k] >= t.firmDepth
-    const light = (1 - 0.14 * bed.firmness[k]) * Math.min(1.16, Math.max(0.71, 1 + (0.52 * nx - 0.39 * nz) / length))
-    colors[4*i] = (pale ? 1 : 0.52 + bed.depth[k] * 0.5) * light
-    colors[4*i+1] = (pale ? 0.85 : 0.28 + bed.depth[k] * 0.35) * light
-    colors[4*i+2] = (pale ? 0.57 : 0.15 + bed.depth[k] * 0.16) * light
-    colors[4 * i + 3] = 1
+  vec4 basis(float x) {
+    float q=x*x, c=q*x;
+    return vec4(1.-3.*x+3.*q-c,4.-6.*q+3.*c,1.+3.*x+3.*q-3.*c,c)/6.;
   }
-  mesh.setVerticesData('position', xyz)
-  mesh.setVerticesData('normal', normals)
-  mesh.setVerticesData('color', colors, true)
-  mesh.setIndices(indices)
-  return mesh
+  vec4 slope(float x) {
+    float q=x*x;
+    return vec4(-1.+2.*x-q, -4.*x+3.*q, 1.+2.*x-3.*q, q)*.5;
+  }
+
+  vec3 noiseAt(vec3 p, vec3 blend, float scale) {
+    return texture2D(grain,p.yz*scale).rgb*blend.x
+         + texture2D(grain,p.xz*scale).rgb*blend.y
+         + texture2D(grain,p.xy*scale).rgb*blend.z - .5;
+  }
+  void main() {
+    vec2 uv = ground/pitch + vec2((size.x-1.)*.5,0.);
+    vec2 origin = floor(uv)-.5;
+    vec2 f = fract(uv);
+    vec4 wx=basis(f.x), wz=basis(f.y), dx=slope(f.x), dz=slope(f.y);
+    vec4 field=vec4(0.);
+    vec2 grad=vec2(0.);
+    for(int j=0;j<4;j++) {
+      for(int i=0;i<4;i++) {
+        vec4 s=texture2D(soil,(origin+vec2(float(i),float(j)))/size);
+        field+=s*wx[i]*wz[j];
+        grad+=s.r*vec2(dx[i]*wz[j],wx[i]*dz[j]);
+      }
+    }
+    grad/=pitch;
+    vec3 normal=normalize(vec3(-grad.x,1.,-grad.y));
+    float steep = smoothstep(.30,.88,length(grad));
+    float compact = field.b;
+    float h = field.r;
+    // Noise follows the vertical cut too. Mip filtering keeps distant
+    // grains from sparkling as the player walks.
+    vec3 p=vec3(ground.x,h,ground.y);
+    vec3 blend=normal*normal;
+    vec3 crumbs=noiseAt(p,blend,.34);
+    vec3 grit=noiseAt(p,blend,1.31);
+    vec3 broad=noiseAt(p,blend,.047);
+    float layer=clamp((.032*(1.-compact)-h)/floorDepth+.04*broad.x+.023*crumbs.y,0.,1.);
+    float rock=smoothstep(.37,.65,field.g+.17*crumbs.x+.23*broad.z);
+    float pale=max(rock,steep*smoothstep(.84,1.,layer)*.65);
+    vec3 earth=mix(vec3(.405,.218,.132),vec3(.77,.48,.264),layer);
+    earth+=steep*(.048*sin(41.*h+1.7*broad.y)+.045*smoothstep(.57,.61,layer));
+    vec3 base=mix(earth,vec3(.975,.845,.625),pale);
+    float sand=.16*crumbs.x+.085*grit.x+.09*broad.y-.12*smoothstep(.23,.46,crumbs.y);
+    float mineral=.14*grit.y+.07*broad.x-.22*smoothstep(.24,.47,grit.z);
+    float textureLight=mix(sand,mineral,pale)*(1.-.78*compact);
+    float diffuse=dot(normal,normalize(vec3(-.62,.78,-.43)));
+    float light=.56+.55*diffuse;
+    float valley=clamp((field.a+h)/.06,0.,1.);
+    light*=mix(.89+.20*valley,.87,compact);
+    float printEdge=1.-smoothstep(.033,.09,field.a);
+    light-=.055*printEdge*compact;
+    gl_FragColor=vec4(base*(light+textureLight),1.);
+  }`
+
+const subdivisions = 3
+const basis = Array.from({length:subdivisions},(_,i)=>weights(i/subdivisions))
+const width = t.across*subdivisions+1
+const indices: number[] = []
+for (let r=0;r<rows*subdivisions;r++) for (let c=0;c<width-1;c++) {
+  const i = r*width+c
+  indices.push(i,i+1,i+width,i+1,i+width+1,i+width)
+}
+
+export function surface(scene: Scene, road: Road) {
+  const material = new ShaderMaterial('soil',scene,{vertexSource,fragmentSource},{
+    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth'], samplers:['soil','grain'],
+  })
+  const data = new Float32Array(cells.length*4)
+  const soil = RawTexture.CreateRGBATexture(data,stride,t.along+1,scene,false,false,
+    Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
+  soil.wrapU = soil.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
+  let seed = road.seed
+  const texels = Uint8Array.from({length:256*256*4},()=>{
+    seed = (Math.imul(seed,1664525)+1013904223) >>> 0
+    return seed >>> 24
+  })
+  const grain = RawTexture.CreateRGBATexture(texels,256,256,scene,true,false,Constants.TEXTURE_TRILINEAR_SAMPLINGMODE)
+  grain.wrapU = grain.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
+  material.setTexture('soil',soil).setTexture('grain',grain)
+    .setVector2('size',new Vector2(stride,t.along+1)).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
+
+  const {bed} = road
+  const strips = Array.from(bed.revisions,(_,id)=>{
+    const mesh = new Mesh('bed',scene)
+    mesh.material = material
+    mesh.metadata = {kind:'ground',index:id}
+    const xyz = new Float32Array(width*(rows*subdivisions+1)*3)
+    const scan = new Float32Array(stride)
+    let drawn = -1
+    return () => {
+      if (drawn === bed.revisions[id]) return false
+      for (let r=0;r<=rows;r++) for (let c=0;c<stride;c++) {
+        const i = (id*rows+r)*stride+c
+        data[i*4] = bed.heights[i]
+        data[i*4+1] = Number(bed.depth[i]>=t.firmDepth)
+        data[i*4+2] = bed.firmness[i]
+        data[i*4+3] = bed.impression[i]
+      }
+      for(let r=0;r<=rows*subdivisions;r++) {
+        const v = id*rows+r/subdivisions
+        // Filter a row once vertically, then resample it horizontally.
+        const wz = basis[r%subdivisions]
+        scan.fill(0)
+        for (let k=0;k<4;k++) {
+          const start = bound(Math.floor(v)+k-1,t.along)*stride
+          for (let c=0;c<stride;c++) scan[c] += wz[k]*bed.heights[start+c]
+        }
+        for (let c=0;c<width;c++) {
+          const i = 3*(r*width+c), col = Math.floor(c/subdivisions)
+          const wx = basis[c%subdivisions]
+          if (drawn < 0) {
+            xyz[i] = c*step/subdivisions-t.width/2
+            xyz[i+2] = v*step
+          }
+          xyz[i+1] = wx[0]*scan[Math.max(0,col-1)]+wx[1]*scan[col]+
+            wx[2]*scan[Math.min(t.across,col+1)]+wx[3]*scan[Math.min(t.across,col+2)]
+        }
+      }
+      if (drawn < 0) {
+        mesh.setVerticesData('position',xyz,true)
+        mesh.setIndices(indices)
+      } else mesh.updateVerticesData('position',xyz,true)
+      drawn = bed.revisions[id]
+      return true
+    }
+  })
+  return () => {
+    let dirty = false
+    for (const refresh of strips) if (refresh()) dirty = true
+    if (dirty) soil.update(data)
+  }
 }

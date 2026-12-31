@@ -166,6 +166,7 @@ export function apply(road: Road, order: Order): boolean {
       pavedAt(road, point) || plantAt(road, point) >= 0 || stoneAt(road, point)) return false
   const ramming = tool === 'rammer'
   if (ramming && (!Number.isFinite(order.holdMs) || order.holdMs < 0)) return false
+  if (!ramming && (!Number.isFinite(order.from.x) || !Number.isFinite(order.from.z))) return false
   const hard = ramming && greenHit(road, order.holdMs)
   const radius = ramming ? ramRadius : digRadius
   const nearby = (p: Point) => Math.abs(p.z - point.z) < radius + t.paverLength / 2

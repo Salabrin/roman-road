@@ -1,8 +1,8 @@
-import { advance, apply, plantAt, stoneAt } from '../src/rules/road.ts'
+import { advance, apply } from '../src/rules/road.ts'
 import type { Road } from '../src/rules/road.ts'
-import { cells, stride, sample, step } from '../src/rules/bed.ts'
+import { sample } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
-import { player } from './player.ts'
+import { player, trace } from './player.ts'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import type { Scene } from '@babylonjs/core/scene'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -11,8 +11,39 @@ export function prepare(r: Road, camera: FreeCamera) {
   const kind = location.hash.slice(1)
   if (!kind) return
   const bot = player(r)
+  if (kind === 'dig-speed') {
+    bot.clear(t.length)
+    camera.position.z = -0.45
+    camera.rotation.x = 1.12
+  }
+  if (kind === 'ground') {
+    bot.clear(10)
+    bot.prepare(6.3,9.9,false)
+    let timeMs = r.ready.spade
+    const cut = (x:number,z:number) => {
+      apply(r,{tool:'spade',from:{x,z:z-1},point:{x,z},timeMs})
+      advance(r,t.strokeMs)
+      timeMs += t.strokeMs
+    }
+    const stamp = (x:number,z:number) => {
+      apply(r,{tool:'rammer',point:{x,z},holdMs:(r.green+0.1)*t.meterMs,timeMs})
+      timeMs += t.fastBeatMs
+    }
+    cut(-1.28,1.1)
+    for(const [x,z] of [[0.82,1],[1.12,1.04],[1.05,1.38]]) cut(x,z)
+    for (const x of [0.75,1.08,1.41]) for(const z of [3.1,3.44,3.78]) {
+      cut(x,z)
+      cut(x,z)
+    }
+    const s = r.buried[0]
+    cut(s.x,s.z)
+    for(const dx of [-0.4,0.4]) cut(s.x+dx,s.z)
+    console.log('Exposure',s.exposure)
+    stamp(-1.26,7.42)
+    for (const [x,z] of [[0.6,7.2],[1.45,7.24],[0.78,7.93],[1.56,8.08]]) stamp(x,z)
+  }
   if (kind === 'finish' || kind === 'speed') {
-    const end = kind === 'finish' ? t.length : 72
+    const end = t.length
     bot.prepare(0,end)
     bot.pave(0,end,true)
     if (kind === 'speed') {
@@ -22,7 +53,7 @@ export function prepare(r: Road, camera: FreeCamera) {
       }
       advance(r,5000)
     }
-    camera.position.z = kind === 'finish' ? t.length - 9 : 0
+    camera.position.z = kind === 'finish' ? t.length - 9 : 0.3
   }
   if (kind === 'free') {
     bot.prepare(0,9)
@@ -49,23 +80,13 @@ export function observe(r: Road, camera: FreeCamera, scene: Scene, aim: () => an
   Object.assign(window, { readGame() {
     const { point,target,offer,inReach } = aim()
     const { x,z } = camera.position
-    const { depth, firmness } = r.bed
-    const end = 10.8, max = stride*(1+Math.round(end/step))
     const next = (ram: boolean) => {
-      for (let i=0;i<max;i++) {
-        if (ram ? firmness[i] === 1 : depth[i] === t.firmDepth) continue
-        const p = cells[i]
-        const s = r.buried.find(s => Math.abs(s.x-p.x)<0.36 && Math.abs(s.z-p.z)<0.36)
-        const a = s || p
-        const spots = [{x:Math.min(1.9,a.x+0.53), z:a.z+0.51},
-          ...Array.from({length:12},(_,j)=>({x:a.x+0.57*Math.cos(j*Math.PI/6),z:a.z+0.57*Math.sin(j*Math.PI/6)})),p]
-        const q = spots.find(q => Math.abs(q.x)<2.39 && q.z>0.02 && !stoneAt(r,q) && plantAt(r,q)<0)
-        if (q) return {...q,y:r.bed.heights[sample(q)],p}
-      }
+      const p = trace(r,0,3.6,ram)
+      if (p) return {...p,y:r.bed.heights[sample(p)]}
     }
-    return { x,z, point,target,offer,inReach, held:r.held, green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<14),
+    return { x,z, volume:r.heaps[0], point,target,offer,inReach, held:r.held, green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<(location.hash ? 15 : 5.4)),
       buried:r.buried.filter(s=>s.z<14), loose:r.loose, b:r.boulders[0], count:r.paving.length,
-      dig:next(false),ram:next(true) }
+      dig:location.hash ? undefined : next(false),ram:location.hash ? undefined : next(true) }
   }, bounds() {
     const bounds = []
     for (const mesh of scene.meshes) {

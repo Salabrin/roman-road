@@ -1,4 +1,4 @@
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -35,10 +35,13 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
   // Every part, including the cuffs, is in camera space. The two grips
   // interpolate along the same shaft that terminates at the working face.
   const pole = shape(material, box(wood, 0, 0, 0, 0.069, 0.069, 1))
+  const disc = (color: string,z: number,d: number,h: number) =>
+    taper(color,0,z,0,d,d,h,0,24).transform(Matrix.RotationX(Math.PI/2))
   const rammer = shape(material,
-    box('#7b4229', 0, 0, -t.ramHeight / 2, t.ramWidth, t.ramWidth, t.ramHeight),
-    box(iron, 0, 0, -0.065, t.ramWidth + 0.04, t.ramWidth + 0.04, 0.13),
-    box('#c88445', 0, 0, -t.ramHeight, t.ramWidth, t.ramWidth, 0.04),
+    disc('#7b4229', -t.ramHeight/2, t.ramWidth-0.04, t.ramHeight),
+    disc(iron, -0.065, t.ramWidth, 0.13),
+    disc('#c88445', -t.ramHeight, t.ramWidth-0.04, 0.04),
+    disc('#573629', -t.ramHeight-0.021, 0.31, 0.035),
     box('#573629', 0, 0, -t.ramHeight - 0.02, 0.14, 0.14, 0.07))
   const pick = shape(material,
     box(wood, 0, 0, -0.18, 0.083, 0.085, 0.35),
@@ -98,7 +101,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       const rest = new Vector3(0.75, -0.25, 1.84)
       const tip = rest.clone()
       const handle = new Vector3(0.46, -0.31, 0.72)
-      const raised = new Vector3(0.38, 0.55, 1.64)
+      const raised = new Vector3(0.46, 0.64, 1.92)
       let tilt = 0.58
       if (raising !== undefined) {
         tip.copyFrom(Vector3.Lerp(rest, raised, ease(Math.min(1, raising / t.liftMs))))
@@ -152,6 +155,8 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
         }
         handle.x -= 0.07 * (1 - tip.x / rest.x)
       }
+      const scale = 0.62 + 0.38 * Math.max(0,1-tip.x/rest.x)
+      rammer.scaling.set(scale,scale,1)
       const axis = tip.subtract(handle)
       const end = handle.subtract(axis.normalizeToNew().scale(0.08))
       connect(pole, end, tip.subtract(axis.normalizeToNew().scale(digging ? 0.32 : 0.2)))

@@ -2,7 +2,7 @@ import type { Tool } from './content.ts'
 
 export const words = {
   title: 'Roman Road',
-  stamp: 'Stage 1 · 11',
+  stamp: 'Stage 1 · 12',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   carried: 'Hands · Stone',
   finished: (count: number, total: number) => `${Number(count.toFixed(1))} / ${total} m`,

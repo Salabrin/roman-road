@@ -597,3 +597,31 @@ test('a bank that crumbles when loose can stand when compacted', () => {
   slump(bed,()=>false)
   expect(bed.depth[i]).toBeLessThan(0.2)
 })
+
+test('rotating the stance rotates the steep end, invalid stances do no work', () => {
+  const road = start(42), point = points[1]
+  player(road).clear(4)
+  expect(apply(road,{ tool:'spade',point,from:{x:NaN,z:0},timeMs:0 })).toBe(false)
+  const from = {x:-1,z:point.z}
+  play(road,[{tool:'spade',point,from,timeMs:0}])
+  const depth = (x:number) => road.bed.depth[sample({x,z:point.z})]
+  expect(depth(0.3)).toBeGreaterThan(depth(-0.3))
+  expect(depth(0.75)).toBe(0)
+  expect(road.bed.active.size).toBeGreaterThan(0)
+})
+
+test('fixed soil updates and falling stone replay together over irregular frames', () => {
+  function run(split: boolean) {
+    const road = start(42)
+    player(road).clear(4)
+    const p = points[1]
+    road.physics.toss(500,{x:0.6,z:p.z},{x:0.6,z:p.z,y:0.1})
+    for(let n=0;n<3;n++) {
+      play(road,[dig(n*300,{x:-n*0.13,z:p.z})])
+      if(split) for(let j=0;j<5;j++) { advance(road,37); advance(road,23) }
+      else advance(road,300)
+    }
+    return {bed:road.bed,loose:road.loose,heaps:road.heaps,seed:road.biteSeed}
+  }
+  expect(run(false)).toEqual(run(true))
+})

@@ -5,7 +5,6 @@ import type { StandardMaterial } from '@babylonjs/core/Materials/standardMateria
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
 import { span } from '../rules/bed.ts'
-import { surface } from './surface.ts'
 import { type Road } from '../rules/road.ts'
 import { box, shape, taper, rockColor } from './shapes.ts'
 
@@ -83,7 +82,6 @@ export function drawGround(material: StandardMaterial, road: Road, id: number) {
     return mesh
   }
   const here = (p: { z: number }) => Math.floor(p.z / span) === id
-  add(surface(material, road, id), 'ground')
   road.plants.forEach((a, i) => {
     if (!a.cuts || !here(a)) return
     const flip = a.x < 0 ? 1 : -1

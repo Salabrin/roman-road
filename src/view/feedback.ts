@@ -59,8 +59,8 @@ export function cues(plain: StandardMaterial, road: Road) {
   }
   const mark = shape(plain,
     ...[-1, 1].flatMap(side => [
-      box('#ffde76', side * 0.235, 0, 0, 0.042, 0.026, 0.24),
-      box('#ffde76', 0, 0, side * 0.235, 0.24, 0.026, 0.042),
+      box('#ffde76', side * 0.162, 0, 0, 0.026, 0.014, 0.13),
+      box('#ffde76', 0, 0, side * 0.162, 0.13, 0.014, 0.026),
     ]))
   const offsets = mark.getVerticesData('position')!
   const projected = new Float32Array(offsets.length)
@@ -70,7 +70,7 @@ export function cues(plain: StandardMaterial, road: Road) {
       const x = Math.max(-t.width / 2, Math.min(t.width / 2, point.x + offsets[i]))
       const z = Math.max(0, Math.min(t.length, point.z + offsets[i + 2]))
       projected[i] = x
-      projected[i + 1] = surfaceHeight(road, x, z) + 0.044 + offsets[i + 1]
+      projected[i + 1] = surfaceHeight(road, x, z) + 0.024 + offsets[i + 1]
       projected[i + 2] = z
     }
     mark.updateVerticesData('position', projected, true)

@@ -1,15 +1,22 @@
+import type { Road } from '../rules/road.ts'
+import type { Point } from '../rules/bed.ts'
+import { surfaceHeight } from './surface.ts'
+import { pavedAt } from '../rules/paving.ts'
 import { heapScale, heapZ } from '../rules/bed.ts'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
-import { box, shape, taper } from './shapes.ts'
+import { box, crumb, shape, taper } from './shapes.ts'
 
 const fraction = (x: number) => Math.min(1, Math.max(0, x))
 const smooth = (x: number) => x * x * (3 - 2 * x)
 
-export function earth(material: StandardMaterial, camera: FreeCamera) {
+export function earth(material: StandardMaterial, camera: FreeCamera, road: Road) {
+  // All the little clods of each colour share one geometry buffer.
+  const crumbs = ['#9a5733','#814329'].map(color => shape(material,crumb(color)))
+  for (const mesh of crumbs) mesh.setEnabled(false)
   const heaps = new Map<number, Mesh>()
   const flights: { start: number, duration: number, bits: Mesh[], update: (p: number) => void }[] = []
   function heap(index: number) {
@@ -29,7 +36,7 @@ export function earth(material: StandardMaterial, camera: FreeCamera) {
   }
   function toss(start: number, index: number, volume: number, amount: number) {
     const pile = heap(index)
-    const capacity = Math.PI * t.digCore ** 2 * t.bite
+    const capacity = t.digWidth * t.digLength * t.bite
     const scale = heapScale(volume)
     let from: Vector3 | undefined
     const size = t.clodSize * Math.min(1, Math.cbrt(amount / capacity))
@@ -51,6 +58,38 @@ export function earth(material: StandardMaterial, camera: FreeCamera) {
       if (p === 1) pile.scaling.setAll(Math.max(scale, pile.scaling.y))
     } })
   }
+  // Cosmetic debris reuses a bounded set of meshes. Each lump follows
+  // an arc, rolls along the drawn soil, and remembers its resting height.
+  const clods: { mesh: Mesh, start: number, move: (age: number) => boolean }[] = []
+  function scatter(start: number, point: Point, seed: number) {
+    const draw = () => {
+      seed = (Math.imul(seed,1664525)+1013904223) >>> 0
+      return seed/4294967296
+    }
+    const y = surfaceHeight(road,point.x,point.z)
+    for (let i=0;i<t.localClods;i++) {
+      const angle = 2*Math.PI*(i+draw())/t.localClods
+      const size = 0.033+0.055*draw(), radius = 0.36+0.33*draw()
+      const dx = Math.sin(angle)*radius, dz = Math.cos(angle)*radius
+      const arc = 0.19+draw()*0.23, flight = 255+draw()*160
+      const mesh = clods.length === t.maxClods ? clods.shift()!.mesh : crumbs[i%2].clone('clod')
+      mesh.setEnabled(true)
+      let rest: number | undefined
+      clods.push({mesh,start,move(age) {
+        const u = fraction(age/flight), roll = fraction((age-flight)/220)
+        const distance = u*0.82+0.18*roll*(2-roll)
+        const x = point.x+dx*distance, z = point.z+dz*distance
+        const ground = surfaceHeight(road,x,z)
+        if (roll===1) rest ??= ground
+        const fade = fraction((t.clodLifeMs-age)/760)
+        if (!fade || (rest!==undefined && (Math.abs(ground-rest)>0.002 || pavedAt(road,{x,z})))) return false
+        mesh.position.set(x,Math.max(ground,y+(ground-y)*u+4*arc*u*(1-u))+size*0.32*fade,z)
+        mesh.rotation.set(angle+4*distance,angle,2*distance)
+        mesh.scaling.set(size*fade,size*0.85*fade,size*1.23*fade)
+        return true
+      }})
+    }
+  }
   function dust(start: number, at: Vector3, hard: boolean, mining = false) {
     const strength = hard ? 1.65 : 0.66
     const bits = Array.from({ length: Math.round(t.dustCount * strength) }, (_, i) =>
@@ -67,6 +106,10 @@ export function earth(material: StandardMaterial, camera: FreeCamera) {
     } })
   }
   function animate(now: number) {
+    for (let i=clods.length-1;i>=0;i--) if (!clods[i].move(now-clods[i].start)) {
+      clods[i].mesh.dispose()
+      clods.splice(i,1)
+    }
     for (let i = flights.length - 1; i >= 0; i--) {
       const f = flights[i]
       const p = fraction((now - f.start) / f.duration)
@@ -79,5 +122,5 @@ export function earth(material: StandardMaterial, camera: FreeCamera) {
   function finishHeap(index: number, volume: number) {
     heap(index).scaling.setAll(heapScale(volume))
   }
-  return { toss, dust, animate, finishHeap }
+  return { scatter, toss, dust, animate, finishHeap }
 }
