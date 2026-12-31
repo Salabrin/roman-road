@@ -11,27 +11,33 @@ export function sample(p: Point) {
   return Math.round(p.z / t.length * t.along) * stride + Math.round((p.x / t.width + 0.5) * t.across)
 }
 
-export function makeBed(phase: number) {
-  return {
-    phase,
-    soil: new Float32Array(count),
-    heights: new Float32Array(count),
-    firmness: new Float64Array(count),
-    // Count only soil actually lifted. Compaction also changes heights.
-    removed: 0,
-    dug: 0,
-    firm: 0,
+// One grid for the road. Neighbouring tile views share their end row.
+// Both places can read it, but a brush visits it only once.
+export function makeGround() {
+  const size = (t.along * t.tiles + 1) * stride
+  const soil = new Float32Array(size), heights = new Float32Array(size)
+  const firmness = new Float64Array(size)
+  return (id: number, phase: number) => {
+    const first = id * t.along * stride
+    return {
+      phase,
+      soil: soil.subarray(first, first + count),
+      heights: heights.subarray(first, first + count),
+      firmness: firmness.subarray(first, first + count),
+      removed: 0, dug: 0, firm: 0,
+      nearChanged: false, farChanged: false,
+    }
   }
 }
-export type Bed = ReturnType<typeof makeBed>
+export type Bed = ReturnType<ReturnType<typeof makeGround>>
 export const dug = (bed: Bed) => bed.dug === count
 export const firm = (bed: Bed) => bed.firm === count
 
-function brush(p: Point, core: number, radius: number, visit: (i: number, w: number) => boolean) {
-  if (!(Math.abs(p.x) <= t.width / 2 && p.z >= 0 && p.z <= t.length)) return false
+function brush(p: Point, skipFirst: boolean, core: number, radius: number, visit: (i: number, w: number) => boolean) {
   let changed = false
-  for (let row = 0; row <= t.along; row++) {
-    const dz = zAt(row) - p.z
+  const center = p.z / t.length * t.along
+  for (let row = skipFirst ? 1 : 0; row <= t.along; row++) {
+    const dz = (row - center) * t.length / t.along
     if (Math.abs(dz) >= radius) continue
     for (let col = 0; col <= t.across; col++) {
       const dx = xAt(col) - p.x
@@ -59,28 +65,46 @@ export const places = Array.from({ length: t.slots }, (_, index) =>
 type Protect = (i: number) => boolean
 const area = t.width * t.length / (t.across * t.along)
 
+function touched(bed: Bed, i: number) {
+  if (i < stride) bed.nearChanged = true
+  if (i >= count - stride) bed.farChanged = true
+}
+
+// Read tile progress from the shared samples, including writes from a
+// neighbour. Each tile owns half the volume along a common edge.
+export function measure(bed: Bed) {
+  let depth = 0, compacted = 0, volume = 0
+  for (let i = 0; i < count; i++) {
+    if (bed.soil[i] <= -t.depth) depth++
+    if (bed.firmness[i] === 1) compacted++
+    const edgeX = i % stride === 0 || i % stride === t.across
+    const edgeZ = i < stride || i >= count - stride
+    volume -= bed.soil[i] * (edgeX ? 0.5 : 1) * (edgeZ ? 0.5 : 1)
+  }
+  bed.dug = depth
+  bed.firm = compacted
+  bed.removed = volume * area
+}
+
 // Keep the cut separate from the pressed surface. A blow can never
 // excavate a cell, and removing soil takes that cell's firmness with it.
 function cut(bed: Bed, i: number, height: number) {
   const before = bed.soil[i]
   bed.soil[i] = height
   if (before === bed.soil[i]) return false
-  if (bed.firmness[i] === 1) bed.firm--
+  touched(bed, i)
   bed.firmness[i] = 0
   bed.heights[i] = bed.soil[i]
-  const { x, z } = cells[i]
-  const border = (Math.abs(x) === t.width / 2 ? 0.5 : 1) * (z === 0 || z === t.length ? 0.5 : 1)
-  bed.removed += (before - bed.soil[i]) * area * border
-  if (bed.soil[i] <= -t.depth) bed.dug++
   return true
 }
 
-export function scoop(bed: Bed, p: Point, protectedAt: Protect) {
-  return brush(p, t.digCore, t.digRadius, (i, w) => {
+export function scoop(bed: Bed, p: Point, skipFirst: boolean, phase: number, protectedAt: Protect) {
+  return brush(p, skipFirst, t.digCore, t.digRadius, (i, w) => {
     if (bed.soil[i] <= -t.depth || protectedAt(i)) return false
-    const { x, z } = cells[i]
-    const relief = 0.5 + 0.26 * Math.sin(6 * x + 3 * z + bed.phase) +
-      0.22 * Math.cos(8 * z - 4 * x - bed.phase)
+    // Evaluate the original relief in stroke coordinates on both sides.
+    const x = cells[i].x, z = cells[i].z - p.z + t.length / 2
+    const relief = 0.5 + 0.26 * Math.sin(6 * x + 3 * z + phase) +
+      0.22 * Math.cos(8 * z - 4 * x - phase)
     return cut(bed, i, Math.max(-t.depth - t.looseRelief * relief,
       bed.soil[i] - w * (t.depth + t.looseRelief)))
   })
@@ -93,26 +117,30 @@ function press(bed: Bed, i: number, power: number) {
   const soil = bed.soil[i]
   const target = soil <= -t.depth ? -t.firmDepth : soil - t.shallowSink
   bed.heights[i] = soil + (target - soil) * value
-  if (value === 1) bed.firm++
+  touched(bed, i)
   return true
 }
 
-export function ram(bed: Bed, p: Point, power: number, protectedAt: Protect) {
-  return brush(p, t.ramCore, t.ramRadius, (i, w) => !protectedAt(i) && press(bed, i, power * w))
+export function ram(bed: Bed, p: Point, skipFirst: boolean, power: number, protectedAt: Protect) {
+  return brush(p, skipFirst, t.ramCore, t.ramRadius, (i, w) => !protectedAt(i) && press(bed, i, power * w))
 }
 
 export function finishDig(bed: Bed, protectedAt: Protect) {
-  if (dug(bed) || bed.dug < count * t.dugFraction) return
+  if (dug(bed) || bed.dug < count * t.dugFraction) return false
+  let changed = false
   for (let i = 0; i < count; i++) {
-    if (bed.soil[i] > -t.depth && !protectedAt(i)) cut(bed, i, -t.depth - 1e-7)
+    if (bed.soil[i] > -t.depth && !protectedAt(i)) changed = cut(bed, i, -t.depth - 1e-7) || changed
   }
+  return changed
 }
 
 export function finishRam(bed: Bed, protectedAt: Protect) {
-  if (firm(bed) || bed.firm < count * t.firmFraction) return
+  if (firm(bed) || bed.firm < count * t.firmFraction) return false
+  let changed = false
   for (let i = 0; i < count; i++) {
-    if (bed.firmness[i] < 1 && !protectedAt(i)) press(bed, i, t.blows)
+    if (bed.firmness[i] < 1 && !protectedAt(i)) changed = press(bed, i, t.blows) || changed
   }
+  return changed
 }
 
 export function heapScale(removed: number) {

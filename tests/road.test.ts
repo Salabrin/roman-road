@@ -2,7 +2,7 @@ import { Charge } from '../src/rules/charge.ts'
 import { expect, test } from 'vitest'
 import { advance, apply, finished, scatter, readings, readyPlace, start } from '../src/rules/road.ts'
 import type { Order, Road } from '../src/rules/road.ts'
-import { dug, sample } from '../src/rules/bed.ts'
+import { dug, sample, stride } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
 import { outsideRocks, rockScale } from '../src/rules/supply.ts'
 import { tools } from '../src/content.ts'
@@ -327,14 +327,19 @@ test('local ramming accumulates blows, flattens the loose bed and leaves distant
   expect(readings(road.tiles[0])).toEqual([true, true, false, false])
 })
 
-test('extra blows after overlapping areas reach the coverage threshold do nothing', () => {
+test('extra blows only work if the brush reaches unfinished ground', () => {
   const road = start(42)
   const { cuts, scoops, lifts } = route(road)
   play(road, [...cuts, ...scoops, ...lifts])
   const hits = points.flatMap(point => [point, point]).map((point, i) => pound(i * cycle, point))
   play(road, hits.slice(0, -1))
   expect(readings(road.tiles[0])).toEqual([true, true, true, false])
-  expect(apply(road, hits.at(-1)!)).toBe(false)
+  const done = structuredClone(road.tiles[0].bed)
+  const other = road.tiles[1].bed.firmness.slice()
+  play(road, [hits.at(-1)!])
+  expect(road.tiles[0].bed).toEqual(done)
+  expect(road.tiles[1].bed.firmness).not.toEqual(other)
+  expect(apply(road, pound(20000, { x: 0, z: t.length / 2 }))).toBe(false)
 })
 
 test('any stone can pave another tile, with no reuse, even after resting on finished road', () => {
@@ -659,4 +664,85 @@ test('a rolling obstruction releases the last soil on the same tick across frame
     return { bed: road.tiles[0].bed, loose: road.loose }
   }
   expect(run(20)).toEqual(run(2000))
+})
+
+for (const kind of ['spade', 'ordinary', 'green']) {
+  test(kind + ' crosses a shared line exactly like the middle, from either tile', () => {
+    function run(id: number, z: number) {
+      const road = start(42)
+      play(road, [...route(road).cuts, ...route(road, 1).cuts])
+      const p = { x: 0, z }
+      const hold = kind === 'green' ? (road.green + t.zoneWidth / 2) * t.meterMs : 0
+      play(road, [kind === 'spade' ? dig(0, p, id) : pound(0, p, id, hold)])
+      return road
+    }
+    const mid = run(0, t.length / 2)
+    const line = run(0, t.length)
+    const other = run(1, 0)
+    const [a, b] = line.tiles.map(tile => tile.bed)
+    const half = t.along / 2 * stride
+    for (const field of ['soil', 'heights', 'firmness'] as const) {
+      const joined = [...a[field].slice(half), ...b[field].slice(stride, half + stride)]
+      expect(joined).toEqual([...mid.tiles[0].bed[field]])
+      expect(a[field].slice(-stride)).toEqual(b[field].slice(0, stride))
+    }
+    expect(a.removed + b.removed).toBeCloseTo(mid.tiles[0].bed.removed, 10)
+    expect(line.tiles.slice(0, 2)).toEqual(other.tiles.slice(0, 2))
+    expect(line.ready).toEqual(mid.ready)
+    expect(line.green).toBe(mid.green)
+  })
+}
+
+test('a near-line scoop respects roots across the line and uncovers a stone there', () => {
+  const road = start(42)
+  const far = road.tiles[1]
+  const root = far.plants[0]
+  const s = far.stones[2]
+  const p = { x: root.x, z: t.length - 0.03 }
+  play(road, [dig(0, p)])
+  expect(far.bed.soil[sample(root)]).toBe(0)
+  expect(far.bed.soil[sample({ x: root.x + 0.57, z: root.z })]).toBeLessThan(0)
+  expect(s.place).toBe('exposed')
+  play(road, [pound(0, p)])
+  expect(far.bed.firmness[sample(s)]).toBe(0)
+  expect(far.bed.firmness[sample({ x: 0.42, z: 0.76 })]).toBeGreaterThan(0)
+  expect(far.bed.firmness[sample(root)]).toBe(0)
+})
+
+test('the strip clips at both ends and both shoulders without losing the inside half', () => {
+  for (const [id, z] of [[0, 0], [t.tiles - 1, t.length]]) {
+    for (const x of [-t.width / 2, t.width / 2]) {
+      const road = start(42)
+      const edge = { x, z }
+      play(road, [...route(road, id).cuts, dig(0, edge, id), pound(0, edge, id)])
+      const bed = road.tiles[id].bed
+      expect(bed.soil[sample(edge)]).toBeLessThanOrEqual(-t.depth)
+      expect(bed.firmness[sample(edge)]).toBe(0.5)
+      expect(road.tiles.filter(tile => tile.bed.removed)).toHaveLength(1)
+      for (const p of [{ x: x * 1.01, z }, { x, z: z ? z + 0.01 : -0.01 }]) {
+        expect(apply(road, dig(2000, p, id))).toBe(false)
+        expect(apply(road, pound(2000, p, id))).toBe(false)
+      }
+    }
+  }
+})
+
+test('cleanup, volumes and a loose stone spanning the seam replay with both supports updated', () => {
+  function run(frame: number) {
+    const road = start(42)
+    const { cuts, scoops, lifts, presses } = route(road)
+    play(road, [...cuts, ...route(road, 1).cuts, ...scoops, ...lifts, ...presses])
+    const [left, right] = road.tiles
+    expect(dug(left.bed)).toBe(true)
+    expect(dug(right.bed)).toBe(false)
+    expect(right.bed.soil.slice(0, stride)).toEqual(left.bed.soil.slice(-stride))
+    expect(right.bed.firmness.slice(0, stride)).toEqual(left.bed.firmness.slice(-stride))
+    expect(right.bed.dug).toBe(right.bed.soil.filter(h => h <= -t.depth).length)
+    expect(right.bed.firm).toBe(right.bed.firmness.filter(f => f === 1).length)
+    play(road, [take(0), drop(0, t.length, -0.32)])
+    for (let ms = 0; ms < 3000; ms += frame) advance(road, frame)
+    expect(road.loose.find(s => s.id === 0)!.sleeping).toBe(true)
+    return { beds: [left.bed, right.bed], loose: road.loose }
+  }
+  expect(run(20)).toEqual(run(100))
 })

@@ -2,7 +2,7 @@ import { supply } from './supply.ts'
 import { Stones } from './stones.ts'
 import { ground } from '../content.ts'
 import { tuning as t } from '../tuning.ts'
-import { cells, places, placeAt, dug, finishDig, finishRam, firm, makeBed, ram, sample, scoop } from './bed.ts'
+import { cells, places, placeAt, dug, finishDig, finishRam, firm, makeGround, measure, ram, sample, scoop } from './bed.ts'
 import type { Point } from './bed.ts'
 
 type Stone = Point & { id: number, place: 'buried' | 'exposed' }
@@ -18,7 +18,7 @@ export function scatter(random: () => number, count: number, margin: number, gap
   return spots
 }
 
-function newTile(random: () => number, tile: number) {
+function newTile(random: () => number, tile: number, bed: ReturnType<typeof makeGround>) {
   const count = t.plantsMin + Math.floor(random() * (1 + t.plantsMax - t.plantsMin))
   const plants = scatter(random, count, t.plantMargin, t.plantGap).map(p => {
     const roll = random()
@@ -27,7 +27,7 @@ function newTile(random: () => number, tile: number) {
   })
   const stones: Stone[] = scatter(random, t.slots, t.stoneMargin, t.stoneGap)
     .map((p, i) => ({ ...p, id: tile * t.slots + i, place: 'buried' }))
-  return { ground, plants, stones, revision: 0, pendingRam: false, slots: Array<number | null>(t.slots).fill(null), bed: makeBed(random() * 2 * Math.PI) }
+  return { ground, plants, stones, revision: 0, pendingRam: false, slots: Array<number | null>(t.slots).fill(null), bed: bed(tile, random() * 2 * Math.PI) }
 }
 
 const nextSeed = (state: number) => (Math.imul(1664525, state) + 1013904223) >>> 0
@@ -39,7 +39,8 @@ export function start(seed: number) {
     return state / 4294967296
   }
   const physics = new Stones()
-  const tiles = Array.from({ length: t.tiles }, (_, i) => newTile(random, i))
+  const groundGrid = makeGround()
+  const tiles = Array.from({ length: t.tiles }, (_, i) => newTile(random, i, groundGrid))
   const boulders = supply(tiles, random)
   for (const b of boulders) physics.rock(b)
   const road = {
@@ -125,21 +126,32 @@ function changed(road: Road, id: number) {
   road.physics.changed(id)
 }
 
-function tidy(road: Road, id: number) {
+// Refresh the other owner of a changed edge, even when the change came
+// from threshold cleanup or lifting an obstruction after the stroke.
+function tidy(road: Road, id: number, worked = false) {
   const tile = road.tiles[id], bed = tile.bed
   const before = bed.removed, firmBefore = bed.firm
+  if (worked) {
+    measure(bed)
+    if (bed.firm > firmBefore) tile.pendingRam = true
+    if (bed.removed > before) tile.pendingRam = false
+  }
   const roots = (i: number) => plantAt(tile, cells[i]) >= 0
   const covered = blockers(road, id)
-  finishDig(bed, i => roots(i) || !!covered(cells[i]))
+  if (finishDig(bed, i => roots(i) || !!covered(cells[i]))) measure(bed)
   for (const stone of tile.stones)
     if (bed.soil[sample(stone)] <= -t.uncoverDepth) stone.place = 'exposed'
   if (tile.pendingRam) {
     const blocked = blockers(road, id)
-    finishRam(bed, i => roots(i) || !!blocked(cells[i]))
+    if (finishRam(bed, i => roots(i) || !!blocked(cells[i]))) measure(bed)
     tile.pendingRam = !firm(bed) && bed.firm >= cells.length * t.firmFraction
   }
   if (before !== bed.removed) road.physics.heap(id, bed.removed)
-  if (before !== bed.removed || firmBefore !== bed.firm) changed(road, id)
+  if (worked || before !== bed.removed || firmBefore !== bed.firm) changed(road, id)
+  const { nearChanged, farChanged } = bed
+  bed.nearChanged = bed.farChanged = false
+  if (nearChanged && id > 0) tidy(road, id - 1, true)
+  if (farChanged && id + 1 < road.tiles.length) tidy(road, id + 1, true)
 }
 
 export function advance(road: Road, elapsedMs: number) {
@@ -217,22 +229,28 @@ export function apply(road: Road, order: Order): boolean {
   if (!Number.isFinite(timeMs) || timeMs < road.ready[tool]) return false
   if (!(Math.abs(point.x) <= t.width / 2 && point.z >= 0 && point.z <= t.length) ||
       tile.slots[placeAt(point)] !== null || plantAt(tile, point) >= 0) return false
-  const roots = (i: number) => plantAt(tile, cells[i]) >= 0
-  if (tool === 'rammer') {
-    const blocked = blockers(road, order.tile)
-    if (blocked(point) || !Number.isFinite(order.holdMs) || order.holdMs < 0) return false
-    const hard = greenHit(road, order.holdMs)
-    if (!ram(tile.bed, point, hard ? t.greenPower : 1, i => roots(i) || !!blocked(cells[i]))) return false
-    tile.pendingRam = true
+  const ramming = tool === 'rammer'
+  if (ramming && (stoneAt(road, order.tile, point) || !Number.isFinite(order.holdMs) || order.holdMs < 0)) return false
+  const hard = ramming && greenHit(road, order.holdMs)
+  const radius = ramming ? t.ramRadius : t.digRadius
+  const first = point.z < radius && order.tile > 0 ? order.tile - 1 : order.tile
+  const last = point.z > t.length - radius && order.tile + 1 < road.tiles.length ? order.tile + 1 : order.tile
+  const worked: number[] = []
+  for (let id = first; id <= last; id++) {
+    const target = road.tiles[id]
+    const local = { x: point.x, z: point.z + (order.tile - id) * t.length }
+    const roots = (i: number) => plantAt(target, cells[i]) >= 0
+    const blocked = blockers(road, id)
+    const moved = ramming
+      ? ram(target.bed, local, id !== first, hard ? t.greenPower : 1, i => roots(i) || !!blocked(cells[i]))
+      : scoop(target.bed, local, id !== first, road.tiles[0].bed.phase, roots)
+    if (moved) worked.push(id)
+  }
+  if (!worked.length) return false
+  for (const id of worked) tidy(road, id, true)
+  if (ramming) {
     road.ready.rammer = timeMs + (hard ? t.fastBeatMs : t.ramBeatMs)
     moveGreen(road)
-  } else {
-    if (!scoop(tile.bed, point, roots)) return false
-    tile.pendingRam = false
-    road.ready.spade = timeMs + t.strokeMs
-    road.physics.heap(order.tile, tile.bed.removed)
-  }
-  tidy(road, order.tile)
-  changed(road, order.tile)
+  } else road.ready.spade = timeMs + t.strokeMs
   return true
 }
