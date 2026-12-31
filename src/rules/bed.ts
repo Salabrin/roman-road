@@ -14,9 +14,10 @@ export const cells = Array.from({ length: stride * (t.along + 1) }, (_, i) => ({
 
 // Spatial cache boundaries only. Neighbouring meshes and heightfields
 // read the same row of samples, including the normals on each side.
-export const rows = 64
+export const rows = 32
 export const span = step * rows
-export const heapIndex = (z: number) => Math.max(0, Math.min(t.length / t.heapSpacing - 1, Math.floor(z / t.heapSpacing)))
+export const heapCount = Math.ceil(t.length / t.heapSpacing)
+export const heapIndex = (z: number) => Math.max(0, Math.min(heapCount - 1, Math.floor(z / t.heapSpacing)))
 export const heapZ = (i: number) => (i + 0.5) * t.heapSpacing
 export const heapScale = (volume: number) => Math.cbrt(volume / (t.width * t.heapSpacing * t.firmDepth))
 
@@ -25,6 +26,7 @@ export function makeGround(phase: number) {
     (0.5 + 0.22 * Math.sin(11*x + 5*z + phase + Math.cos(8*z)) +
       0.18 * Math.cos(14*z - 6*x - phase + Math.sin(7*x)) + 0.1 * Math.sin(887*x + 111*z*z)))
   return {
+    active: new Set<number>(), rim: new Float64Array(cells.length),
     relief, heights: Float64Array.from(relief), depth: new Float64Array(cells.length),
     firmness: new Float64Array(cells.length), revisions: new Uint32Array(t.along / rows),
   }
@@ -74,41 +76,126 @@ export function exposure(bed: Bed, s: Embedded) {
   return !covered && s.exposure >= t.releaseShare
 }
 
-export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blocked: (p: Point) => boolean) {
-  const radius = power ? t.ramRadius : t.digRadius, core = power ? t.ramCore : t.digCore
+// Grid samples represent half as much ground at a verge or end.
+export function area(i: number) {
+  const edge = i % stride === 0 || i % stride === t.across
+  return step ** 2 * (edge ? 0.5 : 1) * (i < stride || i >= cells.length - stride ? 0.5 : 1)
+}
+
+function update(bed: Bed, i: number, height?: number) {
+  bed.heights[i] = height ?? -bed.depth[i] + (1 - bed.firmness[i]) * bed.relief[i] + bed.rim[i]
+  const row = Math.floor(i / stride)
+  for (let j = Math.max(0, Math.floor((row - 2) / rows)); j <= Math.min(bed.revisions.length-1, Math.floor((row+2)/rows)); j++)
+    bed.revisions[j]++
+}
+
+export const digRadius = Math.hypot(t.digWidth, t.digLength) * (1 + t.raggedness) / 2 + step
+export const ramRadius = t.ramWidth / 2
+
+// Rounded, uneven blade corners. Forward is away from the player.
+// Negative values mark the narrow band of displaced spoil outside the cut.
+export function wedge(at: Point, from: Point, seed: number) {
+  const angle = Math.atan2(at.x-from.x, at.z-from.z)
+  const sin = Math.sin(angle), cos = Math.cos(angle)
+  const phase = seed * (Math.PI * 2 / 4294967296)
+  return (p: Point) => {
+    const dx = p.x-at.x, dz = p.z-at.z
+    const side = (dx*cos - dz*sin) * 2 / t.digWidth
+    const forward = (dx*sin + dz*cos) * 2 / t.digLength
+    const a = Math.atan2(forward, side)
+    const edge = 1 + t.raggedness * (0.6*Math.sin(7*a + phase) + 0.4*Math.cos(13*a - 3*phase))
+    const r = (side**4 + forward**4)**0.25 / edge
+    if (r > 1) return Math.min(0, (r-1)*5-1)
+    return Math.max(0, Math.min(1, (1-r)*9, (1+forward/edge)*1.48))
+  }
+}
+
+export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blocked: (p: Point) => boolean,
+  from: Point, seed: number) {
+  const radius = power ? ramRadius + step : digRadius
+  const bite = wedge(at, from, seed)
   let volume = 0, moved = false
-  patch(at, radius, radius, (i, p) => {
-    const dist = Math.sqrt((p.x - at.x) ** 2 + (p.z - at.z) ** 2)
-    if (dist >= radius || blocked(p)) return
-    const u = Math.min(1, (radius - dist) / (radius - core))
-    const weight = u * u * (3 - 2 * u)
+  const lip: [number, number][] = []
+  patch(at, radius, radius, (i,p) => {
+    const dist = Math.hypot(p.x-at.x, p.z-at.z)
+    if (dist > radius || blocked(p)) return
     const before = bed.depth[i]
-    const face = rocks.map(s => rockFace(s, p)).find(Boolean)
+    const face = rocks.map(s => rockFace(s,p)).find(Boolean)
     if (face && before >= -face.top) return
     if (power) {
       if (bed.firmness[i] === 1) return
-      bed.firmness[i] = Math.min(1, bed.firmness[i] + weight * power / t.blows)
-    } else {
-      if (before === t.firmDepth) return
-      const depth = Math.min(t.firmDepth, before + weight * t.bite)
-      const reached = face && depth >= -face.top
-      bed.depth[i] = reached ? -face.bottom : depth
-      bed.firmness[i] = 0
-      volume += ((reached ? -face.top : depth) - before) * step ** 2 *
-        (i % stride === 0 || i % stride === t.across ? 0.5 : 1) * (p.z === 0 || p.z === t.length ? 0.5 : 1)
-      if (reached) {
-        bed.heights[i] = face.bottom
-        moved = true
+      if (dist > ramRadius) {
+        lip.push([i, t.ramRim * (1 - (dist-ramRadius)/step)])
         return
       }
+      bed.firmness[i] = Math.min(1, bed.firmness[i] + power / t.blows)
+      bed.rim[i] = 0
+      update(bed,i)
+    } else {
+      const weight = bite(p)
+      if (weight <= 0) {
+        if (weight < 0 && before <= 0 && !bed.firmness[i] && before > -t.lip)
+          lip.push([i, -weight * (t.lip+before)])
+        return
+      }
+      if (before === t.firmDepth) return
+      const depth = Math.min(t.firmDepth, before + weight*t.bite)
+      const reached = face && depth >= -face.top
+      bed.depth[i] = reached ? -face.bottom : depth
+      bed.rim[i] = bed.firmness[i] = 0
+      volume += ((reached ? -face.top : depth) - before) * area(i)
+      update(bed,i,reached ? face.bottom : undefined)
+      bed.active.add(i)
     }
-    bed.heights[i] = -bed.depth[i] + (1 - bed.firmness[i]) * bed.relief[i]
     moved = true
   })
-  if (moved) {
-    const min = Math.max(0, Math.floor((at.z - radius - step) / span))
-    const max = Math.min(bed.revisions.length - 1, Math.floor((at.z + radius + step) / span))
-    for (let i = min; i <= max; i++) bed.revisions[i]++
+  if (moved) for (const [i, height] of lip) {
+    if (power) bed.rim[i] = Math.max(bed.rim[i], height)
+    else {
+      const spoil = Math.min(volume, height*area(i))
+      volume -= spoil
+      bed.depth[i] -= spoil/area(i)
+      bed.active.add(i)
+    }
+    update(bed,i)
   }
   return { moved, volume }
+}
+
+const loose = Math.tan(t.looseAngle*Math.PI/180)
+const firm = Math.tan(t.firmAngle*Math.PI/180)
+const neighbours = [-stride, stride, -1, 1, -stride-1, -stride+1, stride-1, stride+1]
+
+// One local relaxation pass per fixed tick. Transfer volume, not equal
+// heights. A settled pair stays out of the queue until a neighbour moves.
+export function slump(bed: Bed, blocked: (p: Point) => boolean) {
+  const next = new Set<number>()
+  const excluded = new Map<number, boolean>()
+  function fixed(i: number) {
+    if (!excluded.has(i)) excluded.set(i, blocked(cells[i]))
+    return excluded.get(i)
+  }
+  for (const i of bed.active) {
+    if (fixed(i)) continue
+    for (const offset of neighbours) {
+      const j = i+offset
+      if (!cells[j] || Math.abs(cells[j].x-cells[i].x) > step*1.1) continue
+      const diff = bed.heights[i]-bed.heights[j]
+      const hi = diff > 0 ? i : j, lo = hi === i ? j : i
+      const diagonal = Math.abs(offset) !== 1 && Math.abs(offset) !== stride
+      const limit = (loose + (firm-loose)*bed.firmness[hi]) * step * (diagonal ? Math.SQRT2 : 1)
+      const excess = Math.abs(diff)-limit
+      if (excess <= t.slumpEpsilon || bed.depth[hi] >= t.firmDepth || fixed(j)) continue
+      const a = area(hi), b = area(lo)
+      const amount = Math.min((t.firmDepth-bed.depth[hi])*a, excess/(1/a+1/b))
+      bed.depth[hi] = Math.min(t.firmDepth, bed.depth[hi]+amount/a)
+      bed.depth[lo] -= amount/b
+      bed.firmness[lo] = bed.rim[lo] = 0
+      update(bed,hi)
+      update(bed,lo)
+      next.add(hi)
+      next.add(lo)
+    }
+  }
+  bed.active = next
 }

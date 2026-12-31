@@ -1,7 +1,7 @@
 import { supply } from './supply.ts'
 import { Stones } from './stones.ts'
 import { tuning as t } from '../tuning.ts'
-import { brush, exposure, heapIndex, inside, makeGround, rockFace, sample } from './bed.ts'
+import { brush, cells, digRadius, ramRadius, slump, span, exposure, heapCount, heapIndex, inside, makeGround, rockFace, sample } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
 import { fit, footprint, pavedAt } from './paving.ts'
 
@@ -49,8 +49,8 @@ export function start(seed: number) {
   for (const b of boulders) physics.rock(b)
   const road = {
     seed, plants, bed, buried, boulders, paving: [] as (Point & { id: number })[],
-    heaps: new Float64Array(t.length / t.heapSpacing),
-    randomState: state, green: 0, held: null as number | null,
+    heaps: new Float64Array(heapCount),
+    remainder: 0, biteSeed: seed >>> 0, randomState: state, green: 0, held: null as number | null,
     physics, loose: physics.loose,
     ready: { spade: 0, rammer: 0, pick: 0 },
   }
@@ -76,7 +76,7 @@ export type Road = ReturnType<typeof start>
 export type Order =
   | { tool: 'pick', first: number, timeMs: number }
   | { tool: 'billhook', clump: number }
-  | { tool: 'spade', point: Point, timeMs: number }
+  | { tool: 'spade', point: Point, from: Point, timeMs: number }
   | { tool: 'rammer', holdMs: number, point: Point, timeMs: number }
   | { tool: 'hands', target: 'loose' | 'paved', id: number }
   | { tool: 'hands', target: 'toss', from: Point, point: Point & { y: number } }
@@ -95,7 +95,23 @@ export function stoneAt(road: Road, p: Point) {
 }
 
 export function advance(road: Road, elapsedMs: number) {
-  road.physics.advance(road, elapsedMs)
+  if (!(elapsedMs > 0 && Number.isFinite(elapsedMs))) return
+  road.remainder += elapsedMs
+  let ticks = Math.floor(road.remainder / t.stepMs)
+  road.remainder -= ticks * t.stepMs
+  while (ticks && road.bed.active.size) {
+    // Covered columns behave as solid boundaries. Work in the same
+    // fixed steps as loose bodies, including in a long browser frame.
+    const loose = road.loose.filter(s => Math.abs(s.x) < t.width/2 + t.stoneLength).map(footprint)
+    slump(road.bed, p => plantAt(road,p) >= 0 || !!pavedAt(road,p) ||
+      road.buried.some(s => rockFace(s,p)) || loose.some(covers => covers(p)))
+    const dirty = new Set<number>()
+    for (const i of road.bed.active) dirty.add(Math.floor(cells[i].z/span))
+    for (const id of dirty) road.physics.changed((id+0.5)*span,span/2)
+    road.physics.advance(road,t.stepMs)
+    ticks--
+  }
+  if (ticks) road.physics.advance(road,ticks*t.stepMs)
 }
 
 function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
@@ -151,7 +167,7 @@ export function apply(road: Road, order: Order): boolean {
   const ramming = tool === 'rammer'
   if (ramming && (!Number.isFinite(order.holdMs) || order.holdMs < 0)) return false
   const hard = ramming && greenHit(road, order.holdMs)
-  const radius = ramming ? t.ramRadius : t.digRadius
+  const radius = ramming ? ramRadius : digRadius
   const nearby = (p: Point) => Math.abs(p.z - point.z) < radius + t.paverLength / 2
   const roots = road.plants.filter(p => p.cuts && nearby(p))
   const rocks = road.buried.filter(nearby)
@@ -160,13 +176,15 @@ export function apply(road: Road, order: Order): boolean {
   const { moved, volume } = brush(road.bed, point, ramming ? hard ? t.greenPower : 1 : 0, rocks, p =>
     roots.some(a => (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2) ||
     loose.some(covers => covers(p)) || paving.some(a =>
-      Math.abs(a.x - p.x) <= t.paverWidth / 2 && Math.abs(a.z - p.z) <= t.paverLength / 2))
+      Math.abs(a.x - p.x) <= t.paverWidth / 2 && Math.abs(a.z - p.z) <= t.paverLength / 2),
+    ramming ? point : order.from, nextSeed(road.biteSeed))
   if (!moved) return false
   road.physics.changed(point.z, radius)
   if (ramming) {
     road.ready.rammer = timeMs + (hard ? t.fastBeatMs : t.ramBeatMs)
     moveGreen(road)
   } else {
+    road.biteSeed = nextSeed(road.biteSeed)
     road.ready.spade = timeMs + t.strokeMs
     const i = heapIndex(point.z)
     road.heaps[i] += volume

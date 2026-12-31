@@ -25,7 +25,7 @@ export function supply(buried: Point[], random: () => number) {
     const left = random() < 0.5
     const x = left ? t.heapX - t.heapClearance - random() * t.shoulderSpread
       : t.boulderX + (2 * random() - 1) * t.shoulderSpread
-    const z = from + t.lookAhead - random() * t.boundarySpread
+    const z = Math.floor((from + t.lookAhead) / t.heapSpacing) * t.heapSpacing - random() * t.boundarySpread
     rocks.push({ first, x, z, capacity, remaining: capacity, hits: 0, nextStone })
     nextStone += capacity
   }

@@ -82,3 +82,9 @@ export function finished(road: Road) {
   }
   return true
 }
+
+export function walkingSpeed(road: Road, feet: Point, speed: number, elapsedMs: number) {
+  const target = pavedAt(road, feet) ? t.speed * (1+t.pavingBoost) : t.speed
+  const delta = t.speed*t.pavingBoost*elapsedMs/t.speedEaseMs
+  return speed + Math.max(-delta, Math.min(delta, target-speed))
+}
