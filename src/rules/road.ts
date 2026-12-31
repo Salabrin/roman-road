@@ -1,9 +1,8 @@
 import { supply } from './supply.ts'
 import { Stones } from './stones.ts'
 import { ground } from '../content.ts'
-import type { Job } from '../content.ts'
 import { tuning as t } from '../tuning.ts'
-import { dug, finishDig, firm, makeBed, ram, sample, scoop } from './bed.ts'
+import { cells, places, placeAt, dug, finishDig, finishRam, firm, makeBed, ram, sample, scoop } from './bed.ts'
 import type { Point } from './bed.ts'
 
 type Stone = Point & { id: number, place: 'buried' | 'exposed' }
@@ -28,7 +27,7 @@ function newTile(random: () => number, tile: number) {
   })
   const stones: Stone[] = scatter(random, t.slots, t.stoneMargin, t.stoneGap)
     .map((p, i) => ({ ...p, id: tile * t.slots + i, place: 'buried' }))
-  return { ground, plants, stones, blocked: false, slots: Array<number | null>(t.slots).fill(null), bed: makeBed(random() * 2 * Math.PI) }
+  return { ground, plants, stones, revision: 0, pendingRam: false, slots: Array<number | null>(t.slots).fill(null), bed: makeBed(random() * 2 * Math.PI) }
 }
 
 const nextSeed = (state: number) => (Math.imul(1664525, state) + 1013904223) >>> 0
@@ -81,35 +80,72 @@ export type Order =
   | { tool: 'hands', target: 'toss', from: Point, point: Point & { y: number } }
   | { tool: 'hands', target: 'slot', tile: number, index: number }
 
-export function next(tile: Tile): Job {
-  if (tile.plants.some(p => p.cuts > 0)) return 'clear'
-  if (!dug(tile.bed) || tile.stones.length || tile.blocked) return 'dig'
-  if (!firm(tile.bed)) return 'ram'
-  return tile.slots.includes(null) ? 'lay' : 'done'
+export function readings(tile: Tile) {
+  return [tile.plants.every(p => !p.cuts), dug(tile.bed), firm(tile.bed), !tile.slots.includes(null)]
 }
 
 export function finished(road: Road) {
-  return road.tiles.filter(tile => next(tile) === 'done').length
+  return road.tiles.filter(tile => !tile.slots.includes(null)).length
 }
 
-function occupancy(road: Road) {
-  for (const tile of road.tiles) tile.blocked = false
-  for (const stone of road.loose) {
-    if (Math.abs(stone.x) >= t.width / 2 || stone.y >= t.stoneHeight / 2) continue
-    const tile = road.tiles[Math.floor(stone.z / t.length)]
-    if (tile && tile.slots.includes(null)) tile.blocked = true
-  }
+export function plantAt(tile: Tile, p: Point) {
+  return tile.plants.findIndex(a => a.cuts && (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2)
 }
 
-export function advance(road: Road, elapsedMs: number) {
-  if (road.physics.advance(road.tiles, elapsedMs)) occupancy(road)
+function covers(p: Point, x: number, z: number) {
+  return Math.abs(x - p.x) <= t.stoneWidth / 2 && Math.abs(z - p.z) <= t.stoneLength / 2
+}
+
+// Only inspect stones close to this tile when masking an entire brush.
+function blockers(road: Road, id: number) {
+  const offset = id * t.length
+  const exposed = road.tiles[id].stones.filter(s => s.place === 'exposed')
+  const loose = road.loose.filter(s => Math.abs(s.x) < t.width / 2 + t.stoneWidth &&
+    s.z >= offset - t.stoneLength && s.z <= offset + t.length + t.stoneLength)
+  return (p: Point) => exposed.find(s => covers(p, s.x, s.z)) ?? loose.find(s => covers(p, s.x, s.z - offset))
+}
+
+export function stoneAt(road: Road, id: number, p: Point) {
+  return blockers(road, id)(p)
+}
+
+export function readyPlace(road: Road, id: number, index: number) {
+  const tile = road.tiles[id]
+  if (!tile || tile.slots[index] !== null) return false
+  const blocked = blockers(road, id)
+  return places[index].every(i => tile.bed.soil[i] <= -t.depth && tile.bed.firmness[i] === 1 &&
+    plantAt(tile, cells[i]) < 0 && !blocked(cells[i]))
+}
+
+function changed(road: Road, id: number) {
+  road.tiles[id].revision++
+  road.physics.changed(id)
 }
 
 function tidy(road: Road, id: number) {
-  const tile = road.tiles[id]
-  if (tile.stones.length || !dug(tile.bed)) return
-  finishDig(tile.bed)
-  road.physics.heap(id, tile.bed.removed)
+  const tile = road.tiles[id], bed = tile.bed
+  const before = bed.removed, firmBefore = bed.firm
+  const roots = (i: number) => plantAt(tile, cells[i]) >= 0
+  const covered = blockers(road, id)
+  finishDig(bed, i => roots(i) || !!covered(cells[i]))
+  for (const stone of tile.stones)
+    if (bed.soil[sample(stone)] <= -t.uncoverDepth) stone.place = 'exposed'
+  if (tile.pendingRam) {
+    const blocked = blockers(road, id)
+    finishRam(bed, i => roots(i) || !!blocked(cells[i]))
+    tile.pendingRam = !firm(bed) && bed.firm >= cells.length * t.firmFraction
+  }
+  if (before !== bed.removed) road.physics.heap(id, bed.removed)
+  if (before !== bed.removed || firmBefore !== bed.firm) changed(road, id)
+}
+
+export function advance(road: Road, elapsedMs: number) {
+  if (!road.physics.advance(road.tiles, elapsedMs)) return
+  // A rolling stone can uncover the last protected part of a bed.
+  for (const [id, { bed }] of road.tiles.entries()) {
+    if ((!dug(bed) && bed.dug >= cells.length * t.dugFraction) ||
+        road.tiles[id].pendingRam) tidy(road, id)
+  }
 }
 
 function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
@@ -120,24 +156,26 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
   }
   if (order.target === 'slot') {
     const tile = road.tiles[order.tile]
-    if (!tile || road.held === null || next(tile) !== 'lay' || tile.slots[order.index] !== null) return false
+    if (!tile || road.held === null || !readyPlace(road, order.tile, order.index)) return false
     tile.slots[order.index] = road.held
-    road.physics.changed(order.tile)
+    changed(road, order.tile)
     road.held = null
     return true
   }
   if (road.held !== null) return false
   if (order.target === 'exposed') {
     const tile = road.tiles[order.tile]
-    if (!tile || next(tile) !== 'dig') return false
+    if (!tile) return false
     const i = tile.stones.findIndex(s => s.id === order.id && s.place === 'exposed')
     if (i < 0) return false
     tile.stones.splice(i, 1)
     tidy(road, order.tile)
-    road.physics.changed(order.tile)
+    changed(road, order.tile)
   } else {
-    if (!road.physics.take(order.id)) return false
-    occupancy(road)
+    const stone = road.loose.find(s => s.id === order.id)
+    if (!stone || !road.physics.take(order.id)) return false
+    const near = Math.floor(stone.z / t.length)
+    for (let i = near - 1; i <= near + 1; i++) if (road.tiles[i]) tidy(road, i)
   }
   road.held = order.id
   return true
@@ -164,27 +202,31 @@ export function apply(road: Road, order: Order): boolean {
     const plant = tile.plants[order.clump]
     if (!plant?.cuts) return false
     plant.cuts--
-    if (next(tile) === 'dig') road.physics.changed(order.tile)
+    tidy(road, order.tile)
+    changed(road, order.tile)
     return true
   }
 
   const { tool, timeMs, point } = order
   if (!Number.isFinite(timeMs) || timeMs < road.ready[tool]) return false
+  if (!(Math.abs(point.x) <= t.width / 2 && point.z >= 0 && point.z <= t.length) ||
+      tile.slots[placeAt(point)] !== null || plantAt(tile, point) >= 0) return false
+  const roots = (i: number) => plantAt(tile, cells[i]) >= 0
   if (tool === 'rammer') {
-    if (next(tile) !== 'ram' || !Number.isFinite(order.holdMs) || order.holdMs < 0) return false
+    const blocked = blockers(road, order.tile)
+    if (blocked(point) || !Number.isFinite(order.holdMs) || order.holdMs < 0) return false
     const hard = greenHit(road, order.holdMs)
-    if (!ram(tile.bed, point, hard ? t.greenPower : 1)) return false
+    if (!ram(tile.bed, point, hard ? t.greenPower : 1, i => roots(i) || !!blocked(cells[i]))) return false
+    tile.pendingRam = true
     road.ready.rammer = timeMs + (hard ? t.fastBeatMs : t.ramBeatMs)
     moveGreen(road)
   } else {
-    if (next(tile) !== 'dig' || !scoop(tile.bed, point)) return false
+    if (!scoop(tile.bed, point, roots)) return false
+    tile.pendingRam = false
     road.ready.spade = timeMs + t.strokeMs
-    if (tile.stones.length || !dug(tile.bed)) road.physics.heap(order.tile, tile.bed.removed)
-    else tidy(road, order.tile)
-    for (const stone of tile.stones)
-      if (stone.place === 'buried' && tile.bed.heights[sample(stone)] <= -t.uncoverDepth)
-        stone.place = 'exposed'
+    road.physics.heap(order.tile, tile.bed.removed)
   }
-  road.physics.changed(order.tile)
+  tidy(road, order.tile)
+  changed(road, order.tile)
   return true
 }

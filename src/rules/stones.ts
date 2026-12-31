@@ -2,7 +2,7 @@ import { rockScale } from './supply.ts'
 import type { Boulder } from './supply.ts'
 import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
 import { tuning as t } from '../tuning.ts'
-import { firm, heapScale, sample, stride } from './bed.ts'
+import { heapScale, sample, stride } from './bed.ts'
 import type { Point } from './bed.ts'
 import type { Tile } from './road.ts'
 
@@ -79,15 +79,8 @@ export class Stones {
     const old = this.#terrain.get(id)
     if (old) this.#world.removeBody(old)
     const body = new Body({ position: new Vec3(0, 0, (id + 0.5) * t.length) })
-    if (tile.plants.some(p => p.cuts)) {
+    if (!tile.bed.removed && !tile.bed.firmness.some(Boolean)) {
       body.addShape(new Box(new Vec3(half, 0.5, t.length / 2)), new Vec3(0, -0.5, 0))
-    } else if (firm(tile.bed)) {
-      const w = t.width / t.columns, d = t.length / Math.ceil(t.slots / t.columns)
-      for (const [i, stone] of tile.slots.entries()) {
-        const y = stone === null ? -t.firmDepth + 0.02 : 0.04
-        body.addShape(new Box(new Vec3(w / 2, 0.5, d / 2)),
-          new Vec3((i % t.columns + 0.5) * w - half, y - 0.5, (Math.floor(i / t.columns) + 0.5) * d - t.length / 2))
-      }
     } else {
       // Heightfield uses local +Z for up. Rotate its rows toward road -Z.
       const data = Array.from({ length: stride }, (_, col) =>
@@ -95,6 +88,11 @@ export class Stones {
       const field = new Heightfield(data, { elementSize: t.width / t.across })
       const rotation = body.quaternion.clone().setFromEuler(-Math.PI / 2, 0, 0)
       body.addShape(field, new Vec3(-half, 0, t.length / 2), rotation)
+      const w = t.width / t.columns, d = t.length / Math.ceil(t.slots / t.columns)
+      for (const [index, stone] of tile.slots.entries()) if (stone !== null) {
+        body.addShape(new Box(new Vec3(w / 2, 0.5, d / 2)),
+          new Vec3((index % t.columns + 0.5) * w - half, -0.46, (Math.floor(index / t.columns) + 0.5) * d - t.length / 2))
+      }
       for (const s of tile.stones) if (s.place === 'exposed') {
         body.addShape(new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),
           new Vec3(s.x, tile.bed.heights[sample(s)] + 0.055, s.z - t.length / 2))
@@ -157,9 +155,10 @@ export class Stones {
     const scale = rockScale(b)
     const z = b.z + side * (t.boulderRadius * scale + t.stoneLength / 2 + 0.03)
     // Shed off the road-facing edge, away from the dirt heaps.
-    const x = b.x - Math.sign(b.x) * Math.min(t.boulderRadius, Math.abs(b.x) - t.width / 2 - t.stoneWidth)
+    const x = Math.sign(b.x) * (t.boulderX + 0.68 * Math.sin(id * 2.4))
     const body = this.#release(id, x, z, t.boulderHeight * scale * 0.55)
-    body.velocity.z = side * t.shedSpeed * (1 + 0.65 * Math.sin(id * 2.4))
+    body.velocity.x = Math.sign(b.x) * (0.82 + 1.55 * Math.cos(id * 4.5))
+    body.velocity.z = side * t.shedSpeed * (0.36 + 0.64 * ((id * 7) % 17) / 16)
     body.angularVelocity.x = side * 1.6
   }
 

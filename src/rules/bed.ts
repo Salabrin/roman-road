@@ -14,6 +14,7 @@ export function sample(p: Point) {
 export function makeBed(phase: number) {
   return {
     phase,
+    soil: new Float32Array(count),
     heights: new Float32Array(count),
     firmness: new Float64Array(count),
     // Count only soil actually lifted. Compaction also changes heights.
@@ -23,8 +24,8 @@ export function makeBed(phase: number) {
   }
 }
 export type Bed = ReturnType<typeof makeBed>
-export const dug = (bed: Bed) => bed.dug / count >= t.dugFraction
-export const firm = (bed: Bed) => bed.firm / count >= t.firmFraction
+export const dug = (bed: Bed) => bed.dug === count
+export const firm = (bed: Bed) => bed.firm === count
 
 function brush(p: Point, core: number, radius: number, visit: (i: number, w: number) => boolean) {
   if (!(Math.abs(p.x) <= t.width / 2 && p.z >= 0 && p.z <= t.length)) return false
@@ -43,54 +44,75 @@ function brush(p: Point, core: number, radius: number, visit: (i: number, w: num
   return changed
 }
 
-export function scoop(bed: Bed, p: Point) {
-  const area = t.width * t.length / (t.across * t.along)
+export const cells = Array.from({ length: count }, (_, i) => ({
+  x: xAt(i % stride), z: zAt(Math.floor(i / stride)),
+}))
+
+export function placeAt(p: Point) {
+  const column = Math.min(t.columns - 1, Math.floor((p.x / t.width + 0.5) * t.columns))
+  const rows = Math.ceil(t.slots / t.columns)
+  return column + t.columns * Math.min(rows - 1, Math.floor(p.z / t.length * rows))
+}
+export const places = Array.from({ length: t.slots }, (_, index) =>
+  cells.flatMap((p, i) => placeAt(p) === index ? [i] : []))
+
+type Protect = (i: number) => boolean
+const area = t.width * t.length / (t.across * t.along)
+
+// Keep the cut separate from the pressed surface. A blow can never
+// excavate a cell, and removing soil takes that cell's firmness with it.
+function cut(bed: Bed, i: number, height: number) {
+  const before = bed.soil[i]
+  bed.soil[i] = height
+  if (before === bed.soil[i]) return false
+  if (bed.firmness[i] === 1) bed.firm--
+  bed.firmness[i] = 0
+  bed.heights[i] = bed.soil[i]
+  const { x, z } = cells[i]
+  const border = (Math.abs(x) === t.width / 2 ? 0.5 : 1) * (z === 0 || z === t.length ? 0.5 : 1)
+  bed.removed += (before - bed.soil[i]) * area * border
+  if (bed.soil[i] <= -t.depth) bed.dug++
+  return true
+}
+
+export function scoop(bed: Bed, p: Point, protectedAt: Protect) {
   return brush(p, t.digCore, t.digRadius, (i, w) => {
-    // Smooth variation in the loose floor survives overlapping scoops.
-    const x = xAt(i % stride), z = zAt(Math.floor(i / stride))
+    if (bed.soil[i] <= -t.depth || protectedAt(i)) return false
+    const { x, z } = cells[i]
     const relief = 0.5 + 0.26 * Math.sin(6 * x + 3 * z + bed.phase) +
       0.22 * Math.cos(8 * z - 4 * x - bed.phase)
-    const floor = -t.depth - t.looseRelief * relief
-    const before = bed.heights[i]
-    bed.heights[i] = Math.max(floor, before - w * (t.depth + t.looseRelief))
-    const border = (Math.abs(x) === t.width / 2 ? 0.5 : 1) * (z === 0 || z === t.length ? 0.5 : 1)
-    bed.removed += (before - bed.heights[i]) * area * border
-    if (before > -t.depth && bed.heights[i] <= -t.depth) bed.dug++
-    return before !== bed.heights[i]
+    return cut(bed, i, Math.max(-t.depth - t.looseRelief * relief,
+      bed.soil[i] - w * (t.depth + t.looseRelief)))
   })
 }
 
-// Once the last stone is out, take the remaining shallow edges down
-// to grade. Leave the worked relief and the local ram strokes intact.
-export function finishDig(bed: Bed) {
-  const area = t.width * t.length / (t.across * t.along)
+function press(bed: Bed, i: number, power: number) {
+  if (bed.firmness[i] === 1) return false
+  const value = Math.min(1, bed.firmness[i] + power / t.blows)
+  bed.firmness[i] = value
+  const soil = bed.soil[i]
+  const target = soil <= -t.depth ? -t.firmDepth : soil - t.shallowSink
+  bed.heights[i] = soil + (target - soil) * value
+  if (value === 1) bed.firm++
+  return true
+}
+
+export function ram(bed: Bed, p: Point, power: number, protectedAt: Protect) {
+  return brush(p, t.ramCore, t.ramRadius, (i, w) => !protectedAt(i) && press(bed, i, power * w))
+}
+
+export function finishDig(bed: Bed, protectedAt: Protect) {
+  if (dug(bed) || bed.dug < count * t.dugFraction) return
   for (let i = 0; i < count; i++) {
-    if (bed.heights[i] <= -t.depth) continue
-    const edgeX = i % stride === 0 || i % stride === t.across
-    const edgeZ = i < stride || i >= count - stride
-    bed.removed += (bed.heights[i] + t.depth) * area * (edgeX ? 0.5 : 1) * (edgeZ ? 0.5 : 1)
-    // Float32 rounds 0.32 toward zero. Keep the stored sample at least that deep.
-    bed.heights[i] = -t.depth - 1e-7
+    if (bed.soil[i] > -t.depth && !protectedAt(i)) cut(bed, i, -t.depth - 1e-7)
   }
-  bed.dug = count
 }
 
-export function ram(bed: Bed, p: Point, power: number) {
-  const changed = brush(p, t.ramCore, t.ramRadius, (i, w) => {
-    const old = bed.firmness[i]
-    if (old === 1) return false
-    const value = Math.min(1, old + power * w / t.blows)
-    bed.firmness[i] = value
-    bed.heights[i] += (-t.firmDepth - bed.heights[i]) * (value - old) / (1 - old)
-    if (value === 1) bed.firm++
-    return true
-  })
-  if (firm(bed)) {
-    bed.firmness.fill(1)
-    bed.heights.fill(-t.firmDepth)
-    bed.firm = count
+export function finishRam(bed: Bed, protectedAt: Protect) {
+  if (firm(bed) || bed.firm < count * t.firmFraction) return
+  for (let i = 0; i < count; i++) {
+    if (bed.firmness[i] < 1 && !protectedAt(i)) press(bed, i, t.blows)
   }
-  return changed
 }
 
 export function heapScale(removed: number) {

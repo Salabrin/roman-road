@@ -6,7 +6,7 @@ import { tuning as t } from '../src/tuning.ts'
 const pace = { aim: 900, turn: 1400, change: 750 }
 const road = start(t.seed)
 let orders = 0
-let elapsed = 0
+let elapsed = 0, carrying = 0
 const feet = { x: 0, z: -2.7 }
 
 // Walk just far enough to reach the target. Account for the depth of the
@@ -22,6 +22,7 @@ function approach(p: Point, depth: number, aim: number, sweeping = false, place 
   }
   // Budget travel separately except while sweeping between held strokes.
   const travel = walk / t.speed * 1000
+  if (road.held !== null) carrying += travel
   elapsed += sweeping ? Math.max(aim, travel) : aim + travel
 }
 let previous = 0
@@ -103,4 +104,4 @@ for (let tile = 0; tile < 10; tile++) {
   elapsed += pace.change
 }
 if (finished(road) !== 10) throw new Error('Incomplete road')
-console.log(`${orders} orders sent, ${Number((elapsed / 10000).toFixed(2))} simulated seconds per tile, ${finished(road)} tiles finished`)
+console.log(`${orders} orders sent, ${Number((elapsed / 10000).toFixed(2))} simulated seconds per tile, ${finished(road)} tiles finished, ${(carrying / 1000).toFixed(2)} seconds walking with stone`)
