@@ -1,0 +1,55 @@
+# DESIGN: v1, the first playable
+
+What the game is right now. Nothing here is built yet. Decisions are cited from [DECISIONS](DECISIONS.md) by number; anything uncited is the brief's v1 scope (D6).
+
+## The question v1 answers
+
+Is building a stretch of road by hand satisfying for ten minutes, and does the first hire feel like a promotion and not like the game playing itself?
+
+## What you see and how you play
+
+- First-person 3D (D7). You see your hands and the tool you hold, not your body (A1).
+- Keyboard and mouse in a desktop browser, from a web link (D8, A2).
+- Stand-in art: plain coloured shapes (A5).
+
+## The place
+
+One road between two settlements: a start village and an end town, joined by a straight strip of about 40 tiles of ground. Two kinds of ground: open grass and forest. Forest takes longer to clear.
+
+## The work
+
+Each tile needs four jobs in order (D2): clear, level, dig, lay stone. A tile with all four done is finished road, and the road visibly forms behind you.
+
+Each job has its own hand action, and the four must feel different from each other. The actions being tried are in the [stage 1 note](stages/1/NOTE.md) (A3).
+
+Stone is always at hand. There is no supply, quarry or hauling.
+
+## Money and hires
+
+- The contract pays as each tile is finished.
+- You can hire up to three workers, who are local people with stand-in names (D11). Each worker is assigned to one of the four jobs and does it along the road at their own pace. You see them as full figures (A1).
+- You can still do any job by hand.
+
+## The ending
+
+When the road reaches the town, a cart travels its whole length, and a summary shows time taken and money earned. A full play takes 15 to 20 minutes, in one sitting. There is no saving.
+
+## Not in v1
+
+Left out on purpose. Each is tempting; none is to be built or prepared for.
+
+- Maintenance and security. They are decided features (D4) that begin after a road is finished, and v1 ends there.
+- Animals as workers.
+- Route choice, surveying, and any ground beyond grass and forest.
+- Stone supply, quarries and hauling.
+- A second road, a map, contracts with deadlines.
+- Saving.
+- Final art, sound beyond basic feedback, a title, a store page.
+- Co-op or any online play.
+- Phone and touch play (A2).
+
+## What must stay true
+
+- Variety comes from the ground and from the player's changing role, not from bigger numbers.
+- A hire removes work from the player's hands; it must not feel like the game playing itself.
+- No historical claim appears in game text until it has been verified.

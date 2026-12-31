@@ -1,0 +1,40 @@
+# DECISIONS
+
+What the director decided, in his words, and what the planner only assumed. A proposal that is not listed under "Decided" is not approved. The brief's "Proposed, not yet confirmed" list stays unapproved.
+
+## Decided
+
+| # | Date | Subject | His words | What it means |
+|---|---|---|---|---|
+| D1 | 2026-12-31 | Setting | "You are a Roman road builder in the times of the Roman Empire." | Brief, "Decided". |
+| D2 | 2026-12-31 | The job | "The job is to clear the ground, flatten it out, dig it out, then lay stones (or similar)." | Four jobs in that order. |
+| D3 | 2026-12-31 | Roads | "You build roads between settlements." | |
+| D4 | 2026-12-31 | After a road | "Completed roads then require maintenance and security." | Decided features; they begin after v1 (see D6). |
+| D5 | 2026-12-31 | Hiring | "You start by hand-building the road, then hire people (or animals) to take over those jobs." | |
+| D6 | 2026-12-31 | v1 scope | "Keep v1 to the scope in the brief. If something tempting is out of scope, say so and leave it out." | The "v1: the first playable" section of the brief is the scope. |
+| D7 | 2026-12-31 | View | "I'm going with F." | F was the first-person 3D board in the view mock (six options: side-on, top-down, side-on with depth, isometric, third-person 3D, first-person 3D). |
+| D8 | 2026-12-31 | Engine | "Let's go with the suggested stack" | In reply to the planner's recommendation of Babylon.js inside TypeScript and Vite, played from a web link. This replaces his earlier "Agreed with the suggested" (Phaser), which was given before he chose a 3D view. |
+| D9 | 2026-12-31 | The player on screen | "Yes, bisible builder" [visible builder] | Given before D7. With a first-person view the player sees only their own hands and tool; see A1. |
+| D10 | 2026-12-31 | Repository | "Agreed" | To: a new private GitHub repository under his account, stand-in name `roman-road`, cloned at `C:\Users\salab\Documents\Projects\RomanRoad`. |
+| D11 | 2026-12-31 | Workers in v1 | "Agreed" | To: hired locals with stand-in names, no slavery, legion soldiers left until later. |
+| D12 | 2026-12-31 | Everything else | "We'll settle the rest as we proceed" | Art and the AI-art rule, size and price, timing of maintenance and security, and the name stay open. |
+| D13 | 2026-12-31 | Roles | "You plan and review. You do not build stages unless I say so." "Do not start other agents, chats or models." | |
+
+## Assumed
+
+Small, reversible choices made by the planner. Say if any is wrong.
+
+| # | Date | Assumption | Why | Revisit |
+|---|---|---|---|---|
+| A1 | 2026-12-31 | The player sees their own hands and tool, not a body. Hired workers are full figures doing the same jobs. | First-person (D7) cannot show the visible builder of D9. The planner told the director this before D8 and he did not object. | Stage 3, when the first worker appears. |
+| A2 | 2026-12-31 | v1 is played with keyboard and mouse in a desktop browser. Phone play is out for v1. | First-person movement and aiming need them. Told to the director with A1. | When a demo is planned. |
+| A3 | 2026-12-31 | The hand actions for the four jobs are the ones in the stage 1 note. | Stage 1 exists to test them; they are cheap to change. | Stage 1 verdict. |
+| A4 | 2026-12-31 | The play link is a private Claude artifact page that the planner republishes at the same address. | The director did not name a host. It costs nothing and needs no public hosting. | When anyone other than the director needs to play. |
+| A5 | 2026-12-31 | Stand-in art is plain coloured boxes and shapes. No AI-made art in any build. | Brief constraints; the disclosure rule is open (D12). | When the director sets the art rule. |
+| A6 | 2026-12-31 | "Roman Road" is a working label for the repository only. | No name is chosen (D12). The brief says to avoid "Roads of Rome" and "idle". | When the director names the game. |
+| A7 | 2026-12-31 | The stage order is the four stages proposed in the brief. | The director said to keep to the brief's v1. | Each verdict. |
+| A8 | 2026-12-31 | Live document size caps are the ones in `scripts/check-docs.mjs`. | The agreement asks for caps and a script but gives no numbers. | If a cap gets in the way. |
+
+## Open, waiting on the director
+
+Listed in [STATUS](STATUS.md). None of them blocks stage 1.

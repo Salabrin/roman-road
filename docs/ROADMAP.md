@@ -1,0 +1,23 @@
+# ROADMAP
+
+The order of work and the test for each stage. An entry here is not permission to build it; each stage starts from its own note. What v1 contains is in [DESIGN](DESIGN.md).
+
+## v1: the first playable
+
+| Stage | Name | The player can newly | Fun question (the test) | State |
+|---|---|---|---|---|
+| 1 | One tile at a time | Walk the strip and do the four jobs by hand; the road forms. No money. | Are ten tiles by hand satisfying, and do the four jobs feel different? | [Note written](stages/1/NOTE.md), not started |
+| 2 | Paid work | Be paid per tile, meet forest ground, reach the town, see the cart and the summary. | Does finishing a road feel like an achievement? | Not briefed |
+| 3 | First hires | Hire up to three workers and assign each to a job. | Does a hire feel like a promotion? | Not briefed |
+| 4 | A full road | Play 15 to 20 minutes end to end, with a tuned opening minute. | The director's verdict on v1. | Not briefed |
+
+Before stage 3 the director plays Dirt Town and Pave The Universe (brief, "First steps"). Build Rome In A Day is due on 17 February 2027 and is worth watching when it launches.
+
+## After v1
+
+Nothing after v1 is planned in detail. The brief says what the verdict decides:
+
+- If the hand work and the first hire are fun: terrain variety, then maintenance and security, then a public demo.
+- If not: the concept changes or stops before more is built.
+
+A playable build comes first, and a public demo follows as soon as the loop holds.

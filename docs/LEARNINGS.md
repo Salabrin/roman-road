@@ -1,0 +1,11 @@
+# LEARNINGS
+
+Mistakes already paid for. One row each, placed where it applies. The first rows are carried over from earlier projects by way of [the brief](reference/BRIEF.md).
+
+| Where it applies | What happened | What to do |
+|---|---|---|
+| Checks | IdleLauncher's test suite grew to about three hours. | A stage's checks take minutes. If they would take much longer, say so before running them. |
+| Planning | IdleLauncher ran about twelve weeks without a store page or demo. | A playable build comes first, and a public demo follows as soon as the loop holds. |
+| Design | In this genre's reviews, repetition is the main reason for a thumbs-down, and unlocks that only raise a number are the most repeated dealbreaker. | Variety comes from the ground and the player's changing role. An upgrade must change the work. |
+| Art | Undisclosed AI-made content was the strongest single cause of a negative review in the research. | Stand-in art until the mechanic is proven. No AI-made art in a public build without the director's disclosure rule. |
+| Planning | The view was first recommended as 2D side-on with a 2D engine; the director chose first-person 3D after seeing mocks. | Mock the options before recommending an engine. Do not fix the engine before the view. |
