@@ -12,7 +12,7 @@ The director played **Stage 1 · 03 · 878fbd7** on 2026-12-31 and wrote the fol
 
 | Point | Kind | Next |
 |---|---|---|
-| Spade action | Question to the planner | Options and a recommendation put to the director the same day; waits for his pick. |
-| Where the dirt goes | Open question | The same. |
+| Spade action | Decided the same day: "Go ahead" (D17) | Fix round 2. |
+| Where the dirt goes | Decided the same day: "Go ahead" (D18) | Fix round 2. |
 | Stones are carried and dropped off | Decision | Fix round 2. |
 | The rammer visibly hits the ground and the ground reacts | Decision | Fix round 2. |
