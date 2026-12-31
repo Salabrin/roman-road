@@ -304,7 +304,7 @@ try {
     console.log('Rammed')
     return positions
   }
-  async function pave(id, positions) {
+  async function pave(id, positions, total = id + 1) {
     const base = id * tuning.length
     await key('Digit4')
     for (const [i, { px, pz, layer }] of positions.entries()) {
@@ -322,7 +322,7 @@ try {
       await click()
       assert.equal(await carried.count(), 0)
     }
-    assert.equal(await count.innerText(), id + 1 + ' / 40 tiles')
+    assert.equal(await count.innerText(), total + ' / 40 tiles')
     console.log('Paved', id + 1)
   }
   try {
@@ -330,8 +330,13 @@ try {
     await check('Move closer')
     await pair('reach')
     if (speed) {
-      // The ten tiles are ready for paving. All 60 stones are still loose.
-      for (let i = 0; i < 10; i++) await tile(i)
+      // Each finished tile keeps its six original stones loose on the
+      // shoulder. Pave with the stones from its next-door neighbour.
+      for (let i = 0; i < 10; i++) {
+        await tile(i * 2)
+        await pave(i * 2, await tile(i * 2 + 1), i + 1)
+      }
+      assert.equal(await count.innerText(), '10 / 40 tiles')
       await stand(1.6, -1.6)
       await look(0.16, 0.26)
       await shot('sixty')

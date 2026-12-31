@@ -60,6 +60,7 @@ export const tuning = {
   gravity: 9.81,
   solverIterations: 16,
   friction: 0.65,
+  wallRelaxation: 60,
   angularDamping: 0.5,
   linearDamping: 0.15,
   sleepSpeed: 0.1,

@@ -197,6 +197,17 @@ test('release falls, settles on the shoulder and sleeps until picked up', () => 
   expect(road.loose).toEqual([])
 })
 
+test('a drop against a house or at the reach limit does not launch the stone', () => {
+  for (const [x, z] of [[5.39, 1], [8.02, 8], [0, -9.02]]) {
+    const road = exposedRoad()
+    play(road, [lift(0), drop(x, z)])
+    advance(road, 3000)
+    const stone = road.loose[0]
+    expect(stone.sleeping).toBe(true)
+    expect(Math.hypot(stone.x - x, stone.z - z)).toBeLessThan(1)
+  }
+})
+
 test('same seed and orders replay the exact pile, removal and fall across different frame batches', () => {
   function replay(batched: boolean) {
     const road = exposedRoad()

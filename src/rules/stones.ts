@@ -1,4 +1,4 @@
-import { Body, Box, GSSolver, Heightfield, SAPBroadphase, Vec3, World } from 'cannon-es'
+import { Body, Box, ContactMaterial, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
 import { tuning as t } from '../tuning.ts'
 import { firm, sample, stride } from './bed.ts'
 import type { Point } from './bed.ts'
@@ -7,9 +7,9 @@ import type { Tile } from './road.ts'
 const half = t.width / 2
 const end = t.tiles * t.length
 const radius = Math.sqrt(t.reach ** 2 - t.eye ** 2)
-const side = t.walkX + radius
-const near = t.walkStart - radius
-const far = end + t.walkPast + radius
+const side = t.walkX + radius + t.stoneWidth / 2
+const near = t.walkStart - radius - t.stoneLength / 2
+const far = end + t.walkPast + radius + t.stoneLength / 2
 
 export type Loose = Point & {
   id: number, y: number, sleeping: boolean,
@@ -37,17 +37,23 @@ export class Stones {
     world.defaultContactMaterial.restitution = 0
     // Flat shoulders and approaches. Retain tumbling stones within the
     // reachable strip, even if a tall pile collapses at its outer edge.
-    const block = (x: number, y: number, z: number, w: number, h: number, d: number) =>
-      world.addBody(new Body({ position: new Vec3(x, y, z), shape: new Box(new Vec3(w / 2, h / 2, d / 2)) }))
+    // An aimed centre can put half a box through a wall at release.
+    // Correct that overlap gently so the solver cannot launch the stone.
+    const wall = new Material()
+    world.addContactMaterial(new ContactMaterial(wall, world.defaultMaterial, {
+      friction: t.friction, restitution: 0, contactEquationRelaxation: t.wallRelaxation,
+    }))
+    const block = (x: number, y: number, z: number, w: number, h: number, d: number, material = wall) =>
+      world.addBody(new Body({ material, position: new Vec3(x, y, z), shape: new Box(new Vec3(w / 2, h / 2, d / 2)) }))
     for (const sign of [-1, 1]) {
-      block(sign * (half + side) / 2, -0.5, (far + near) / 2, side - half, 1, far - near)
+      block(sign * (half + side) / 2, -0.5, (far + near) / 2, side - half, 1, far - near, world.defaultMaterial)
       block(sign * (side + 0.5), 2, (far + near) / 2, 1, 6, far - near)
       block(sign * 7.2, 1.35, 2.6, 3.6, 2.7, 4)
       block(sign * 3.7, 5, end + 3, 2.9, 10, 2.9)
       block(sign * 5.2, 3, end + 4, 3.6, 6, 4)
     }
-    block(0, -0.5, near / 2, t.width, 1, -near)
-    block(0, -0.5, (far + end) / 2, t.width, 1, far - end)
+    block(0, -0.5, near / 2, t.width, 1, -near, world.defaultMaterial)
+    block(0, -0.5, (far + end) / 2, t.width, 1, far - end, world.defaultMaterial)
     for (const z of [near - 0.5, far + 0.5]) block(0, 2, z, side * 2, 6, 1)
     for (let i = 0; i < t.tiles; i++) this.#dirty.add(i)
   }
@@ -96,7 +102,8 @@ export class Stones {
 
   drop(id: number, point: Point & { y: number }) {
     const { x, z } = point
-    if (![x, point.y, z].every(Number.isFinite) || Math.abs(x) > side || z < near || z > far) return false
+    if (![x, point.y, z].every(Number.isFinite) ||
+        Math.abs(x) > side - t.stoneWidth / 2 || z < near + t.stoneLength / 2 || z > far - t.stoneLength / 2) return false
     let top = point.y
     // Keep X and Z exact. Start above the highest overlapping body so
     // release never injects energy by spawning inside another stone.
@@ -108,7 +115,7 @@ export class Stones {
     }
     const y = top + t.stoneHeight / 2 + t.releaseGap
     const body = new Body({
-      mass: 1, position: new Vec3(x, y, z),
+      mass: 1, material: this.#world.defaultMaterial, position: new Vec3(x, y, z),
       shape: new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),
       angularDamping: t.angularDamping, linearDamping: t.linearDamping,
       sleepSpeedLimit: t.sleepSpeed, sleepTimeLimit: t.sleepSeconds,
