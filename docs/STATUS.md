@@ -1,11 +1,11 @@
 # STATUS
 
-Updated 2026-12-31 by the planner.
+Updated 2026-12-31 by the builder.
 
 ## What exists
 
-- Documents only. No game code, no build.
-- The repository is `Salabrin/roman-road` on GitHub (private). `main` holds the documents.
+- Stage 1 is built on `stage/1-one-tile` in the private `Salabrin/roman-road` repository. The four hand jobs are playable across 40 grass tiles. [Results and checks](stages/1/NOTE.md#results).
+- Build stamp **Stage 1 · 02**. Director acceptance is pending. `main` still holds the documents.
 
 ## Play link
 
@@ -13,12 +13,12 @@ None yet. The first one comes with stage 1 and will be a private Claude artifact
 
 ## Next
 
-- Stage 1, "One tile at a time": the [note](stages/1/NOTE.md) is written and waits for a new builder conversation.
+- The planner reviews the branch, builds it and checks the embedded play link before handing it to the director.
 
 ## Waiting on the director
 
-1. Give the stage 1 prompt to the builder in a new conversation.
-2. Say if any assumption in [DECISIONS](DECISIONS.md) or in the stage 1 note is wrong, above all the four hand actions (A3).
+1. After the planner's handoff, play ten tiles and judge whether the four jobs feel different and the work stays satisfying.
+2. Say if the [assumptions](DECISIONS.md#assumed) need changing, especially A3 and A9.
 
 Open design questions, none blocking stage 1:
 
@@ -30,4 +30,4 @@ Open design questions, none blocking stage 1:
 
 ## Known wrong
 
-Nothing is built, so nothing is known wrong.
+Rapid taps can outpace timed digging under the half-scoop rule. The rammer can partly obscure a nearby bump off-center. See the [stage note](stages/1/NOTE.md#results) for the verification limits.

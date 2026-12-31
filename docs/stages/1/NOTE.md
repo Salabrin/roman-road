@@ -85,6 +85,19 @@ All of these together should take minutes. Send logs to `artifacts/` and report 
 
 ## Results
 
-To be filled in by the builder: date, commit, build stamp, tests n/n, automated player summary line, screenshots folder, own decisions, known wrong, and what was not checked.
+2026-12-31 · Built on `stage/1-one-tile` from `main` at `dbc13e1`. Game commit `d326116`, stamp **Stage 1 · 02**. Only checks and documentation follow that commit. No publication or merge.
+
+Used Node 24.22.1, Babylon.js 9.40.0, Vite 8.4.6, TypeScript 7.1.2, Vitest 5.1.2 and Playwright Core 1.66.1 for Chrome input. See [run instructions](../../../README.md) and [builder assumptions A9–A10](../../DECISIONS.md#assumed). No sound.
+
+- `npm test` passed 7/7. Includes rejected orders, half scoops, cross-trench placement, deterministic replay and completing all 40 tiles in reverse order.
+- `npm run bot` from a fresh seed through orders alone printed `270 orders sent, 53.3 simulated seconds per tile, 10 tiles finished`. The model allows 0.9 s per aim, 1.4 s per turn to or from the pile, 0.75 s per tool change and 2 s to walk. It assumes full scoops. These delays are estimates, never enforced.
+- `npm run build` passed. `npm run check:view` served the built files under a nested path on localhost. In headless Chrome, keyboard and mouse input finished three consecutive tiles from fresh play with pointer lock, wheel and number keys. Escape released capture. In an opaque sandbox, right-drag cut a side clump and turned back to the intact center. Zero console errors, warnings, page exceptions or off-host requests in the final run.
+- Read all 12 requested screenshots in local `artifacts/screens/` (ignored, reproducible with the view check). Start, clear, level, dig, lay and three paved tiles at 1920×1080 and 1280×720. HUD, meter and stamp were legible and separate. The rammer still covers part of a nearby bump at the right edge when looking between bumps. The crosshair stays clear.
+- In a separate opening playthrough I directed Chrome keyboard and mouse inputs from live screenshots for over a minute. I finished one tile with both early and late releases and placed stones in a different order from pickup. This included pauses to inspect frames. It cannot establish human pace or feel.
+- `node scripts/check-docs.mjs` passed.
+
+**Failures and fixes.** Node 18 omitted the native build dependency. Reinstalling with Node 24 restored the runner. Added Vite CSS types and split the large engine bundle. Chrome exposed suppressed mouse events, invalid double capture and a logged sandbox denial. Switched to pointer events, guarded capture and used A10. Kept the rammer on a shrinking bump until aim changes. Fixed the pile losing the slot's stone instead of the clicked one. Browser checks initially targeted the parent before the frame painted, the next tile after leveling, and bare ground or another stone after pickup. They now wait for the canvas, re-aim and check the carried stone and vacated position separately.
+
+**Known limits and unchecked work.** Very short releases still give half a scoop as specified, so rapid taps can beat timed digging. No extra delay was added. Human ten-tile pacing and satisfaction await the director. I did not test the planner's host, other browsers, a full tile in fallback mode or the 40th-tile line in the browser. All 40 were finished only in rules tests.
 
 **Verdict**: not played yet

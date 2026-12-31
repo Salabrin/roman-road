@@ -22,7 +22,7 @@ What the director decided, in his words, and what the planner only assumed. A pr
 
 ## Assumed
 
-Small, reversible choices made by the planner. Say if any is wrong.
+Small, reversible choices made by the planner or builder. Say if any is wrong.
 
 | # | Date | Assumption | Why | Revisit |
 |---|---|---|---|---|
@@ -34,6 +34,8 @@ Small, reversible choices made by the planner. Say if any is wrong.
 | A6 | 2026-12-31 | "Roman Road" is a working label for the repository only. | No name is chosen (D12). The brief says to avoid "Roads of Rome" and "idle". | When the director names the game. |
 | A7 | 2026-12-31 | The stage order is the four stages proposed in the brief. | The director said to keep to the brief's v1. | Each verdict. |
 | A8 | 2026-12-31 | Live document size caps are the ones in `scripts/check-docs.mjs`. | The agreement asks for caps and a script but gives no numbers. | If a cap gets in the way. |
+| A9 | 2026-12-31 | Stage 1 builder trial. Flat walking bounds extend past the shoulders. The spade fills in 2.5 s with a 70–90% zone and releases on the same tile. Stones can go in any ready trench. | Makes the proposed hand actions playable without collisions or supply management. | Stage 1 verdict. |
+| A10 | 2026-12-31 | Use right-drag immediately inside opaque frames and frames known to prohibit pointer lock. | An opaque frame cannot read its sandbox permissions. Chrome reports a forbidden request even if the rejection is caught. | Planner's embedded play check. |
 
 ## Open, waiting on the director
 
