@@ -56,7 +56,7 @@ export function player(road: Road, timed = false) {
     ms += duration
   }
   function approach(p: Point, reach?:number) {
-    let duration=0
+    let duration=0, detour=0
     for (;;) {
       const dx=p.x-feet.x, dz=p.z-feet.z, length=Math.hypot(dx,dz)
       const dy=t.eye+heightAt(road,feet)-heightAt(road,p)
@@ -64,7 +64,18 @@ export function player(road: Road, timed = false) {
       if(travel<1e-7) break
       speed = walkingSpeed(road,feet,speed,t.stepMs)
       const movement = Math.min(travel, speed*t.stepMs/1000)
-      walkStep(road,feet,dx*movement/length,dz*movement/length)
+      // Skirt a steep bank along the contour, then resume the approach.
+      const {x,z}=feet
+      const heading=Math.atan2(dx,dz)
+      for(const turn of [0,1,-1,2,-2,3,-3,4,-4]){
+        const angle=heading+turn*Math.PI/8
+        walkStep(road,feet,Math.sin(angle)*movement,Math.cos(angle)*movement)
+        if(Math.hypot(feet.x-x,feet.z-z)>movement*0.05){
+          if(turn) detour++
+          break
+        }
+      }
+      if(detour>300) throw Error('Blocked '+JSON.stringify({feet,p,reach}))
       duration += t.stepMs
       if(duration>30000) throw Error('Cannot approach '+JSON.stringify({feet,p,reach}))
     }

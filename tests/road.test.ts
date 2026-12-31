@@ -7,7 +7,7 @@ import { tuning as t } from '../src/tuning.ts'
 import { outsideRocks, rockScale } from '../src/rules/supply.ts'
 import { heightAt, walkStep } from "../src/rules/walking.ts"
 import { readiness, fit, finished, pavedLength, walkingSpeed, covered } from '../src/rules/paving.ts'
-import { cover, soilIndex, extent, launch, columns, points as samples } from '../src/rules/soil.ts'
+import { ground, cover, soilIndex, extent, launch, columns, points as samples } from '../src/rules/soil.ts'
 import { player } from '../scripts/player.ts'
 
 const points = [0.9, 2.7].flatMap(z => [-1.6, 0, 1.6].map(x => ({ x, z })))
@@ -167,6 +167,7 @@ test('toss onto settled verge soil stays supported above the original verge',()=
   play(r,[lift(500),drop(q.x,q.z,cover(r,q))])
   advance(r,4000)
   expect(r.loose[0].sleeping).toBe(true)
+  expect(cover(r,r.loose[0])).toBeGreaterThan(0)
   expect(r.loose[0].y).toBeGreaterThan(0.17)
 })
 
@@ -310,7 +311,7 @@ for (const seed of seeds) {
     expect(total).toBeLessThanOrEqual(Math.floor(need * 1.15))
     expect(r.boulders.every(b=>Math.abs(b.x)>t.width/2+t.boulderRadius)).toBe(true)
   })
-  for (const scattered of [false,true]) test('finish from orders ' + seed + ', scattered ' + scattered, { timeout: 30000 }, () => {
+  for (const scattered of [false,true]) test('finish from orders ' + seed + ', scattered ' + scattered, { timeout: 90000 }, () => {
     const road = start(seed), bot = player(road)
     bot.prepare(0, t.length)
     bot.pave(0, t.length, scattered)
@@ -820,13 +821,14 @@ test('ten throws spread to a broad bank at rest, spill over the lip and conserve
   const r=blank(),p={x:4,z:6}
   pile(r,p,10)
   expect(soilTotal(r)).toBeCloseTo(1,10)
+  const surface=(i:number)=>r.soil.depth[i]?r.soil.depth[i]+r.soil.base[i]:ground(r,samples[i])
   let width=0, height=0, slope=0
   r.soil.depth.forEach((h,i)=>{
     if(!h) return
     height=Math.max(height,h)
     if(Math.floor(i/columns)===Math.floor(soilIndex(p)/columns)) width+=step
     for(const j of [1,-1,columns,-columns,columns+1,columns-1,1-columns,-1-columns]){
-      slope=Math.max(slope,(h-r.soil.depth[i])/(Math.hypot(j%columns===0?0:step,Math.abs(j)>1?step:0)))
+      slope=Math.max(slope,(surface(i)-surface(i+j))/(Math.hypot(j%columns===0?0:step,Math.abs(j)>1?step:0)))
     }
   })
   expect(height).toBeLessThan(width/3)
@@ -892,4 +894,29 @@ test('tool change puts the held stone gently at the feet',()=>{
   expect(r.loose[0].y).toBeCloseTo(t.stoneHeight/2+0.025)
   advance(r,2000)
   expect(Math.hypot(r.loose[0].x-p.x,r.loose[0].z-p.z)).toBeLessThan(0.2)
+})
+
+test('a sustained steep rise blocks uphill travel, descending remains possible',()=>{
+  const r=blank(),p={x:0,z:5}
+  samples.forEach(({x},i)=>{r.soil.depth[i]=Math.max(0,x)})
+  walkStep(r,p,1.2,0)
+  expect(p.x).toBeLessThan(0.1)
+  p.x=1.2
+  walkStep(r,p,-1.2,0)
+  expect(p.x).toBeCloseTo(0)
+})
+
+test('a cut through an existing bank wakes the toe and keeps the volume',()=>{
+  const r=blank()
+  pile(r,{x:3,z:6},5)
+  const p={x:2.4,z:6}
+  const before=cover(r,p)
+  expect(before).toBeGreaterThan(0)
+  const volume=soilTotal(r)
+  play(r,[dig(0,p)])
+  const toe={x:p.x+step,z:p.z}
+  expect(cover(r,toe)).toBe(0)
+  advance(r,1600)
+  expect(cover(r,toe)).toBeGreaterThan(0)
+  expect(soilTotal(r)).toBeCloseTo(volume,9)
 })

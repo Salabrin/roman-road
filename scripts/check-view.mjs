@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
-const root = 'artifacts/fix12/'
+const root = 'artifacts/fix13/'
 const plain = process.argv.includes('--static')
 const width = Number(process.env.WIDTH || 1280)
 const height = width === 1024 ? 768 : width === 1920 ? 1080 : 720
@@ -75,6 +75,7 @@ try {
     if (/application\/wasm/i.test(res.headers()['content-type'])) errors.push(res.url())
   })
   page.setDefaultTimeout(5000)
+  page.setDefaultNavigationTimeout(90000)
   const wait = ms => page.waitForTimeout(ms)
   const folder = root + (plain ? 'static/' : 'screens/')
   await mkdir(folder, { recursive: true })
@@ -120,10 +121,12 @@ try {
     await walk(0,z-p.z)
     await walk(x-p.x,0)
     if(p.count){for(let n=0;n<3;n++){p=await read();await walk(0,z-p.z);await walk(x-p.x,0)}}
+    await tick(100)
+    await tick(100)
   }
   async function aim(x,z,y=0) {
     const p = await read()
-    await look(Math.atan2(x-p.x,z-p.z),Math.atan2(tuning.eye-y,Math.hypot(x-p.x,z-p.z)))
+    await look(Math.atan2(x-p.x,z-p.z),Math.atan2(p.eye-y,Math.hypot(x-p.x,z-p.z)))
     return read()
   }
   async function focus(p,d=0.38) {
@@ -144,11 +147,11 @@ try {
       }})
     }
   })
-  const stamp = 'Stage 1 · 13 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
+  const stamp = 'Stage 1 · 14 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
   async function open(scene='') {
     if(scene) await page.goto('about:blank')
     await page.goto(host+'/stage/index.html'+scene)
-    await page.getByText(stamp,{exact:true}).waitFor({timeout:30000})
+    await page.getByText(stamp,{exact:true}).waitFor({timeout:90000})
     await wait(350)
     if (!scene) await page.clock.pauseAt(new Date(epoch.getTime()+30000))
     await advance(50)
@@ -281,7 +284,7 @@ try {
       assert.equal((await read()).volume,snapshot.volume)
     }
     else if(process.argv.includes('--soil')) {
-      for(const name of ['mound','hollow','bump']) {
+      for(const name of ['mound','thirty','near','far','hollow','bump']) {
         await open('#'+name)
         await tool(4)
         await tick(250)
@@ -301,12 +304,11 @@ try {
     else if (process.argv.includes('--ground')) {
       await open('#ground')
       await tool(4)
-      for(const [name,x,z] of [['bite',-1.28,1.1],['three',1.05,1.17],['hole',1.08,3.4],['layers',1.14,3.65],['buried',-1.42,3.44],['print',-1.26,7.42],['prints',1.1,7.58],['looks',0,8.94]]) {
+      for(const [name,x,z] of [['bite',-1.28,1.1],['three',1.05,1.17],['hole',1.08,3.4],['layers',1.14,3.65],['buried',-1.42,3.44],['print',-1.26,7.42],['prints',1.1,7.58],['looks',0,9.34],['shade',0,18.24]]) {
         for(const above of [false,true]){
           await page.evaluate(args=>window.inspectSoil(...args),
             [x,z,above?1.56:name==='layers'?1.16:0.905,above?0: name==='layers'?0.93:1.58,!above && ['bite','three','hole'].includes(name)])
-          await tick(100)
-          await tick(80)
+          for(let j=0;j<5;j++) await tick(100)
           await shot(name+(above?'-above':'-stand'))
         }
       }
@@ -399,7 +401,7 @@ try {
       await dig({x:first.x+dx,z:first.z+dz},0.12,2)
     }
     let last, repeat=0
-    for(let i=0;i<400;i++){
+    for(let i=0;i<900;i++){
       state=await read()
       if (!state.dig) {
         if (state.flights.length) {await tick(1100);continue}
@@ -442,6 +444,10 @@ try {
     }
     assert.ok(!(await read()).ram)
     console.log('Rammed')
+    await stand(0,0.7)
+    await look(0,0.68)
+    await snap('in-bed')
+    assert.ok((await read()).eye<tuning.eye-0.32)
     await tool(5)
     await stand(b.x+2.35,b.z)
     await aim(b.x,b.z,0.44)
@@ -482,6 +488,10 @@ try {
       }
       console.log('Paved',i+1)
     }
+    await stand(0,0.7)
+    await look(0,0.58)
+    await snap('on-road')
+    assert.ok((await read()).eye>tuning.eye)
     await stand(0,-1.7)
     await look(0,0.51)
     await snap('stretch')
@@ -510,6 +520,50 @@ try {
     await stand(0,-0.36)
     await look(0,0.74)
     await snap('clean')
+    assert.equal((await read()).count,6)
+    const bank=()=>page.evaluate(()=>window.bank())
+    const original=await bank()
+    console.log('Bank',original)
+    await stand(Math.min(4.94,original.peak.x),original.peak.z)
+    await look(-1.57,0.69)
+    await snap('on-bank')
+    assert.ok((await read()).eye>tuning.eye+0.18)
+    for(let i=0;i<320;i++){
+      const {peak,center}=await bank()
+      if(i%20===0) console.log('Moving',i,peak,center)
+      if(center>=original.center+2){
+        await tick(2000)
+        if((await bank()).center>=original.center+2) break
+      }
+      await stand(Math.min(4.92,peak.x),peak.z-0.55)
+      const aimed=await aim(peak.x,peak.z,peak.y)
+      if(i%20===0) console.log(aimed.point,aimed.target)
+      await click(160)
+      await tick(200)
+      if(i%4===3) await tick(900)
+    }
+    await tick(2000)
+    const after=await bank()
+    console.log('Moved',after)
+    assert.ok(after.center>=original.center+2)
+    await stand(3.7,0.5)
+    await look(0,0.49)
+    await snap('moved')
+    await tool(4)
+    await focus(places[1],0.44)
+    await click(310)
+    const carrying=await read()
+    assert.notEqual(carrying.held,null)
+    await tool(2)
+    await tick(2000)
+    const dropped=await read()
+    assert.equal(dropped.held,null)
+    const s=dropped.loose.find(a=>a.id===carrying.held)
+    assert.ok(Math.hypot(s.x-dropped.x,s.z-dropped.z)<0.5)
+    await snap('dropped')
+    await lift(s)
+    await focus(places[1],0.44)
+    await click(310)
     assert.equal((await read()).count,6)
     await writeFile(file,JSON.stringify(tape))
   }

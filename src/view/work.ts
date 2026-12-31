@@ -31,7 +31,7 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
         mesh.setEnabled(true)
         mesh.isPickable=false
         const from=Vector3.TransformCoordinates(new Vector3(-0.36,0.53,1.53),camera.getWorldMatrix())
-        a={mesh,from,arc:t.throwHeight*(0.53+0.34*(airborne.size%t.throwCount))}
+        a={mesh,from,arc:t.throwHeight*(0.94+0.04*(airborne.size%t.throwCount))}
         airborne.set(f,a)
       }
       const {mesh,from}=a

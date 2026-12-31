@@ -7,7 +7,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import { cells, rows, step, stride } from '../rules/bed.ts'
 import type { Road } from '../rules/road.ts'
 import { pavedAt } from '../rules/paving.ts'
-import { columns, extent, ground, soilIndex } from '../rules/soil.ts'
+import { columns, extent, apronRows, soilRows, ground, soilIndex } from '../rules/soil.ts'
 import { tuning as t } from '../tuning.ts'
 
 // A uniform cubic B-spline across cache boundaries. Use the same basis
@@ -26,10 +26,10 @@ function height(road: Road, col: number, row: number, wx: number[], wz: number[]
 }
 
 export function surfaceHeight(road: Road, x: number, z: number) {
-  if (Math.abs(x)>extent || z<0 || z>t.length) return 0
+  if (Math.abs(x)>extent || z< -t.apron || z>t.length+t.apron) return 0
   const i=soilIndex({x,z})
   if (road.soil.depth[i]) return road.soil.base[i]+road.soil.depth[i]
-  if (Math.abs(x)>t.width/2) return 0
+  if (Math.abs(x)>t.width/2 || z<0 || z>t.length) return 0
   if (pavedAt(road,{x,z})) return 0.04
   const u = (x+t.width/2)/step, v = z/step
   const a = Math.floor(u), b = Math.floor(v)
@@ -53,6 +53,7 @@ const fragmentSource = `
   uniform sampler2D grain;
   uniform vec2 size;
   uniform float pitch;
+  uniform float rowOffset;
   uniform float floorDepth;
 
   vec4 basis(float x) {
@@ -70,7 +71,7 @@ const fragmentSource = `
          + texture2D(grain,p.xy*scale).rgb*blend.z - .5;
   }
   void main() {
-    vec2 uv = ground/pitch + vec2((size.x-1.)*.5,0.);
+    vec2 uv = ground/pitch + vec2((size.x-1.)*.5,rowOffset);
     vec2 origin = floor(uv)-.5;
     vec2 f = fract(uv);
     vec4 wx=basis(f.x), wz=basis(f.y), dx=slope(f.x), dz=slope(f.y);
@@ -104,11 +105,19 @@ const fragmentSource = `
     if(thrown) earth+=.115*broad.z+.055*crumbs.y;
     else earth+=steep*(.048*sin(41.*h+1.7*broad.y)+.045*smoothstep(.57,.61,layer));
     vec3 base=mix(earth,vec3(.975,.845,.625),pale);
+    float firm=smoothstep(.82,.96,compact)*smoothstep(.44,.75,field.g);
+    base=mix(base,vec3(.38,.36,.303),firm);
     float sand=.16*crumbs.x+.085*grit.x+.09*broad.y-.12*smoothstep(.23,.46,crumbs.y);
     float mineral=.14*grit.y+.07*broad.x-.22*smoothstep(.24,.47,grit.z);
-    float textureLight=mix(sand,mineral,pale)*(1.-.78*compact);
+    float textureLight=mix(sand,mineral,pale)*(1.-.5*compact);
     float diffuse=dot(normal,normalize(vec3(-.62,.78,-.43)));
     float light=.56+.55*diffuse;
+    // A raised lip on the sunward side shades the trench floor.
+    vec2 sun=origin-vec2(3.,2.);
+    float wall=mix(
+      mix(texture2D(soil,sun/size).r,texture2D(soil,(sun+vec2(1.,0.))/size).r,f.x),
+      mix(texture2D(soil,(sun+vec2(0.,1.))/size).r,texture2D(soil,(sun+1.)/size).r,f.x),f.y)-h;
+    light*=1.-.28*smoothstep(.14,.35,wall);
     float valley=thrown ? 0.85 : clamp((field.a+h)/.06,0.,1.);
     light*=mix(.89+.20*valley,.87,compact);
     float printEdge=1.-smoothstep(.033,.09,field.a);
@@ -121,17 +130,20 @@ const fragmentSource = `
 function deposits(scene:Scene,road:Road,grain:RawTexture) {
   const layer=road.soil
   const data=new Float32Array(layer.depth.length*4)
-  const image=RawTexture.CreateRGBATexture(data,columns,t.along+1,scene,false,false,
-    Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
-  image.wrapU=image.wrapV=Constants.TEXTURE_CLAMP_ADDRESSMODE
-  const mat=new ShaderMaterial('deposits',scene,{vertexSource,fragmentSource},{
-    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth'], samplers:['soil','grain']
-  })
-  mat.setTexture('soil',image).setTexture('grain',grain).setVector2('size',new Vector2(columns,t.along+1))
-    .setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
   const half=weights(0.5)
   const wide=2*columns-1
   const strips=Array.from(layer.revisions,(_,id)=>{
+    // Upload only the dirty strip plus a two-sample spline border.
+    const offset=id*rows
+    const pixels=new Float32Array(columns*(rows+5)*4)
+    const image=RawTexture.CreateRGBATexture(pixels,columns,rows+5,scene,false,false,
+      Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
+    image.wrapU=image.wrapV=Constants.TEXTURE_CLAMP_ADDRESSMODE
+    const mat=new ShaderMaterial('deposits',scene,{vertexSource,fragmentSource},{
+      attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain']
+    })
+    mat.setTexture('soil',image).setTexture('grain',grain).setVector2('size',new Vector2(columns,rows+5))
+      .setFloat('rowOffset',apronRows-offset+2).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
     const mesh=new Mesh('spoil',scene)
     mesh.metadata={kind:'ground',index:id}
     mesh.material=mat
@@ -140,15 +152,14 @@ function deposits(scene:Scene,road:Road,grain:RawTexture) {
     const line=new Float32Array(columns)
     let version=0,bedVersion=0
     return () => {
-      if (!layer.revisions[id] || (version===layer.revisions[id] && bedVersion===road.bed.revisions[id])) return false
-      const offset=id*rows
+      if (!layer.revisions[id] || (version===layer.revisions[id] && bedVersion===(road.bed.revisions[id-apronRows/rows]??0))) return false
       const faces:number[]=[]
-      for(let row=Math.max(0,offset-2);row<=Math.min(t.along,offset+rows+2);row++) {
+      for(let row=Math.max(0,offset-2);row<=Math.min(soilRows,offset+rows+2);row++) {
         for(let c=0;c<columns;c++) {
           const i=row*columns+c, depth=layer.depth[i]
           const x=c*step-extent
           data[i*4]=depth ? layer.base[i]+depth+0.009 :
-            Math.abs(x)>t.width/2 ? -0.018 : ground(road,{x,z:row*step})-0.018
+            Math.abs(x)>t.width/2 ? -0.018 : ground(road,{x,z:(row-apronRows)*step})-0.018
           data[i*4+3]=-1
         }
       }
@@ -157,14 +168,14 @@ function deposits(scene:Scene,road:Road,grain:RawTexture) {
         const wz=r%2 ? half : basis[0]
         line.fill(0)
         for(let k=0;k<4;k++){
-          const start=bound(row+k-1,t.along)*columns
+          const start=bound(row+k-1,soilRows)*columns
           for(let c=0;c<columns;c++)line[c]+=wz[k]*data[(start+c)*4]
         }
         for(let c=0;c<wide;c++){
           const j=r*wide+c, a=Math.floor(c/2), w=c%2?half:basis[0]
           if(!version){
             xyz[3*j]=c*step/2-extent
-            xyz[3*j+2]=(offset+r/2)*step
+            xyz[3*j+2]=(offset-apronRows+r/2)*step
           }
           xyz[3*j+1]=w[0]*line[Math.max(0,a-1)]+w[1]*line[a]+
             w[2]*line[Math.min(columns-1,a+1)]+w[3]*line[Math.min(columns-1,a+2)]
@@ -174,19 +185,21 @@ function deposits(scene:Scene,road:Road,grain:RawTexture) {
             faces.push(j,j+1,j+wide,j+1,j+wide+1,j+wide)
         }
       }
+      const lineSize=columns*4
+      const start=Math.max(0,offset-2)
+      pixels.set(data.subarray(start*lineSize,(offset+rows+3)*lineSize),(start-offset+2)*lineSize)
+      image.update(pixels)
       if(!version) mesh.setVerticesData('position',xyz,true)
       else mesh.updateVerticesData('position',xyz,true)
       mesh.setEnabled(faces.length>0)
       if(faces.length) mesh.setIndices(faces)
       version=layer.revisions[id]
-      bedVersion=road.bed.revisions[id]
+      bedVersion=(road.bed.revisions[id-apronRows/rows]??0)
       return true
     }
   })
   return ()=>{
-    let dirty=false
-    for(const refresh of strips) if(refresh()) dirty=true
-    if(dirty) image.update(data)
+    for(const refresh of strips) refresh()
   }
 }
 
@@ -201,7 +214,7 @@ for (let r=0;r<rows*subdivisions;r++) for (let c=0;c<width-1;c++) {
 
 export function surface(scene: Scene, road: Road) {
   const material = new ShaderMaterial('soil',scene,{vertexSource,fragmentSource},{
-    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth'], samplers:['soil','grain'],
+    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain'],
   })
   const data = new Float32Array(cells.length*4)
   const soil = RawTexture.CreateRGBATexture(data,stride,t.along+1,scene,false,false,
@@ -215,7 +228,7 @@ export function surface(scene: Scene, road: Road) {
   const grain = RawTexture.CreateRGBATexture(texels,256,256,scene,true,false,Constants.TEXTURE_TRILINEAR_SAMPLINGMODE)
   grain.wrapU = grain.wrapV = Constants.TEXTURE_WRAP_ADDRESSMODE
   material.setTexture('soil',soil).setTexture('grain',grain)
-    .setVector2('size',new Vector2(stride,t.along+1)).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
+    .setVector2('size',new Vector2(stride,t.along+1)).setFloat('rowOffset',0).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
 
   const overlay=deposits(scene,road,grain)
   const {bed} = road

@@ -27,12 +27,27 @@ function blocked(r:Road,p:Point,h:number,x:number,z:number) {
   // Test a short ledge and a sustained grade separately. Looking over a
   // metre must not stop us on flat ground before we even reach the toe.
   const lip=ahead(t.playerRadius)
-  return lip>t.stepRise || (lip>0.035 && ahead(t.climbRun)>rise)
+  if(lip>t.stepRise) return true
+  // A legal step out of the excavation is separate from the grade
+  // of the bank on the verge above it.
+  const stepOut=Math.min(Math.max(0,-h),lip)
+  return lip>0.035 && ahead(t.climbRun)-stepOut>rise
 }
 
 // If a fresh deposit encloses the feet, allow escape. Check for a
 // walkable route beyond the bank, not just room to shuffle in the hole.
 function hasExit(r:Road,p:Point) {
+  // Usually there is a clear way back. Only search a pocket if no
+  // straight exit exists.
+  for(let i=0;i<8;i++){
+    const x=Math.cos(i*Math.PI/4),z=Math.sin(i*Math.PI/4)
+    let a=p
+    for(let n=0;n<6;n++){
+      if(blocked(r,a,heightAt(r,a),x,z)) break
+      a=project(r,a,x*t.playerRadius,z*t.playerRadius)
+      if(Math.hypot(a.x-p.x,a.z-p.z)>t.climbRun) return true
+    }
+  }
   const queue=[p], seen=new Set([soilIndex(p)])
   for (const a of queue) {
     const h=heightAt(r,a)

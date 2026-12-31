@@ -1,6 +1,6 @@
 import { advance, apply } from '../src/rules/road.ts'
 import type { Road } from '../src/rules/road.ts'
-import { cover, soilIndex } from '../src/rules/soil.ts'
+import { launch, cover, soilIndex, points } from '../src/rules/soil.ts'
 import { covered } from '../src/rules/paving.ts'
 import { sample, patch } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
@@ -33,17 +33,23 @@ export function prepare(r: Road, camera: FreeCamera) {
     camera.position.set(0,t.eye,1.46)
     camera.rotation.x=kind==='bump'?0.31:1.05
   }
-  if(kind==='mound') {
-    bot.clear(8)
-    let casts=0
-    for(let i=0;i<15 && casts<10;i++) {
-      const x=0.25+0.36*(i%5),z=4.8+0.55*Math.floor(i/5)
-      if(apply(r,{tool:'spade',point:{x,z},from:{x:x-1,z},timeMs:r.ready.spade})) casts++
-      advance(r,850)
+  if(['mound','thirty','near','far'].includes(kind)) {
+    bot.clear(t.length)
+    const bank=kind==='mound' || kind==='thirty'
+    const dx=bank?1:0, dz=bank?0:kind==='near'?-1:1
+    const x=bank?1:0, z=bank?8:kind==='near'?0.4:t.length-0.4
+    for(let i=0;i<(kind==='thirty'?30:10);i++){
+      launch(r,{x:x-dx,z:z-dz},{x,z},0.1)
+      advance(r,750)
     }
-    if(casts!==10) throw Error('Wanted ten throws, got '+casts)
-    camera.position.set(1.4,t.eye,3.35)
-    camera.rotation.set(0.49,1.02,0)
+    console.log('Landings',r.soil.landed)
+    if(bank) {
+      camera.position.set(3.85,t.eye,3.8)
+      camera.rotation.set(0.24,0,0)
+    } else {
+      camera.position.set(0,t.eye,z-dz*1.25)
+      camera.rotation.set(0.46,dz===1?0:Math.PI,0)
+    }
   }
   if (kind === 'dig-speed') {
     bot.clear(t.length)
@@ -73,6 +79,12 @@ export function prepare(r: Road, camera: FreeCamera) {
     cut(s.x,s.z)
     for(const dx of [-0.4,0.4]) cut(s.x+dx,s.z)
     console.log('Exposure',s.exposure)
+    stamp(0,6.63)
+    stamp(0.45,9.19)
+    // Show the lip on the sunward side without the earlier casts over it.
+    bot.prepare(18,21.6,false)
+    timeMs=r.ready.rammer
+    stamp(0.42,18.28)
     stamp(-1.26,7.42)
     for (const [x,z] of [[0.6,7.2],[1.45,7.24],[0.78,7.93],[1.56,8.08]]) stamp(x,z)
   }
@@ -126,9 +138,21 @@ export function observe(r: Road, camera: FreeCamera, scene: Scene, aim: () => an
       const depth=cover(r,q)
       if (depth && (!dirty || depth>dirty.depth)) dirty={...q,y:r.soil.base[soilIndex(q)]+depth,depth}
     })
-    return { x,z, bump, volume:r.soil.landed, dirty, soiled:soiled.length, flights:r.soil.flights, point,target,offer,inReach, held:r.held, green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<(location.hash ? 15 : 5.4)),
+    return { x,z, eye:camera.position.y, bump, volume:r.soil.landed, dirty, soiled:soiled.length, flights:r.soil.flights, point,target,offer,inReach, held:r.held, green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<(location.hash ? 15 : 5.4)),
       buried:r.buried.filter(s=>s.z<14), loose:r.loose, b:r.boulders[0], count:r.paving.length,
       dig:location.hash ? undefined : next(false),ram:location.hash ? undefined : next(true) }
+  }, bank() {
+    let mass=0, moment=0
+    let peak={x:0,z:0,y:0}
+    r.soil.depth.forEach((depth,i)=>{
+      if(!depth) return
+      const {x,z}=points[i]
+      if(x<t.width/2) return
+      mass+=depth
+      moment+=depth*z
+      if(z<3.75 && x<=5.35 && depth>peak.y) peak={x,z,y:depth}
+    })
+    return {center:moment/mass,peak}
   }, bounds() {
     const bounds = []
     for (const mesh of scene.meshes) {

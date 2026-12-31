@@ -53,6 +53,12 @@ export function clearCover(r:Road,i:number) {
 }
 
 function stops(r:Road,p:Point) {
+  // Same visible buildings as the stone colliders. No clipping at
+  // the edge of the playable area or the end of the bed.
+  const x=Math.abs(p.x)
+  if ((x>=5.4 && x<=9 && Math.abs(p.z-2.6)<=2) ||
+      (x>=2.25 && x<=5.15 && Math.abs(p.z-t.length-3)<=1.5) ||
+      (x>=3.4 && x<=7 && Math.abs(p.z-t.length-4)<=2)) return true
   return r.plants.some(a=>a.cuts && Math.abs(a.z-p.z)<1 &&
     (a.x-p.x)**2+(a.z-p.z)**2 <= (a.size*t.rootRadius)**2) ||
     r.boulders.some(b=>(b.x-p.x)**2+(b.z-p.z)**2 <= (t.boulderRadius*rockScale(b))**2)
@@ -133,9 +139,14 @@ function deposit(r:Road,f:Flight) {
   const s = r.soil
   const portion: [number,number,number][]=[]
   let sum=0
-  const radius=t.landingRadius+0.82*cover(r,f)
+  const center=cover(r,f)
+  const radius=t.landingRadius+t.landingSpread*center
   visit(f,radius,(i,q)=>{
-    const w = Math.max(0,1-((q.x-f.x)**2+(q.z-f.z)**2)/radius**2)**2
+    // As the load fans out, favour low spots under a rounded cap.
+    // Otherwise a succession of perfectly aimed casts forms a cone.
+    const d2=(q.x-f.x)**2+(q.z-f.z)**2
+    const hollow=Math.max(0,center-t.crestFall*d2-s.depth[i])
+    const w=Math.max(0,1-d2/radius**2)**2*(1+hollow/t.crestDepth)
     if (!w) return
     const base = foundation(r,i)
     if (!Number.isFinite(base)) return
@@ -170,8 +181,17 @@ export function settle(r:Road) {
     const f = s.flights[k]
     f.age+=t.stepMs
     if (f.age>=f.duration) {
-      deposit(r,f)
-      s.flights.splice(k,1)
+      // Land the load once at its centroid. Offsets only describe
+      // individual clods in flight. Separate intercepted paths keep
+      // their own impacts when a physical obstacle divides the load.
+      const first=k+1-t.throwCount
+      const group=s.flights.splice(first,t.throwCount)
+      if(group.every(a=>Math.hypot(a.x-f.x,a.z-f.z)<=3*t.throwSpread)){
+        const x=group.reduce((v,a)=>v+a.x,0)/group.length
+        const z=group.reduce((v,a)=>v+a.z,0)/group.length
+        deposit(r,{...f,x,z,volume:f.volume*group.length})
+      } else for(const a of group) deposit(r,a)
+      k=first
     }
   }
   if (!s.active.size) return

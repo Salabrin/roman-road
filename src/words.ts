@@ -2,7 +2,7 @@ import type { Tool } from './content.ts'
 
 export const words = {
   title: 'Roman Road',
-  stamp: 'Stage 1 · 13',
+  stamp: 'Stage 1 · 14',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   carried: 'Hands · Stone',
   finished: (count: number, total: number) => `${Number(count.toFixed(1))} / ${total} m`,
@@ -17,7 +17,7 @@ export const words = {
   dig: 'Dig  ·  Hold to dig',
   toss: 'Click to toss  ·  Look down to set down',
   place: 'Click to set down',
-  teach: 'Brown means dig, pale and lumpy means ram, pale and flat means pave.',
+  teach: 'Brown means dig, pale and lumpy means ram, dark and flat means pave.',
   wider: 'Make the window wider.',
   complete: 'The road is finished.',
 }

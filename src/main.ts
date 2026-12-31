@@ -7,7 +7,7 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { PickWithRay } from '@babylonjs/core/Culling/ray'
 import { Charge } from './rules/charge.ts'
-import { outsideRocks } from './rules/supply.ts'
+import { heightAt, walkStep } from './rules/walking.ts'
 import { tools } from './content.ts'
 import { advance, apply, greenHit, plantAt, stoneAt, start } from './rules/road.ts'
 import type { Order } from './rules/road.ts'
@@ -20,7 +20,7 @@ import { earth } from './view/work.ts'
 import { drawGround, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
-import { cover, vergeStone, buriedLoose } from './rules/soil.ts'
+import { cover, buriedLoose } from './rules/soil.ts'
 import { cues } from './view/feedback.ts'
 import { hud } from './view/hud.ts'
 import './style.css'
@@ -101,10 +101,10 @@ function aim() {
         if(tool==='spade') target={kind:'ground',index:0}
       }
     } else if (target.kind==='loose' && tool==='hands' && buriedLoose(road,target.index)) target=undefined
-    else if (target.kind==='ground' && !inside(point) && !(tool==='spade' && vergeStone(road,point))) target={kind:'open',index:0}
+    else if (target.kind==='ground' && !inside(point) && !(tool==='spade' && cover(road,point)>0)) target={kind:'open',index:0}
   }
   const distance = hit?.distance ?? Infinity
-  const nearFeet = !!point && point.y < t.eye && distance <= t.reach &&
+  const nearFeet = !!point && point.y < camera.position.y && distance <= t.reach &&
     Math.hypot(point.x - camera.position.x, point.z - camera.position.z) <= t.placeRadius
   const offer = point && inside(point) && tool === 'hands' && road.held !== null && distance <= t.reach ? fit(road,point) : undefined
   return { offer, target, point, distance, inReach: distance <= t.reach, nearFeet,
@@ -150,7 +150,7 @@ function begin(now: number, hit: ReturnType<typeof aim>, holdMs = 0) {
   }
   if (tool !== 'spade' && tool !== 'rammer') return
   const dirt = tool==='spade' && cover(road,point)>0
-  if (now < road.ready[tool] || (!inside(point) && !(dirt && vergeStone(road,point))) || target.kind === 'paved') return
+  if (now < road.ready[tool] || (!inside(point) && !dirt) || target.kind === 'paved') return
   const root = target.kind === 'clump' ? target.index : plantAt(road, point)
   const stone = dirt ? undefined : target.kind === 'loose' || target.kind === 'exposed' ? target.index : stoneAt(road,point)?.id
   const obstacle = root >= 0 ? ground.flat().find(m => m.metadata.kind === 'clump' && m.metadata.index === root)
@@ -202,6 +202,10 @@ function reset() {
 }
 function select(index: number) {
   if (tools[index] === tool) return
+  if (tool==='hands' && road.held!==null) {
+    const {x,z}=camera.position
+    work({tool:'hands',target:'drop',point:{x,z}})
+  }
   release()
   lastSwing = -Infinity
   tool = tools[index]
@@ -297,15 +301,14 @@ function walk(seconds: number) {
   const cos = Math.cos(camera.rotation.y), sin = Math.sin(camera.rotation.y)
   const p = camera.position
   const { x,z }=p
-  p.x = clamp(p.x + distance * (side * cos + forward * sin), -t.walkX, t.walkX)
-  p.z = clamp(p.z + distance * (forward * cos - side * sin), t.walkStart, t.length + t.walkPast)
-  outsideRocks(p, road.boulders)
+  walkStep(road,p,distance*(side*cos+forward*sin),distance*(forward*cos-side*sin))
   velocity.x=(p.x-x)/seconds
   velocity.z=(p.z-z)/seconds
   feedback.step(p,camera.rotation.y)
 }
 
 window.addEventListener('resize', () => engine.resize())
+let elevation=heightAt(road,camera.position)
 let previous = performance.now()
 engine.runRenderLoop(() => {
   const now = performance.now()
@@ -315,6 +318,9 @@ engine.runRenderLoop(() => {
   previous = now
   for (const stone of road.loose) moveLoose(loose.get(stone.id)!, stone)
   walk(dt / 1000)
+  elevation+=(heightAt(road,camera.position)-elevation)*(1-Math.exp(-dt/t.eyeEaseMs))
+  const impact = Math.min(1, (now - jolt) / t.joltMs)
+  camera.position.y = t.eye + elevation - t.jolt * Math.sin(impact * Math.PI * 2) * (1 - impact)
   const auto = charge.release(now)
   if (auto !== undefined) begin(now, aim(), auto)
   if (stroke) {
@@ -334,7 +340,5 @@ engine.runRenderLoop(() => {
   const ready = cue.ready || !!stroke || holding !== undefined ? 1 : 0
   readyPose += clamp(ready - readyPose, -dt / t.poseMs, dt / t.poseMs)
   pose(tool, road.held, readyPose, swingAt(now - lastSwing), stroke && { ...stroke, age: now - stroke.start }, holding)
-  const impact = Math.min(1, (now - jolt) / t.joltMs)
-  camera.position.y = t.eye - t.jolt * Math.sin(impact * Math.PI * 2) * (1 - impact)
   scene.render()
 })

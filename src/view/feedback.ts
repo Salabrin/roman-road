@@ -39,8 +39,8 @@ export function cues(plain: StandardMaterial, road: Road) {
   mark.setVerticesData('position', projected, true)
   function project(point: Vector3) {
     for (let i = 0; i < projected.length; i += 3) {
-      const x = Math.max(-t.width / 2, Math.min(t.width / 2, point.x + offsets[i]))
-      const z = Math.max(0, Math.min(t.length, point.z + offsets[i + 2]))
+      const x = point.x + offsets[i]
+      const z = point.z + offsets[i + 2]
       projected[i] = x
       projected[i + 1] = surfaceHeight(road, x, z) + 0.024 + offsets[i + 1]
       projected[i + 2] = z
@@ -95,6 +95,29 @@ export function cues(plain: StandardMaterial, road: Road) {
     }
   }
   const solid = outline(true), dashed = outline(false)
+  // A dashed perimeter alone cannot identify a single high spot.
+  // Only the failing samples returned by the rules get orange marks.
+  const dots=shape(plain,...Array.from({length:64},()=>box('#ff8c44',0,0,0,0.039,0.01,0.039)))
+  dots.renderingGroupId=1
+  const local=dots.getVerticesData('position')!
+  const vertices=new Float32Array(local.length)
+  dots.setVerticesData('position',vertices,true)
+  function showBlockers(offer?:ReturnType<typeof fit>){
+    const rejected=offer?.blockers
+    dots.setEnabled(!!rejected?.length)
+    if(!rejected?.length) return
+    const size=local.length/64
+    for(let i=0;i<64;i++){
+      const p=rejected[Math.floor(i*rejected.length/64)]
+      const y=surfaceHeight(road,p.x,p.z)+0.026
+      for(let j=i*size;j<(i+1)*size;j+=3){
+        vertices[j]=p.x+local[j]
+        vertices[j+1]=y+local[j+1]
+        vertices[j+2]=p.z+local[j+2]
+      }
+    }
+    dots.updateVerticesData('position',vertices,true)
+  }
   const tracks: Mesh[] = []
   let foot = 1, lastStep: Vector3 | undefined
   function step(at: Vector3, yaw: number) {
@@ -113,6 +136,7 @@ export function cues(plain: StandardMaterial, road: Road) {
     if (tracks.length > 16) tracks.shift()!.dispose()
   }
   function update(now: number, focus?: Mesh, point?: Vector3, offer?: ReturnType<typeof fit>) {
+    showBlockers(offer)
     solid(offer?.reason ? undefined : offer)
     dashed(offer?.reason ? offer : undefined)
     for (const mesh of tracks.slice()) {
