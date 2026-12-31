@@ -1,0 +1,22 @@
+export const tuning = {
+  tiles: 40,
+  clumps: 5,
+  bumps: 4,
+  levelMs: 1500,
+  beatMs: 375,
+  scoops: 6,
+  fillMs: 2500,
+  fullFrom: 0.7,
+  fullTo: 0.9,
+  slots: 6,
+
+  width: 4.8,
+  length: 3.6,
+  columns: 3,
+  depth: 0.32,
+  eye: 1.75,
+  speed: 3.4,
+  sensitivity: 0.0025,
+  reach: 6.5,
+  swingMs: 260,
+} as const
