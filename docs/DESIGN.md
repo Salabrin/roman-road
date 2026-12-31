@@ -18,13 +18,13 @@ One road between two settlements: a start village and an end town, joined by a s
 
 ## The work
 
-Each tile needs four jobs in order (D2, D14): clear, dig, ram, lay stone. Ramming compacts the dug bed so the stone sits on firm ground. A tile with all four done is finished road, and the road visibly forms behind you.
+Each tile needs four jobs (D2): clear, dig, ram, lay stone. No rule fixes their order; the ground does (D40): the spade cannot dig where a plant stands, the rammer cannot firm ground a stone lies on, and a stone can be laid only on dug, firm ground. Ramming compacts the dug bed so the stone sits on firm ground. A tile with all four done is finished road, and the road visibly forms behind you.
 
 The work is irregular (D15). Plants grow where they grow, and digging and ramming shape the ground wherever you work it, not at fixed spots.
 
 Each job has its own hand action, and the four must feel different from each other. The actions being tried are in the [stage 1 note](stages/1/NOTE.md) (A3).
 
-Stone comes out of the ground (D16): digging uncovers stones, you carry each one out and put it down, and they are what you lay (D23). Loose stones are solid objects that fall, rest on each other and can be piled (D27). A tile yields fewer stones than it needs. The rest are mined with a pick from boulders beside the road, which shed loose stones and shrink away (D35). The road always holds a little more stone than it needs. Mining is a fifth hand job. Processing stones into paving stones is on the [ROADMAP](ROADMAP.md) and not designed (D36).
+Stone comes out of the ground (D16): digging uncovers stones, you carry each one out and put it down, and they are what you lay . Loose stones are solid objects that fall, rest on each other and can be piled . A tile yields fewer stones than it needs. The rest are mined with a pick from boulders beside the road, which are few and rich, shed loose stones and shrink away (D35, D38). Stones are carried by hand, one at a time. The road always holds a little more stone than it needs. Mining is a fifth hand job. Processing stones into paving stones is on the [ROADMAP](ROADMAP.md) and not designed (D36).
 
 The dirt you dig is thrown aside into one heap beside each tile (D28). It is only seen; nothing is ever done with it.
 
@@ -44,7 +44,7 @@ Left out on purpose. Each is tempting; none is to be built or prepared for.
 
 - Maintenance and security. They are decided features (D4) that begin after a road is finished, and v1 ends there.
 - Animals as workers.
-- Route choice, surveying, and any ground beyond grass and forest.
+- A map of many settlements, and any ground beyond grass and forest. Laying out the line for one contract is in v1 (D39); its design comes with the stage 2 note.
 - Quarries away from the road, and hauling.
 - A second road, a map, contracts with deadlines.
 - Saving.
