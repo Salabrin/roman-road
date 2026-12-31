@@ -13,12 +13,12 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 10 ·
 
 ## Next
 
-- [Fix round 9](stages/1/FIX-9.md) goes to the builder: hands and screen layout at every window shape. Then the planner reviews and republishes.
+- Fix rounds [9](stages/1/FIX-9.md) and [10](stages/1/FIX-10.md) go to the builder together: every screen shape; no tiles, free paving, physical buried stones, and ground that shows depth and firmness (D42 to D44). Then the planner reviews and republishes.
 - Stage 2 is now "A contract and a line" (D39); its note is written after the stage 1 verdict.
 
 ## Waiting on the director
 
-1. Give the fix round 9 prompt to the builder. After the new build, play ten tiles and judge whether the four jobs feel different and the work stays satisfying.
+1. Give the prompt for fix rounds 9 and 10 to the builder. After the new build, play ten tiles and judge whether the four jobs feel different and the work stays satisfying.
 2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
 
 Open design questions, none blocking stage 1:
