@@ -50,6 +50,8 @@ export const tuning = {
   width: 4.8,
   across: 64,
   along: 480,
+  cleanupReach: 1,
+  cleanupWidth: 0.35,
   bite: 0.31,
   looseRelief: 0.064,
   firmDepth: 0.42,

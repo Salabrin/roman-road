@@ -1,3 +1,4 @@
+import { finishPatches } from './cleanup.ts'
 import { supply } from './supply.ts'
 import { Stones } from './stones.ts'
 import { tuning as t } from '../tuning.ts'
@@ -158,7 +159,7 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
   return true
 }
 
-export function apply(road: Road, order: Order): boolean {
+export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
   if (order.tool === 'pick') {
     const b = road.boulders.find(b => b.first === order.first)
     if (!b || !Number.isFinite(order.timeMs) || order.timeMs < road.ready.pick) return false
@@ -192,19 +193,20 @@ export function apply(road: Road, order: Order): boolean {
   const dirt = !ramming && (cover(road,point)>0 || (slab && covered(road,slab)))
   if (!dirt && (slab || stoneAt(road,point))) return false
   const hard = ramming && greenHit(road, order.holdMs)
-  const radius = ramming ? ramRadius : digRadius
+  const radius = Math.max(t.cleanupReach, ramming ? ramRadius : digRadius)
   const nearby = (p: Point) => Math.abs(p.z - point.z) < radius + t.paverLength / 2
   const roots = road.plants.filter(p => p.cuts && nearby(p))
   const rocks = road.buried.filter(nearby)
   const loose = road.loose.filter(nearby).map(footprint)
   const paving = road.paving.filter(nearby)
   const removed = !ramming ? skim(road,point,order.from,nextSeed(road.biteSeed)) : 0
-  const { moved, volume } = dirt ? { moved:removed>0, volume:0 } : brush(road.bed, point, ramming ? hard ? t.greenPower : 1 : 0, rocks, p =>
-    cover(road,p)>0 || roots.some(a => (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2) ||
+  const blocked = (p:Point) => roots.some(a => (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2) ||
     loose.some(covers => covers(p)) || paving.some(a =>
-      Math.abs(a.x - p.x) <= t.paverWidth / 2 && Math.abs(a.z - p.z) <= t.paverLength / 2),
-    ramming ? point : order.from, nextSeed(road.biteSeed))
-  if (!moved && !removed) return false
+      Math.abs(a.x - p.x) <= t.paverWidth / 2 && Math.abs(a.z - p.z) <= t.paverLength / 2)
+  const { moved, volume } = dirt ? { moved:removed>0, volume:0 } : brush(road.bed, point, ramming ? hard ? t.greenPower : 1 : 0, rocks,
+    p => cover(road,p)>0 || blocked(p), ramming ? point : order.from, nextSeed(road.biteSeed))
+  const extra=finishPatches(road,point,ramming,blocked,puffs)
+  if (!moved && !removed && !extra.count) return false
   road.physics.changed(point.z, radius)
   if (ramming) {
     road.ready.rammer = timeMs + (hard ? t.fastBeatMs : t.ramBeatMs)
@@ -212,7 +214,7 @@ export function apply(road: Road, order: Order): boolean {
   } else {
     road.biteSeed = nextSeed(road.biteSeed)
     road.ready.spade = timeMs + t.strokeMs
-    launch(road,order.from,point,volume+removed,order.velocity)
+    launch(road,order.from,point,volume+removed+extra.volume,order.velocity)
     for (const s of rocks) if (exposure(road.bed, s)) {
       road.buried.splice(road.buried.indexOf(s), 1)
       road.physics.unearth(s)

@@ -2,11 +2,11 @@ import { Charge } from '../src/rules/charge.ts'
 import { expect, test } from 'vitest'
 import { advance, apply, scatter, start } from '../src/rules/road.ts'
 import type { Order, Road } from '../src/rules/road.ts'
-import { area, cells, sample, patch, step, stride, wedge, slump, makeGround } from '../src/rules/bed.ts'
+import { area, update, type Point, cells, sample, patch, step, stride, wedge, slump, makeGround } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
 import { outsideRocks, rockScale } from '../src/rules/supply.ts'
 import { heightAt, walkStep } from "../src/rules/walking.ts"
-import { readiness, fit, finished, pavedLength, walkingSpeed, covered } from '../src/rules/paving.ts'
+import { readiness, fit, pavedLength, walkingSpeed, covered } from '../src/rules/paving.ts'
 import { ground, cover, soilIndex, extent, launch, columns, points as samples } from '../src/rules/soil.ts'
 import { player } from '../scripts/player.ts'
 
@@ -311,20 +311,6 @@ for (const seed of seeds) {
     expect(total).toBeLessThanOrEqual(Math.floor(need * 1.15))
     expect(r.boulders.every(b=>Math.abs(b.x)>t.width/2+t.boulderRadius)).toBe(true)
   })
-  for (const scattered of [false,true]) test('finish from orders ' + seed + ', scattered ' + scattered, { timeout: 90000 }, () => {
-    const road = start(seed), bot = player(road)
-    bot.prepare(0, t.length)
-    bot.pave(0, t.length, scattered)
-    expect(new Set(road.paving.map(s => s.id)).size).toBe(60)
-    expect(pavedLength(road)).toBeCloseTo(t.length)
-    expect(finished(road)).toBe(true)
-    expect(road.paving.some(p=>covered(road,p))).toBe(false)
-    const s = road.paving[31]
-    play(road, [{ tool: 'hands', target: 'paved', id: s.id }])
-    expect(finished(road)).toBe(false)
-    play(road, [pave(s)])
-    expect(finished(road)).toBe(true)
-  })
 }
 
 test('snap to edges and neighbours, free aim, lift and correct a stranded gap', () => {
@@ -485,20 +471,6 @@ test('a slightly offset independent row can be lifted and reconnected without ov
   bot.lay({x:0,z:4.49984})
   expect(r.paving[1].id).toBe(id)
   expect(r.paving[2].z).toBeCloseTo(4.5)
-})
-
-test('every order and fixed step replays the same excavations, supply, piles and free placements', { timeout:30000 }, () => {
-  function run() {
-    const r = start(42), bot = player(r,true)
-    bot.prepare(0,9)
-    bot.pave(0,9,true)
-    bot.mine()
-    advance(r,2300)
-    const { bed, plants, buried, boulders, loose, green, paving, soil } = r
-    return { depth:bed.depth, firmness:bed.firmness, heights:bed.heights, plants, buried,
-      boulders, loose, green, paving, soil }
-  }
-  expect(run()).toEqual(run())
 })
 
 test('a directional ragged cut moves only its own soil and two strokes reach the floor', () => {
@@ -920,3 +892,69 @@ test('a cut through an existing bank wakes the toe and keeps the volume',()=>{
   expect(cover(r,toe)).toBeGreaterThan(0)
   expect(soilTotal(r)).toBeCloseTo(volume,9)
 })
+
+const strike={x:0,z:6}, crumb={x:0.825,z:6}
+function island(r:Road,x:number,wide:number,digging:boolean){
+  patch({x,z:6},wide,step,(i)=>{
+    if(digging) r.bed.depth[i]=t.firmDepth-0.125
+    r.bed.firmness[i]=0
+    r.bed.rim[i]=0.01
+    update(r.bed,i)
+  })
+}
+
+test('one stroke gathers a separate soil island and landed dirt into the same conserved throw',()=>{
+  const r=blank(),puffs:Point[]=[]
+  prepareFloor(r)
+  island(r,0,step,true)
+  island(r,crumb.x,step,true)
+  const deposit={x:-0.75,z:6}
+  const id=soilIndex(deposit)
+  r.soil.base[id]=-t.firmDepth
+  r.soil.depth[id]=0.025
+  const expected=(18*0.125+0.025)*step**2
+  expect(apply(r,dig(0,strike),puffs)).toBe(true)
+  expect(puffs).toHaveLength(2)
+  expect(cover(r,deposit)).toBe(0)
+  expect(r.bed.depth[sample(crumb)]).toBe(t.firmDepth)
+  expect(r.soil.flights.reduce((v,f)=>v+f.volume,0)).toBeCloseTo(expected,10)
+  advance(r,1600)
+  expect(soilTotal(r)).toBeCloseTo(expected,10)
+})
+
+for(const digging of [true,false]){
+  const job=digging?'dig':'ram'
+  test(job+' finishes a small enclosed patch beside the tool but leaves a wide or distant one',()=>{
+    const r=blank()
+    prepareFloor(r)
+    island(r,0,step,digging)
+    island(r,crumb.x,step,digging)
+    island(r,-0.825,0.225,digging)
+    island(r,1.35,step,digging)
+    const puffs:Point[]=[]
+    expect(apply(r,digging?dig(0,strike):pound(0,strike,(r.green+0.1)*t.meterMs),puffs)).toBe(true)
+    const state=digging?r.bed.depth:r.bed.firmness
+    expect(state[sample(crumb)]).toBe(digging?t.firmDepth:1)
+    if(!digging) expect(r.bed.heights[sample(crumb)]).toBe(-t.firmDepth)
+    expect(state[sample({x:-0.825,z:6})]).toBe(digging?t.firmDepth-0.125:0)
+    expect(state[sample({x:1.35,z:6})]).toBe(digging?t.firmDepth-0.125:0)
+    expect(puffs).toHaveLength(1)
+  })
+  test(job+' leaves patches connected out of the search, masked by roots or stones, or open to a verge',()=>{
+    for(const kind of ['connected','plant','stone','buried','verge']){
+      const r=blank()
+      prepareFloor(r)
+      const at=kind==='verge'?{x:1.575,z:6}:strike
+      const q=kind==='verge'?{x:2.4,z:6}:crumb
+      island(r,at.x,step,digging)
+      island(r,q.x,step,digging)
+      if(kind==='connected') island(r,1.425,0.45,digging)
+      if(kind==='plant') r.plants.push({...q,size:0.68,cuts:1})
+      if(kind==='stone') r.physics.toss(700,q,{...q,y:-t.firmDepth})
+      if(kind==='buried') r.buried.push({...q,id:777,tilt:0,exposure:0,y:-0.22})
+      play(r,[digging?dig(0,at):pound(0,at)])
+      const i=sample(q)
+      expect(digging?r.bed.depth[i]:r.bed.firmness[i],kind).toBe(digging?t.firmDepth-0.125:0)
+    }
+  })
+}

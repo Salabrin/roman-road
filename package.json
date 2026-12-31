@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
+    "test": "vitest run --exclude tests/roads.test.ts",
+    "test:roads": "vitest run tests/roads.test.ts",
     "bot": "node scripts/stretch.ts",
     "check:view": "node scripts/check-view.mjs"
   },
