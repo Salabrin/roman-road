@@ -30,6 +30,8 @@ Stone comes from two places (D38). Digging uncovers a little. A buried stone sit
 
 Dug dirt is thrown aside into heaps along the shoulder. It is only seen; nothing is ever done with it.
 
+The ground must feel dug, not edited (D45): a stroke takes a spade-sized bite, edges crumble, clods lie about, and the rammer leaves prints. Walking on finished paving is faster.
+
 Each job has its own hand action, and they must feel different from each other.
 
 ## Money and hires

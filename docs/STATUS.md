@@ -12,12 +12,12 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 11 ·
 
 ## Next
 
-- The director plays the build and gives the stage 1 verdict. Latest review: [fix rounds 9 and 10](stages/1/REVIEW-FIX-10.md).
+- [Fix round 11](stages/1/FIX-11.md) goes to the builder: ground that feels dug, faster walking on paving, a 36 m road (D45). Then the planner reviews and republishes.
 - Stage 2 is now "A contract and a line" (D39); its note is written after the stage 1 verdict.
 
 ## Waiting on the director
 
-1. Play a stretch of road and judge whether the jobs feel different and the work stays satisfying. The work per metre has nearly doubled; say whether the road should be shorter or the tools faster.
+1. Give the fix round 11 prompt to the builder. After the new build, play a stretch of road and judge whether the jobs feel different and the work stays satisfying. The work per metre has nearly doubled; say whether the road should be shorter or the tools faster.
 2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
 
 Open design questions, none blocking stage 1:
