@@ -13,11 +13,12 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 05 ·
 
 ## Next
 
-- The director plays the build and gives the stage 1 verdict. Latest review: [fix round 3](stages/1/REVIEW-FIX-3.md).
+- Fix round 4 for stage 1: the [fix note](stages/1/FIX-4.md) follows the director's [play notes 3](stages/1/PLAY-3.md). It goes to the existing builder conversation.
+- Then the director plays the new build and gives the stage 1 verdict.
 
 ## Waiting on the director
 
-1. Play ten tiles and judge whether the four jobs feel different and the work stays satisfying.
+1. Give the fix round 4 prompt to the builder. After the new build, play ten tiles and judge whether the four jobs feel different and the work stays satisfying.
 2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
 
 Open design questions, none blocking stage 1:
