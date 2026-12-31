@@ -63,8 +63,10 @@ test('carry one, place only in empty slots, finish once', () => {
   expect(apply(road, stone('slot', 1))).toBe(false)
   expect(apply(road, stone('pile', 0))).toBe(true)
   expect(apply(road, stone('pile', 1))).toBe(false)
+  expect(road.tiles[3].pile[0]).toBe(false)
   expect(apply(road, stone('slot', 1))).toBe(true)
-  expect(apply(road, stone('pile', 0))).toBe(true)
+  expect(apply(road, stone('pile', 0))).toBe(false)
+  expect(apply(road, stone('pile', 1))).toBe(true)
   expect(apply(road, stone('slot', 1))).toBe(false)
   expect(road.carrying).toBe(true)
   expect(apply(road, stone('slot', 0))).toBe(true)
@@ -73,6 +75,17 @@ test('carry one, place only in empty slots, finish once', () => {
   expect(road.carrying).toBe(false)
   for (const order of whole) expect(apply(road, order)).toBe(false)
   expect(finished(road)).toBe(1)
+})
+
+test('carrying stones between trenches never strands a tile', () => {
+  const road = replay([...trench, ...trench.map(order => ({ ...order, tile: 4 }))])
+  for (let i = 0; i < t.slots; i++) {
+    expect(apply(road, stone('pile', i))).toBe(true)
+    expect(apply(road, { ...stone('slot', i), tile: 4 })).toBe(true)
+  }
+  expect(finished(road)).toBe(1)
+  for (const order of whole.slice(trench.length)) expect(apply(road, order)).toBe(true)
+  expect(finished(road)).toBe(2)
 })
 
 test('same seed and orders replay exactly, including partial work', () => {

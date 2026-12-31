@@ -8,6 +8,7 @@ function newTile() {
     cut: Array<boolean>(t.clumps).fill(false),
     levelMs: Array<number>(t.bumps).fill(0),
     scoops: 0,
+    pile: Array<boolean>(t.slots).fill(true),
     paved: Array<boolean>(t.slots).fill(false),
   }
 }
@@ -66,14 +67,17 @@ export function apply(road: Road, order: Order): boolean {
         (order.meter >= t.fullFrom && order.meter <= t.fullTo ? 1 : 0.5))
       break
     case 'hands':
-      if (tile.paved[order.index] !== false) return false
       if (order.target === 'pile') {
-        if (road.carrying) return false
+        if (road.carrying || !tile.pile[order.index]) return false
+        tile.pile[order.index] = false
         road.carrying = true
       } else {
-        if (!road.carrying) return false
+        if (!road.carrying || tile.paved[order.index] !== false) return false
         tile.paved[order.index] = true
         road.carrying = false
+        // A stone can cross between trenches. No tile can run out of stone.
+        for (const source of road.tiles)
+          if (!source.pile.includes(true) && next(source) === 'lay') source.pile.fill(true)
       }
       break
   }

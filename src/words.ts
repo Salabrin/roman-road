@@ -1,7 +1,7 @@
 import type { Tool } from './content.ts'
 
 export const words = {
-  stamp: 'Stage 1 · 01',
+  stamp: 'Stage 1 · 02',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands' },
   carried: 'Hands · Stone',
   finished: (count: number, total: number) => `${count} / ${total} tiles`,

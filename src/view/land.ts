@@ -99,7 +99,7 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
         ? box(color, 0, y / 2 + 0.02, 0, w - 0.05, t.depth + 0.04, d - 0.05)
         : box('#b7885f', 0, y + 0.01, 0, w - 0.14, 0.02, d - 0.14)
       add(shape(material, slab), set ? 'ground' : 'slot', i, x, z)
-      if (!set) add(shape(material, box(color, 0, 0.18, 0, 0.69, 0.36, 0.82)),
+      if (job === 'lay' && tile.pile[i]) add(shape(material, box(color, 0, 0.18, 0, 0.69, 0.36, 0.82)),
         'pile', i, half + 0.78 + (i % 2) * 0.75, (Math.floor(i / 2) - 1) * 0.91)
     })
   }
