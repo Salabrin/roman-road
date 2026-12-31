@@ -1,14 +1,14 @@
 import { expect, test } from 'vitest'
-import { apply, finished, meterAt, next, start } from '../src/rules/road.ts'
+import { apply, finished, scatter, next, start } from '../src/rules/road.ts'
 import type { Order, Road } from '../src/rules/road.ts'
 import { dug, sample } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
 import { tools } from '../src/content.ts'
 
 const points = [0.9, 2.7].flatMap(z => [-1.6, 0, 1.6].map(x => ({ x, z })))
-const dig = (meter: number, point = points[0]): Order => ({ tile: 0, tool: 'spade', point, meter })
-const pound = (heldMs: number, point = points[0]): Order => ({ tile: 0, tool: 'rammer', point, heldMs })
-const hands = (target: 'exposed' | 'pile' | 'slot', index: number): Order =>
+const dig = (elapsedMs: number, point = points[0]): Order => ({ tile: 0, tool: 'spade', point, elapsedMs })
+const pound = (point = points[0]): Order => ({ tile: 0, tool: 'rammer', point })
+const hands = (target: 'exposed' | 'drop' | 'pile' | 'slot', index: number): Order =>
   ({ tile: 0, tool: 'hands', target, index })
 
 function route(road: Road, tile = 0) {
@@ -16,9 +16,10 @@ function route(road: Road, tile = 0) {
   const here = (order: Order): Order => ({ ...order, tile })
   const cuts = plants.flatMap((plant, clump) =>
     Array<Order>(plant.cuts).fill({ tile, tool: 'billhook', clump }))
-  const scoops = points.map(p => here(dig(0.8, p)))
-  const lifts = stones.map((_, i) => here(hands('exposed', i)))
-  const presses = points.map(p => here(pound(t.ramMs, p)))
+  const scoops = points.map(p => here(dig(t.driveMs, p)))
+  const lifts = stones.flatMap((_, i) => [here(hands('exposed', i)), here(hands('drop', i))])
+  const areas = [0.9, 2.7].flatMap(z => [-1.2, 1.2].map(x => ({ x, z })))
+  const presses = areas.flatMap(p => Array<Order>(t.blows).fill(here(pound(p))))
   const pave = stones.flatMap((_, i) => [here(hands('pile', i)), here(hands('slot', t.slots - 1 - i))])
   const whole = [...cuts, ...scoops, ...lifts, ...presses, ...pave]
   return { cuts, scoops, lifts, presses, pave, whole }
@@ -68,26 +69,51 @@ test('scattered plants vary in count and size, large plants survive one cut', ()
   expect(apply(road, order)).toBe(false)
 })
 
-test('tap cutoff, early and late small bites, inclusive zone and soft local edges', () => {
+test('drive timing, inclusive seat start, timeout and soft local edges', () => {
   const road = start(42)
   play(road, route(road).cuts)
   const before = structuredClone(road.tiles[0])
-  for (const meter of [0, t.minimum - 0.001, NaN, 2]) expect(apply(road, dig(meter))).toBe(false)
+  const timeout = t.driveMs + t.seatedMs
+  for (const ms of [-1, NaN, timeout, timeout + 1, Infinity]) expect(apply(road, dig(ms))).toBe(false)
   expect(road.tiles[0]).toEqual(before)
   const point = { x: 0.11, z: 1.72 }
-  for (const meter of [t.minimum, 0.69, 0.7, 0.9, meterAt(2 * t.fillMs)]) {
+  for (const ms of [0, t.driveMs - 1, t.driveMs, timeout - 1]) {
     const copy = structuredClone(road)
-    play(copy, [dig(meter, point)])
-    const { heights } = copy.tiles[0].bed
+    play(copy, [dig(ms, point)])
+    const { heights, removed } = copy.tiles[0].bed
     const depth = -heights[sample(point)]
-    if (meter >= 0.7 && meter <= 0.9) expect(depth).toBeGreaterThanOrEqual(t.depth)
+    if (ms >= t.driveMs) expect(depth).toBeGreaterThanOrEqual(t.depth)
     else expect(depth).toBeCloseTo(t.smallBite * (t.depth + t.looseRelief))
+    expect(removed.left).toBe(0)
+    expect(removed.right).toBeGreaterThan(0)
     const edge = -heights[sample({ x: 1.4, z: point.z })]
     expect(edge).toBeLessThan(depth)
     expect(edge).toBeGreaterThan(0)
     expect(heights[0]).toBe(0)
   }
-  expect(apply(road, dig(0.8, { x: 3, z: 1 }))).toBe(false)
+  expect(apply(road, dig(t.driveMs, { x: 3, z: 1 }))).toBe(false)
+})
+
+test('rapid double clicks lose over the whole trench even without any aiming time', () => {
+  function finish(ms: number) {
+    const road = start(42)
+    const tile = road.tiles[0]
+    play(road, route(road).cuts)
+    let n = 0
+    while (!dug(tile.bed) || tile.stones.some(s => s.place === 'buried')) {
+      if (n >= 100) throw Error('Trench never dug')
+      apply(road, dig(ms, points[n++ % points.length]))
+    }
+    return n * (ms + t.heaveMs)
+  }
+  expect(finish(0)).toBeGreaterThan(2 * finish(t.driveMs))
+})
+
+test('scatter stops even when the gap exceeds the tile diagonal', () => {
+  let draws = 0
+  const random = () => { draws++; return 0.5 }
+  expect(() => scatter(random, t.slots, t.stoneMargin, t.width + t.length)).toThrow(/attempt limit/)
+  expect(draws).toBe(t.scatterAttempts * 2)
 })
 
 test('coverage alone cannot finish a trench with buried or unlifted stones', () => {
@@ -97,11 +123,14 @@ test('coverage alone cannot finish a trench with buried or unlifted stones', () 
   play(road, [...cuts, ...scoops])
   expect(dug(tile.bed)).toBe(true)
   expect(tile.stones.every(s => s.place === 'exposed')).toBe(true)
-  play(road, lifts.slice(1))
+  play(road, lifts.slice(2))
   expect(apply(road, lifts[1])).toBe(false)
   expect(next(tile)).toBe('dig')
-  expect(apply(road, pound(t.ramMs))).toBe(false)
+  expect(apply(road, pound())).toBe(false)
   play(road, [lifts[0]])
+  expect(next(tile)).toBe('dig')
+  expect(apply(road, pound())).toBe(false)
+  play(road, [lifts[1]])
   expect(next(tile)).toBe('ram')
 })
 
@@ -110,33 +139,42 @@ test('a buried stone in a small untouched corner still blocks ramming', () => {
   const tile = 11
   const { cuts, scoops } = route(road, tile)
   // A last scoop offset toward the center leaves the far right corner high.
-  play(road, [...cuts, ...scoops.slice(0, -1), { ...dig(0.8, { x: 0.84, z: 2.44 }), tile }])
+  play(road, [...cuts, ...scoops.slice(0, -1), { ...dig(t.driveMs, { x: 0.84, z: 2.44 }), tile }])
   const trench = road.tiles[tile]
   expect(dug(trench.bed)).toBe(true)
   for (const [index, stone] of trench.stones.entries())
-    if (stone.place === 'exposed') play(road, [{ ...hands('exposed', index), tile }])
+    if (stone.place === 'exposed') play(road, [{ ...hands('exposed', index), tile }, { ...hands('drop', index), tile }])
   const index = trench.stones.findIndex(s => s.place === 'buried')
   expect(index).toBeGreaterThanOrEqual(0)
   expect(next(trench)).toBe('dig')
   const lift = { ...hands('exposed', index), tile }
   expect(apply(road, lift)).toBe(false)
-  expect(apply(road, { ...pound(t.ramMs), tile })).toBe(false)
-  play(road, [{ ...dig(0.8, trench.stones[index]), tile }, lift])
+  expect(apply(road, { ...pound(), tile })).toBe(false)
+  play(road, [{ ...dig(t.driveMs, trench.stones[index]), tile }, lift, { ...hands('drop', index), tile }])
   expect(next(trench)).toBe('ram')
 })
 
-test('lifting during digging puts just the revealed stone on its local pile', () => {
+test('only the held stone can be dropped and only at its own pile', () => {
   const road = start(42)
   const tile = road.tiles[0]
   play(road, route(road).cuts)
-  play(road, [dig(0.8, tile.stones[0]), hands('exposed', 0)])
+  play(road, route(road, 1).cuts)
+  expect(apply(road, hands('drop', 0))).toBe(false)
+  play(road, [dig(t.driveMs, tile.stones[0]), dig(t.driveMs, tile.stones[1]), hands('exposed', 0)])
+  expect(tile.stones[0].place).toBe('carried')
+  for (const order of [hands('exposed', 1), hands('slot', 1), hands('drop', 1), { ...hands('drop', 0), tile: 1 }])
+    expect(apply(road, order)).toBe(false)
+  expect(road.held).toEqual({ tile: 0, index: 0 })
+  play(road, [hands('drop', 0)])
+  expect(road.held).toBeNull()
+  expect(apply(road, hands('drop', 0))).toBe(false)
   expect(tile.stones[0].place).toBe('pile')
   expect(tile.stones.some(s => s.place === 'buried')).toBe(true)
   expect(apply(road, hands('pile', 0))).toBe(false)
   expect(next(tile)).toBe('dig')
 })
 
-test('local ramming accumulates hold, flattens the loose bed and leaves distant heights intact', () => {
+test('local ramming accumulates blows, flattens the loose bed and leaves distant heights intact', () => {
   const road = start(42)
   const { cuts, scoops, lifts } = route(road)
   play(road, [...cuts, ...scoops, ...lifts])
@@ -144,15 +182,29 @@ test('local ramming accumulates hold, flattens the loose bed and leaves distant 
   const near = sample(points[0]), far = sample(points[5])
   const distant = bed.heights[far]
   expect(bed.heights[near]).not.toBe(bed.heights[near + 1])
-  expect(apply(road, pound(-1))).toBe(false)
-  play(road, [pound(t.ramMs / 2)])
+  const volume = { ...bed.removed }
+  expect(apply(road, pound({ x: -3, z: 0 }))).toBe(false)
+  play(road, [pound()])
   expect(bed.firmness[near]).toBe(0.5)
-  play(road, [pound(t.ramMs / 2)])
+  expect(bed.firmness[far]).toBe(0)
+  expect(bed.heights[far]).toBe(distant)
+  play(road, [pound()])
   expect(bed.heights[near]).toBeCloseTo(-t.firmDepth)
   expect(bed.heights[near]).toBe(bed.heights[near + 1])
+  expect(bed.removed).toEqual(volume)
   expect(bed.firmness[far]).toBe(0)
   expect(bed.heights[far]).toBe(distant)
   expect(next(road.tiles[0])).toBe('ram')
+})
+
+test('extra blows after overlapping areas reach the coverage threshold do nothing', () => {
+  const road = start(42)
+  const { cuts, scoops, lifts } = route(road)
+  play(road, [...cuts, ...scoops, ...lifts])
+  const hits = points.flatMap(point => [pound(point), pound(point)])
+  play(road, hits.slice(0, -1))
+  expect(next(road.tiles[0])).toBe('lay')
+  expect(apply(road, hits.at(-1)!)).toBe(false)
 })
 
 test('only the selected local stone goes to an empty slot, no duplicate or cross-tile use', () => {
@@ -178,7 +230,7 @@ test('only the selected local stone goes to an empty slot, no duplicate or cross
 test('identical seed and orders reproduce plants, stones, heights and partial compaction', () => {
   const a = start(42), b = start(42)
   const { cuts, scoops, lifts } = route(a)
-  const orders = [...route(a, 2).whole, ...cuts, ...scoops, ...lifts, pound(213)]
+  const orders = [...route(a, 2).whole, ...cuts, ...scoops, ...lifts, pound()]
   play(a, orders)
   play(b, orders)
   expect(a).toEqual(b)

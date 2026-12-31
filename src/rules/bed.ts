@@ -16,6 +16,8 @@ export function makeBed(phase: number) {
     phase,
     heights: new Float32Array(count),
     firmness: new Float64Array(count),
+    // Count only soil actually lifted. Compaction also changes heights.
+    removed: { left: 0, right: 0 },
     dug: 0,
     firm: 0,
   }
@@ -41,9 +43,17 @@ function brush(p: Point, core: number, radius: number, visit: (i: number, w: num
   return changed
 }
 
-export function scoop(bed: Bed, p: Point, meter: number) {
-  if (!(meter >= t.minimum && meter <= 1)) return false
-  const bite = meter >= t.fullFrom && meter <= t.fullTo ? 1 : t.smallBite
+export function spadePhase(elapsedMs: number) {
+  if (!(elapsedMs >= 0 && elapsedMs < t.driveMs + t.seatedMs)) return 'expired'
+  return elapsedMs < t.driveMs ? 'driving' : 'seated'
+}
+
+export function scoop(bed: Bed, p: Point, elapsedMs: number) {
+  const phase = spadePhase(elapsedMs)
+  if (phase === 'expired') return false
+  const bite = phase === 'seated' ? 1 : t.smallBite
+  const area = t.width * t.length / (t.across * t.along)
+  const side = p.x < 0 ? 'left' : 'right'
   return brush(p, t.digCore, t.digRadius, (i, w) => {
     // Smooth variation in the loose floor survives overlapping scoops.
     const x = xAt(i % stride), z = zAt(Math.floor(i / stride))
@@ -52,17 +62,18 @@ export function scoop(bed: Bed, p: Point, meter: number) {
     const floor = -t.depth - t.looseRelief * relief
     const before = bed.heights[i]
     bed.heights[i] = Math.max(floor, before - bite * w * (t.depth + t.looseRelief))
+    const border = (Math.abs(x) === t.width / 2 ? 0.5 : 1) * (z === 0 || z === t.length ? 0.5 : 1)
+    bed.removed[side] += (before - bed.heights[i]) * area * border
     if (before > -t.depth && bed.heights[i] <= -t.depth) bed.dug++
     return before !== bed.heights[i]
   })
 }
 
-export function ram(bed: Bed, p: Point, heldMs: number) {
-  if (!(heldMs > 0 && Number.isFinite(heldMs))) return false
+export function ram(bed: Bed, p: Point) {
   return brush(p, t.ramCore, t.ramRadius, (i, w) => {
     const old = bed.firmness[i]
     if (old === 1) return false
-    const value = Math.min(1, old + w * heldMs / t.ramMs)
+    const value = Math.min(1, old + w / t.blows)
     bed.firmness[i] = value
     bed.heights[i] += (-t.firmDepth - bed.heights[i]) * (value - old) / (1 - old)
     if (value === 1) bed.firm++

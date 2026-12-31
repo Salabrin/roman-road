@@ -1,4 +1,4 @@
-import { apply, finished, meterAt, start } from '../src/rules/road.ts'
+import { apply, finished, start } from '../src/rules/road.ts'
 import type { Order } from '../src/rules/road.ts'
 import { tuning as t } from '../src/tuning.ts'
 
@@ -15,21 +15,26 @@ function send(order: Order, ms: number) {
 
 // The bot sweeps two rows. There are no prescribed dig or ram points in the rules.
 const sweep = [0.9, 2.7].flatMap(z => [-1.6, 0, 1.6].map(x => ({ x, z })))
+const ramPoints = [0.9, 2.7].flatMap(z => [-1.2, 1.2].map(x => ({ x, z })))
 for (let tile = 0; tile < 10; tile++) {
   const { plants, stones } = road.tiles[tile]
   for (const [clump, plant] of plants.entries())
     while (plant.cuts > 0) send({ tile, tool: 'billhook', clump }, pace.aim)
   elapsed += pace.change
   for (const point of sweep) {
-    const hold = t.fillMs * 0.8
-    send({ tile, tool: 'spade', point, meter: meterAt(hold) }, pace.aim + hold)
+    // Aim at the next spot while the previous heave finishes.
+    const elapsedMs = t.driveMs + 100
+    send({ tile, tool: 'spade', point, elapsedMs }, Math.max(pace.aim, t.heaveMs) + elapsedMs)
   }
   elapsed += pace.change
-  for (const index of stones.keys())
-    send({ tile, tool: 'hands', target: 'exposed', index }, pace.aim)
+  for (const index of stones.keys()) {
+    send({ tile, tool: 'hands', target: 'exposed', index }, pace.turn)
+    send({ tile, tool: 'hands', target: 'drop', index }, pace.turn)
+  }
   elapsed += pace.change
-  for (const point of sweep)
-    send({ tile, tool: 'rammer', point, heldMs: t.ramMs }, pace.aim + t.ramMs)
+  for (const point of ramPoints)
+    for (let hit = 0; hit < t.blows; hit++)
+      send({ tile, tool: 'rammer', point }, (hit ? 0 : pace.aim) + t.beatMs)
   elapsed += pace.change
   for (const index of stones.keys()) {
     send({ tile, tool: 'hands', target: 'pile', index }, pace.turn)
