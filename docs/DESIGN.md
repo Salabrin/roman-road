@@ -18,7 +18,9 @@ One road between two settlements: a start village and an end town, joined by a s
 
 ## The work
 
-Each tile needs four jobs in order (D2): clear, level, dig, lay stone. A tile with all four done is finished road, and the road visibly forms behind you.
+Each tile needs four jobs in order (D2, D14): clear, dig, ram, lay stone. Ramming compacts the dug bed so the stone sits on firm ground. A tile with all four done is finished road, and the road visibly forms behind you.
+
+The work is irregular (D15). Plants grow where they grow, and digging and ramming shape the ground wherever you work it, not at fixed spots.
 
 Each job has its own hand action, and the four must feel different from each other. The actions being tried are in the [stage 1 note](stages/1/NOTE.md) (A3).
 

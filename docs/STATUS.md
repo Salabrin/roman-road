@@ -13,11 +13,12 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 02**.
 
 ## Next
 
-- The director plays stage 1 and gives a verdict. The planner's [review](stages/1/REVIEW.md) lists what to fix afterwards.
+- Fix round 1 for stage 1: the [fix note](stages/1/FIX-1.md) changes the order to clear, dig, ram, lay stone and makes the work less regular. It goes to the existing builder conversation.
+- Then the director plays the new build and gives the stage 1 verdict.
 
 ## Waiting on the director
 
-1. Play ten tiles and judge whether the four jobs feel different and the work stays satisfying.
+1. Give the fix round 1 prompt to the builder. After the new build, play ten tiles and judge whether the four jobs feel different and the work stays satisfying.
 2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
 
 Open design questions, none blocking stage 1:
