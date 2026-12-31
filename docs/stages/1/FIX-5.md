@@ -63,4 +63,34 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2026-12-31. Checked **Stage 1 · 07 · 2a6b83e** on `stage/1-one-tile`. Merged main `78b6c38` in `628c91a`, taking STATUS and DECISIONS byte for byte from main. Rules and tests are in `2b0ecde`. Only these results follow the tested build.
+
+### Choices and tuning
+
+- The toss order sends the player's position and sight point. The rules launch from hand height at 2.35 along the sight line with 0.84 upward lift. Directly ahead on level ground I measured 1.534 m to first contact and 1.536 m to rest. Looking down at a surface within 1.2 m horizontally and within reach releases vertically over the contact, including on another stone. An empty paving place in reach takes priority. A tapered static collider grows with each heap and lifts stones clear of new soil. It affects stones alone.
+- The director clarified that the marker waits at the end until release. One press gives at most one blow, aimed on release. The marker takes 1 s. The green fifth starts between 18% and 76%, shifting at least 13 percentage points on each blow from the seeded rules sequence. A hit does two ordinary blows' work with impact at 165 ms and a 350 ms stroke, stronger dust and a deeper, louder thump. Ordinary impact is at 360 ms with a 550 ms stroke.
+- The spade still runs at 550 ms per stroke. The ground drops at 245 ms, the shaft levers back to 365 ms and the clod leaves the blade at 455 ms. Its flight lasts 510 ms, overlapping the next stroke.
+- Clear needs every clump cut. Dig needs 92% of the bed at depth, all buried stones removed and the trench free of returned stones. Ram needs 92% fully firm. The remaining shallow or loose samples finish automatically. Laying needs all six places filled. Each first completion per tile gets one 440 ms gold flash, one synthesized sound, a 2.8 s line and a tick. Recovering a stone tossed back in does not repeat the completion effects.
+- The crosshair changes from dot to ring. Gold highlights identify reachable plants and stones. Four ground marks bracket the tool contact. The list follows the tile in view and keeps the last tile while looking at the shoulder.
+
+### Checks
+
+- Node 24.22.1, `npm test` passed 25/25. Covered green, miss, tap and full bar, seeded zone changes, level and downward releases, stacking, exact replay of settling positions and rotations, throwing into a heap and digging a heap up under a stone, threshold cleanup and all 40 tiles on six seeds.
+- `npm run bot` used orders from a fresh start. It walks close to set stones down. Across four ram areas it alternates a centred green release with two ordinary taps. The lines below are the baseline, the initial random redraw and the final single draw that excludes the previous zone's vicinity.
+
+  ```text
+  431 orders sent, 55.53 simulated seconds per tile, 10 tiles finished
+  411 orders sent, 57.51 simulated seconds per tile, 10 tiles finished
+  411 orders sent, 57.57 simulated seconds per tile, 10 tiles finished
+  ```
+
+- `npm run build` passed without warnings. Served the built files at a nested static path. Chrome through `node scripts/check-view.mjs` used keyboard, wheel, pointer lock, mouse and Escape with controlled time. Paved three tiles, exchanging stones across two. Checked both sides of reach, an airborne toss and pickup, deliberate stacks, middle pickup, green and ordinary impacts and each completion. Holding for over two seconds left the marker at 100% with no strike until release. The first tile recorded four completion and six impact oscillator starts on a running Web Audio context, none before clicking. No console warnings, errors, page exceptions, external requests or WebAssembly requests. The build contains only HTML, CSS and JavaScript, with no audio files.
+- Inspected 25 pairs at 1280×720 and 1920×1080, including each partial job, range states, highlight, meter, flashes, lines and three paved tiles. Also inspected the clod in flight and landing. The bed colour check sampled two ordinary strikes without green pixels in the bed. Local captures and logs are under `artifacts/fix5/`, with paired views in `screens/`.
+- Separately played one tile in real time from live screenshots through Chrome's opaque frame, using right drag, WASD, tool keys, clicks and holds. Tossed to both shoulders, stepped closer to stack, held past the end, tapped, released in green and paved from the piles. Saw 1/40, all four ticks and the next-job line. Captures are in `artifacts/fix5/live/`. Pauses for inspection make this unsuitable for pacing a person.
+- `node scripts/check-docs.mjs` passed with these results in place.
+
+### Failures and limits
+
+- A test caught an early return before firm-bed cleanup. Moved cleanup before the return. The build exceeded the chunk warning limit. Grouping meshes or shaders did not fix it. Splitting Babylon materials did.
+- Initial material highlights and flashes were barely visible. Changed the meshes' vertex colours temporarily and checked their restoration. The first colour scan included grass beside the right-hand ram area. Ran the two ordinary blows on the left with the original bed scan and zero-green requirement. Adjusted the camera for digging captures to keep both the work and the landing in frame.
+- No blocking fault seen. The clod can leave the view when looking steeply down. Stand-in stones still grow to fill paving places. Checked audio events, not speaker loudness or how the effects feel. Did not check the hosted page, other browsers, cross-runtime replay, the final 40th-tile line in Chrome or human ten-tile pace and satisfaction. Planner review and director play remain pending.
