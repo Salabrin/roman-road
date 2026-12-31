@@ -14,23 +14,27 @@ Is building a stretch of road by hand satisfying for ten minutes, and does the f
 
 ## The place
 
-One road between two settlements: a start village and an end town, joined by a straight strip of about 40 tiles of ground. Two kinds of ground: open grass and forest. Forest takes longer to clear.
+One road between two settlements: a start village and an end town, joined by a straight strip of ground. Two kinds of ground: open grass and forest. Forest takes longer to clear.
 
 ## The work
 
-Each tile needs four jobs (D2): clear, dig, ram, lay stone. No rule fixes their order; the ground does (D40): the spade cannot dig where a plant stands, the rammer cannot firm ground a stone lies on, and a stone can be laid only on dug, firm ground. Ramming compacts the dug bed so the stone sits on firm ground. A tile with all four done is finished road, and the road visibly forms behind you.
+The road is one strip with no sections (D42). Four hand jobs make it (D2): clear, dig, ram, lay stone, and a fifth, mining, supplies stone (D35). No rule fixes their order; the ground does (D40):
 
-The work is irregular (D15). Plants grow where they grow, and digging and ramming shape the ground wherever you work it, not at fixed spots.
+- The spade digs anywhere on the strip except under a plant, and plants protect a generous patch (D43).
+- The rammer firms any bare earth except where a stone lies.
+- A paving stone goes down anywhere the ground under the whole stone is clear, dug, firm and free of other paving. It lies where it is put.
 
-Each job has its own hand action, and the four must feel different from each other. The actions being tried are in the [stage 1 note](stages/1/NOTE.md) (A3).
+The ground tells the player what it needs (D44). Colour is depth: brown topsoil, then a pale hard floor the spade cannot cut. Surface is firmness: lumpy is loose, flat is firm. A carried stone shows its outline, solid where it fits. Brown means dig; pale and lumpy means ram; pale and flat means pave.
 
-Stone comes out of the ground (D16): digging uncovers stones, you carry each one out and put it down, and they are what you lay . Loose stones are solid objects that fall, rest on each other and can be piled . A tile yields fewer stones than it needs. The rest are mined with a pick from boulders beside the road, which are few and rich, shed loose stones and shrink away (D35, D38). Stones are carried by hand, one at a time. The road always holds a little more stone than it needs. Mining is a fifth hand job. Processing stones into paving stones is on the [ROADMAP](ROADMAP.md) and not designed (D36).
+Stone comes from two places (D38). Digging uncovers a little. A buried stone sits in the soil as a real object: the spade rings off it, digging exposes it, and it comes loose when mostly free (D43). Most stone is mined with a pick from a few rich outcrops beside the road and carried by hand, one at a time. Loose stones fall, roll and pile. The road always holds a little more stone than it needs. Processing stones into paving stones is on the [ROADMAP](ROADMAP.md) and not designed (D36).
 
-The dirt you dig is thrown aside into one heap beside each tile (D28). It is only seen; nothing is ever done with it.
+Dug dirt is thrown aside into heaps along the shoulder. It is only seen; nothing is ever done with it.
+
+Each job has its own hand action, and they must feel different from each other.
 
 ## Money and hires
 
-- The contract pays as each tile is finished.
+- The contract pays by the length of road paved.
 - You can hire up to three workers, who are local people with stand-in names (D11). Each worker is assigned to one job (how three hires cover five jobs is for the stage 3 note) and does it along the road at their own pace. You see them as full figures (A1).
 - You can still do any job by hand.
 
