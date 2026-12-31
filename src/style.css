@@ -1,0 +1,21 @@
+* { box-sizing: border-box }
+body { margin: 0; overflow: hidden; color: #fffaeb; font: 600 clamp(15px, 1.15vw, 19px) system-ui, sans-serif; user-select: none }
+canvas { display: block; width: 100vw; height: 100vh }
+canvas:focus { outline: none }
+body > :is(div, small) { position: absolute; pointer-events: none }
+.plate, small { background: #14272be8; border-radius: 6px; padding: .62em 1em; white-space: pre; box-shadow: 0 2px 0 #0002 }
+.plate { top: 24px }
+#tool { left: 24px; padding-left: .65em }
+#tool b { display: inline-block; background: #ffcf68; color: #14272b; text-align: center; width: 1.55em; border-radius: 3px; margin-right: .7em }
+#count { right: 24px; font-variant-numeric: tabular-nums }
+#look, #hint, #meter { left: 50%; transform: translateX(-50%) }
+#hint { top: auto; bottom: 7% }
+#look { font-size: .9em }
+small { right: 14px; bottom: 12px; font-size: 12px; font-weight: 500; padding: 4px 8px }
+#aim { top: 50%; left: 50%; transform: translate(-50%,-50%); width: 16px; height: 16px; border-radius: 50%; border: 2px solid white; box-shadow: 0 0 0 1.5px #16241fd9, inset 0 0 0 1px #16241fb3 }
+#aim::after { content: ''; position: absolute; inset: 4px; background: white; border-radius: 50% }
+#aim.active { border-color: #ffcf58 }
+#meter { top: 56%; width: 228px; height: 22px; background: #14272b; border: 4px solid #14272b; border-radius: 5px }
+#meter::before { content: ''; position: absolute; background: #84c8ca; height: 100%; width: var(--fill) }
+#meter i, #meter b { position: absolute; height: 100%; background: #f5b838 }
+#meter b { width: 4px; background: white; box-shadow: 0 0 0 1px #14272b; transform: translateX(-50%); height: 140%; top: -20% }
