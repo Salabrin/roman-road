@@ -28,7 +28,7 @@ The ground tells the player what it needs (D44). Colour is depth: brown topsoil,
 
 Stone comes from two places (D38). Digging uncovers a little. A buried stone sits in the soil as a real object: the spade rings off it, digging exposes it, and it comes loose when mostly free (D43). Most stone is mined with a pick from a few rich outcrops beside the road and carried by hand, one at a time. Loose stones fall, roll and pile. The road always holds a little more stone than it needs. Processing stones into paving stones is on the [ROADMAP](ROADMAP.md) and not designed (D36).
 
-Dug dirt is thrown aside into heaps along the shoulder. It is only seen; nothing is ever done with it.
+Dug dirt is real (D46). It flies from the spade the way the player is working and lands as loose soil wherever it falls: on the verge, in ground already dug, on paving, on other dirt. Where to stand and which way to throw is part of the work.
 
 The ground must feel dug, not edited (D45): a stroke takes a spade-sized bite, edges crumble, clods lie about, and the rammer leaves prints. Walking on finished paving is faster.
 
