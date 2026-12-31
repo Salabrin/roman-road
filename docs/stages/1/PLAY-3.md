@@ -13,4 +13,4 @@ The director played **Stage 1 · 05 · f76e8c4** on 2026-12-31 and wrote the fol
 
 All four are decisions ([D25 to D28](../../DECISIONS.md)) and go into [fix round 4](FIX-4.md). He did not mention the green flash, the detached hands or the spade, so those are taken as fixed unless he says otherwise.
 
-One question went back to him the same day: whether "this node system" also covers the six places a paving stone snaps into when it is laid.
+One question went back to him the same day: whether "this node system" also covers the six places a paving stone snaps into when it is laid. He chose "Physical piles, slots for paving": laying keeps its six places.

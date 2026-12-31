@@ -26,7 +26,7 @@ What the director decided, in his words, and what the planner only assumed. A pr
 | D24 | 2026-12-31 | Reach | "You can interact with thing way too far away from the model." | The player works at about arm's length plus the tool and walks up to the work. |
 | D25 | 2026-12-31 | Reach, again | "Reach is a bit too low now" | Reach goes up from 2.5 to about 3.5. |
 | D26 | 2026-12-31 | The rammer's input, again | "Let's do a click and hold for the rammer like we had for the spade" | Hold the button and the rammer strikes on its own rhythm where you aim. This replaces D22. |
-| D27 | 2026-12-31 | Stones as objects | "Stones need to be physical and stackable, I don't like this node system" | Loose stones are solid objects that fall, rest on each other and can be piled. |
+| D27 | 2026-12-31 | Stones as objects | "Stones need to be physical and stackable, I don't like this node system" | Loose stones are solid objects that fall, rest on each other and can be piled. Laying keeps its six places: he chose "Physical piles, slots for paving" on the planner's card. |
 | D28 | 2026-12-31 | The dirt, again | "Let's have the dirt pile in a single pile" | Each tile's dirt goes to one heap, not a bank along both sides. Read by the planner as one heap per tile (A11). |
 
 Rows D9, D10, D12, D13, D17 and D22 are settled or replaced and are kept in [history](history/DECISIONS-2026-12.md).
