@@ -1,6 +1,8 @@
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { cells, places } from '../rules/bed.ts'
+import type { Bed } from '../rules/bed.ts'
 import { tuning as t } from '../tuning.ts'
 import { box, shape } from './shapes.ts'
 
@@ -13,17 +15,17 @@ export function unlockSound() {
   if (audio.state === 'suspended') void audio.resume()
 }
 
-export function sound(kind: 'finish' | 'hard' | 'ordinary' | 'chip') {
+export function sound(kind: 'finish' | 'hard' | 'ordinary' | 'chip' | 'knock') {
   if (!audio) return
   const start = audio.currentTime
   const source = audio.createOscillator()
   const gain = audio.createGain()
   const finish = kind === 'finish', hard = kind === 'hard'
   const duration = finish ? 0.29 : hard ? 0.21 : 0.13
-  source.type = finish ? 'sine' : 'triangle'
+  source.type = kind === 'knock' ? 'square' : finish ? 'sine' : 'triangle'
   const chip = kind === 'chip'
-  source.frequency.setValueAtTime(chip ? 1260 : finish ? 540 : hard ? 112 : 184, start)
-  source.frequency.exponentialRampToValueAtTime(chip ? 348 : finish ? 1180 : hard ? 39 : 88, start + duration * 0.55)
+  source.frequency.setValueAtTime(kind === 'knock' ? 680 : chip ? 1260 : finish ? 540 : hard ? 112 : 184, start)
+  source.frequency.exponentialRampToValueAtTime(kind === 'knock' ? 170 : chip ? 348 : finish ? 1180 : hard ? 39 : 88, start + duration * 0.55)
   gain.gain.setValueAtTime(0, start)
   gain.gain.linearRampToValueAtTime(finish ? 0.12 : hard ? 0.44 : 0.22, start + 0.005)
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
@@ -67,7 +69,50 @@ export function cues(plain: StandardMaterial, tiles: Mesh[][]) {
   function flash(id: number, now: number) {
     flashes.set(id, now)
   }
+  // Refusals move only the stand-ins. Restore a jumping stone before
+  // reading its next physics pose, including on a sleeping pile.
+  let bump: { mesh: Mesh, start: number, lift: number } | undefined
+  function restore() {
+    if (!bump) return
+    bump.mesh.position.y -= bump.lift
+    bump.mesh.rotation.z = 0
+    bump.lift = 0
+  }
+  function knock(mesh: Mesh, start: number) {
+    restore()
+    bump = { mesh, start, lift: 0 }
+  }
+
+  let patch: { mesh: Mesh, start: number } | undefined
+  function reject(bed: Bed, tile: number, index: number, start: number) {
+    patch?.mesh.dispose()
+    // Kick up clods from the actual unready samples inside this place.
+    const fragments = places[index].filter(i => bed.soil[i] > -t.depth || bed.firmness[i] < 1)
+    const samples = fragments.length ? fragments : places[index]
+    const bits = samples.slice().sort((a, b) => Math.sin(a * a * 17) - Math.sin(b * b * 17)).slice(0, 36)
+    const mesh = shape(plain, ...bits.map(i => {
+      const size = 0.125 + 0.055 * Math.cos(i)
+      return box(bed.soil[i] > -t.depth ? '#bf6735' : '#ffc87e',
+        cells[i].x, bed.heights[i] + size / 2, cells[i].z + tile * t.length,
+        size, size * 0.74, size * 1.2, Math.sin(i), Math.cos(i))
+    }))
+    patch = { mesh, start }
+  }
   function update(now: number, focus?: Mesh, point?: Vector3) {
+    if (bump) {
+      const p = (now - bump.start) / t.refusalMs
+      if (p >= 1 || bump.mesh.isDisposed()) bump = undefined
+      else if (bump.mesh.metadata.kind === 'clump') bump.mesh.rotation.z = 0.49 * Math.sin(5 * Math.PI * p) * (1 - p)
+      else {
+        bump.lift = 0.24 * Math.sin(Math.PI * p)
+        bump.mesh.position.y += bump.lift
+      }
+    }
+    if (patch) {
+      const p = (now - patch.start) / t.refusalMs
+      patch.mesh.position.y = 0.08 * Math.sin(Math.PI * p)
+      if (p >= 1) { patch.mesh.dispose(); patch = undefined }
+    }
     if (last !== focus) {
       if (last) tint(last, 0)
       if (focus) tint(focus, focus.metadata?.kind === 'boulder' ? 0.34 : 0.72)
@@ -82,5 +127,5 @@ export function cues(plain: StandardMaterial, tiles: Mesh[][]) {
       if (p === 1) flashes.delete(id)
     }
   }
-  return { flash, update, resetBed: (mesh: Mesh) => originals.delete(mesh) }
+  return { flash, update, restore, knock, reject }
 }

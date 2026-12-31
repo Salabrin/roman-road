@@ -67,6 +67,7 @@ export const tuning = {
   spadeHeight: 0.46,
   ramWidth: 0.52,
   ramHeight: 0.36,
+  refusalMs: 460,
   joltMs: 165,
   jolt: 0.034,
   lowPose: 0.38,

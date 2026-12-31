@@ -4,15 +4,14 @@ import { Quaternion } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
-import { firm, sample } from '../rules/bed.ts'
+import { sample } from '../rules/bed.ts'
 import { surface } from './surface.ts'
-import { next } from '../rules/road.ts'
-import type { Road } from '../rules/road.ts'
+import { level, type Road } from '../rules/road.ts'
 import { box, shape, taper, rockColor } from './shapes.ts'
 
 export type Target = {
   tile: number
-  kind: 'boulder' | 'ground' | 'clump' | 'exposed' | 'slot' | 'loose' | 'open'
+  kind: 'paved' | 'boulder' | 'ground' | 'clump' | 'exposed' | 'slot' | 'loose' | 'open'
   index: number
 }
 
@@ -77,7 +76,6 @@ export function moveLoose(mesh: Mesh, stone: Road['loose'][number]) {
 
 export function drawTile(material: StandardMaterial, road: Road, id: number) {
   const tile = road.tiles[id]
-  const job = next(tile)
   const center = (id + 0.5) * t.length
   const meshes: Mesh[] = []
   function add(mesh: Mesh, kind: Target['kind'], index = 0, x = 0, z = 0) {
@@ -88,30 +86,25 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
     return mesh
   }
 
-  if (job === 'clear') {
+  const grassLeft = tile.plants.some(p => p.cuts)
+  if (grassLeft && !tile.bed.removed && !tile.bed.firmness.some(Boolean)) {
     const grass = id % 2 ? '#a4bc53' : '#afc95d'
     add(shape(material, box(grass, 0, -0.3, 0, t.width, 0.6, t.length)), 'ground')
-    tile.plants.forEach(({ x, z, cuts, size }, i) => {
-      if (!cuts) return
-      const flip = x < 0 ? 1 : -1
-      const plant = add(shape(material,
-        taper('#708d3c', 0, 0.012, 0, 0.93, 0.9, 0.02),
-        taper('#377145', -0.22 * flip, 0.24, 0.05, 0.39, 0.19, 0.5, 0.55 * flip),
-        taper('#508339', 0.2 * flip, 0.2, -0.04, 0.41, 0.17, 0.45, -0.68 * flip),
-        taper('#32623b', 0, 0.37, 0, 0.41, 0.14, 0.74, -0.12 * flip),
-        taper('#72993b', 0, 0.16, -0.19, 0.29, 0.13, 0.34, 0.32 * flip)
-      ), 'clump', i, x, z - t.length / 2)
-      plant.scaling.setAll(size)
-      if (size === t.plants[2].size && cuts === 1) plant.scaling.y *= 0.53
-    })
-    return meshes
-  }
+  } else add(surface(material, tile.bed, grassLeft), 'ground')
 
-  const paving = firm(tile.bed)
-  if (paving) {
-    add(shape(material, box('#463229', 0, -t.firmDepth - 0.1, 0, t.width, 0.2, t.length)), 'ground')
-  } else add(surface(material, tile.bed), 'ground')
-
+  tile.plants.forEach(({ x, z, cuts, size }, i) => {
+    if (!cuts) return
+    const flip = x < 0 ? 1 : -1
+    const plant = add(shape(material,
+      taper('#708d3c', 0, 0.012, 0, 0.93, 0.9, 0.02),
+      taper('#377145', -0.22 * flip, 0.24, 0.05, 0.39, 0.19, 0.5, 0.55 * flip),
+      taper('#508339', 0.2 * flip, 0.2, -0.04, 0.41, 0.17, 0.45, -0.68 * flip),
+      taper('#32623b', 0, 0.37, 0, 0.41, 0.14, 0.74, -0.12 * flip),
+      taper('#72993b', 0, 0.16, -0.19, 0.29, 0.13, 0.34, 0.32 * flip)
+    ), 'clump', i, x, z - t.length / 2)
+    plant.scaling.setAll(size)
+    if (size === t.plants[2].size && cuts === 1) plant.scaling.y *= 0.53
+  })
   const w = t.width / t.columns
   const d = t.length / Math.ceil(t.slots / t.columns)
   tile.stones.forEach(stone => {
@@ -122,16 +115,15 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
       ), 'exposed', stone.id, stone.x, stone.z - t.length / 2)
     }
   })
-  if (paving) {
-    for (let i = 0; i < t.slots; i++) {
-      const x = -half + (i % t.columns + 0.5) * w
-      const z = -t.length / 2 + (Math.floor(i / t.columns) + 0.5) * d
-      const index = tile.slots[i]
-      const slab = index !== null
-        ? box(rockColor(index), 0, -t.firmDepth / 2 + 0.02, 0, w - 0.05, t.firmDepth + 0.04, d - 0.05)
-        : box('#614235', 0, -t.firmDepth + 0.01, 0, w - 0.14, 0.02, d - 0.14)
-      add(shape(material, slab), index !== null ? 'ground' : 'slot', i, x, z)
-    }
+  for (let i = 0; i < t.slots; i++) {
+    const x = -half + (i % t.columns + 0.5) * w
+    const z = -t.length / 2 + (Math.floor(i / t.columns) + 0.5) * d
+    const index = tile.slots[i]
+    if (index === null && !level(tile, i)) continue
+    const slab = index !== null
+      ? box(rockColor(index), 0, -t.firmDepth / 2 + 0.02, 0, w - 0.05, t.firmDepth + 0.04, d - 0.05)
+      : box('#614235', 0, -t.firmDepth + 0.01, 0, w - 0.14, 0.02, d - 0.14)
+    add(shape(material, slab), index !== null ? 'paved' : 'slot', i, x, z)
   }
   return meshes
 }
@@ -139,11 +131,23 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
 export function drawRock(material: StandardMaterial, b: Boulder) {
   const r = t.boulderRadius, h = t.boulderHeight
   const parts = [
-    taper('#777982', 0, h * 0.15, 0, r * 1.96, r * 2, h * 0.3),
+    taper('#585866', 0, h * 0.07, 0, r * 2, r * 1.97, h * 0.14),
+    taper('#777982', 0, h * 0.21, 0, r * 1.97, r * 2, h * 0.16),
     taper('#95949b', 0, h * 0.5, 0, r * 2, r * 1.76, h * 0.43),
+    taper('#63616b', 0, h * 0.687, 0, r * 1.83, r * 1.82, h * 0.045),
     taper('#b6b2ab', 0.025, h * 0.8, 0, r * 1.8, r * 1.32, h * 0.24),
     taper('#cbc5b7', 0.03, h * 0.95, 0, r * 1.32, r * 0.99, h * 0.1),
   ]
+  // Break up the cut faces, with the same rake on adjoining strata.
+  for (const part of parts) {
+    const xyz = part.positions!
+    for (let i = 0; i < xyz.length; i += 3) {
+      const fraction = xyz[i + 1] / h
+      const slope = (xyz[i] * 0.11 + xyz[i + 2] * 0.18) * Math.sin(fraction * Math.PI)
+      xyz[i + 1] += slope
+      xyz[i + 2] += Math.sin(fraction * Math.PI) * (0.09 * Math.cos(b.first) + 0.10 * xyz[i])
+    }
+  }
   // Deepen a jagged fissure across the top and down both faces.
   if (b.hits) {
     const width = 0.035 * b.hits

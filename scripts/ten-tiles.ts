@@ -1,3 +1,4 @@
+import { rockScale } from '../src/rules/supply.ts'
 import { advance, apply, finished, start } from '../src/rules/road.ts'
 import type { Order } from '../src/rules/road.ts'
 import type { Point } from '../src/rules/bed.ts'
@@ -11,14 +12,20 @@ const feet = { x: 0, z: -2.7 }
 
 // Walk just far enough to reach the target. Account for the depth of the
 // bed, even on partly dug ground. Travel includes moving to the next tile.
-function approach(p: Point, depth: number, aim: number, sweeping = false, place = false) {
+function approach(p: Point, depth: number, aim: number, sweeping = false, place = false, waypoint = false) {
   const dx = p.x - feet.x, dz = p.z - feet.z
   const d = Math.hypot(dx, dz)
-  const radius = place ? t.placeRadius - 0.01 : Math.sqrt(t.reach ** 2 - (t.eye + depth) ** 2)
+  const radius = waypoint ? 0 : place ? t.placeRadius - 0.01 : Math.sqrt(t.reach ** 2 - (t.eye + depth) ** 2)
   const walk = Math.max(0, d - radius)
   if (walk) {
+    for (const rock of road.boulders) {
+      const along = Math.min(walk, Math.max(0, ((rock.x - feet.x) * dx + (rock.z - feet.z) * dz) / d))
+      const gap = Math.hypot(rock.x - feet.x - dx * along / d, rock.z - feet.z - dz * along / d)
+      if (gap < t.boulderRadius * rockScale(rock) + t.playerRadius) throw new Error('Blocked route ' + orders)
+    }
     feet.x += dx * walk / d
     feet.z += dz * walk / d
+    if (Math.abs(feet.x) > t.walkX) throw new Error('Outside verge ' + orders)
   }
   // Budget travel separately except while sweeping between held strokes.
   const travel = walk / t.speed * 1000
@@ -82,6 +89,7 @@ for (let tile = 0; tile < 10; tile++) {
   // Mine exactly the local shortfall. Keep the same aim while holding
   // the pick and budget each swing before switching back to hands.
   const rock = road.boulders.find(b => tile >= b.first && tile < b.first + b.span)!
+  const dugCount = carried.length
   approach(rock, 0, pace.aim)
   while (carried.length < t.slots) {
     carried.push(rock.nextStone)
@@ -95,8 +103,15 @@ for (let tile = 0; tile < 10; tile++) {
   for (const [i, id] of carried.entries()) {
     advance(road, elapsed - previous)
     previous = elapsed
-    approach(road.loose.find(s => s.id === id)!, 0, pace.turn)
+    const stone = road.loose.find(s => s.id === id)!
+    // Approach mined stone from the road edge on both legs. A straight
+    // diagonal across the face can run through the outcrop.
+    const verge = { x: Math.sign(stone.x) * t.width / 2, z: stone.z }
+    const mined = i >= dugCount
+    if (mined) approach(verge, 0, 0, false, false, true)
+    approach(stone, 0, pace.turn)
     send({ tool: 'hands', target: 'loose', id })
+    if (mined) approach(verge, 0, 0, false, false, true)
     const index = slots[i]
     approach(world({ x: (index % 3 - 1) * 1.6, z: index < 3 ? 0.9 : 2.7 }), t.firmDepth, pace.turn)
     send({ tile, tool: 'hands', target: 'slot', index })

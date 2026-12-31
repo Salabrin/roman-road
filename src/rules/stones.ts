@@ -236,7 +236,7 @@ export class Stones {
     return true
   }
 
-  advance(tiles: Tile[], elapsedMs: number) {
+  advance(tiles: Tile[], elapsedMs: number, afterTick?: () => void) {
     if (!(elapsedMs > 0 && Number.isFinite(elapsedMs))) return
     this.#remainder += elapsedMs
     const ticks = Math.floor(this.#remainder / t.stepMs)
@@ -252,13 +252,20 @@ export class Stones {
       }
       this.#world.step(t.stepMs / 1000)
       this.#active = this.loose.some(s => this.#bodies.get(s.id)!.sleepState !== Body.SLEEPING)
+      if (afterTick) {
+        this.#sync()
+        afterTick()
+      }
     }
+    if (!afterTick) this.#sync()
+  }
+
+  #sync() {
     for (const stone of this.loose) {
       const body = this.#bodies.get(stone.id)!
       Object.assign(stone, body.position)
       Object.assign(stone.rotation, body.quaternion)
       stone.sleeping = body.sleepState === Body.SLEEPING
     }
-    return true
   }
 }

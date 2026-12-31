@@ -647,3 +647,16 @@ test('threshold cleanup waits for a plant or a stone and resumes when cleared', 
   play(road, [lift(s.id)])
   expect(readings(tile)[2]).toBe(true)
 })
+
+test('a rolling obstruction releases the last soil on the same tick across frame batches', () => {
+  function run(frame: number) {
+    const road = exposedRoad()
+    const { lifts, presses } = route(road)
+    play(road, [...lifts, take(0), { tool: 'hands', target: 'toss',
+      from: { x: 0, z: 0 }, point: { x: 0, z: 5, y: t.eye } }, ...presses])
+    expect(readings(road.tiles[0])[2]).toBe(false)
+    for (let i = 0; i < 2000; i += frame) advance(road, frame)
+    return { bed: road.tiles[0].bed, loose: road.loose }
+  }
+  expect(run(20)).toEqual(run(2000))
+})

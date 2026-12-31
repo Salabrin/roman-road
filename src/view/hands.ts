@@ -69,7 +69,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     mesh.rotation.set(-Math.asin(v.y / mesh.scaling.z), Math.atan2(v.x, v.z), 0)
   }
   const ease = (x: number) => x * x * (3 - 2 * x)
-  return (tool: Tool, held: number | null, ready: number, swing: number, action?: { age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
+  return (tool: Tool, held: number | null, ready: number, swing: number, action?: { glance?: boolean, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
     const bare = tool === 'hands'
     const digging = tool === 'spade'
     const mining = tool === 'pick'
@@ -79,7 +79,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     billhook.setEnabled(tool === 'billhook')
     pole.setEnabled(long)
     blade.setEnabled(digging)
-    clod.setEnabled(digging && !!action && action.age >= t.digContactMs && action.age < t.castMs)
+    clod.setEnabled(digging && !!action && !action.glance && action.age >= t.digContactMs && action.age < t.castMs)
     rammer.setEnabled(tool === 'rammer')
     left.setEnabled(!long)
     right.setEnabled(!long)
@@ -121,6 +121,12 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
           tip.copyFrom(Vector3.Lerp(tip, rest, back))
           handle.y += (0.48 * drive - 0.86 * pry + 0.48 * lift) * (1 - back)
           handle.x -= 0.21 * pry * (1 - back)
+          if (action.glance && age >= t.digContactMs) {
+            const recoil = Math.sin(Math.PI * Math.max(0, (age - t.digContactMs) / (t.strokeMs - t.digContactMs)))
+            tip.copyFrom(Vector3.Lerp(contact, rest, Math.max(0, (age - t.digContactMs) / (t.strokeMs - t.digContactMs))))
+            tip.x += recoil * 0.66
+            tip.y += recoil * 0.38
+          }
           tilt += (0.28 * drive - 0.82 * pry) * (1 - back)
         } else {
           const strike = action.hard ? t.fastStrikeMs : t.strikeMs
@@ -162,7 +168,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       billhook.scaling.setAll(0.86)
       billhook.rotation.set(0.41 + swing * 1.15, -0.2, 0.035 + swing * 0.8)
     }
-    grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06 - low * 0.47, 0)
+    grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06 - low * (bare && held !== null ? 0.16 : 0.47), 0)
   }
 }
 

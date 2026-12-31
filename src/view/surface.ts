@@ -28,7 +28,7 @@ for (const row of [0, t.along]) {
   }
 }
 
-export function surface(material: StandardMaterial, bed: Bed) {
+export function surface(material: StandardMaterial, bed: Bed, grass: boolean) {
   const mesh = new Mesh('bed', material.getScene())
   mesh.material = material
   // Each active trench owns its vertex buffers.
@@ -36,11 +36,7 @@ export function surface(material: StandardMaterial, bed: Bed) {
   mesh.setVerticesData('normal', new Float32Array(positions.length), true)
   mesh.setVerticesData('color', new Float32Array(positions.length / 3 * 4), true)
   mesh.setIndices(indices)
-  updateSurface(mesh, bed)
-  return mesh
-}
 
-export function updateSurface(mesh: Mesh, bed: Bed) {
   const xyz = mesh.getVerticesData('position')!
   const colors = mesh.getVerticesData('color')!
   const normals = mesh.getVerticesData('normal')!
@@ -50,11 +46,9 @@ export function updateSurface(mesh: Mesh, bed: Bed) {
     const sample = wall ? (j < stride * 2 ? 0 : stride * t.along) + Math.floor(j / 2) % stride : i
     const height = bed.heights[sample]
     xyz[3 * i + 1] = wall && j % 2 ? -t.firmDepth : height
-    const depth = Math.min(1, -height / t.depth)
+    const depth = Math.min(1, -bed.soil[sample] / t.depth)
     const packed = bed.firmness[sample]
-    // Compaction lowers the surface too. Undo that part before shading
-    // hollows, so depth and firmness do not both darken unfinished soil.
-    const original = packed < 1 ? (height + packed * t.firmDepth) / (1 - packed) : 0
+    const original = bed.soil[sample]
     const hollow = Math.max(0, Math.min(1, (-original - t.depth) / t.looseRelief))
     // Keep unfinished rims distinct right up to the last fraction of work.
     const loose = packed < 1 ? 1 - 0.42 * packed : 0
@@ -63,6 +57,11 @@ export function updateSurface(mesh: Mesh, bed: Bed) {
     colors[4 * i] = wall ? 0.44 : (0.76 + depth * 0.27) * shade * loose + 0.245 * (1 - loose)
     colors[4 * i + 1] = wall ? 0.23 : (0.43 + depth * 0.36) * shade * loose + 0.145 * (1 - loose)
     colors[4 * i + 2] = wall ? 0.12 : (0.21 + depth * 0.26) * shade * loose + 0.095 * (1 - loose)
+    if (!wall && grass && !depth && !packed) {
+      colors[4 * i] = 0.66
+      colors[4 * i + 1] = 0.76
+      colors[4 * i + 2] = 0.34
+    }
     colors[4 * i + 3] = 1
   }
   VertexData.ComputeNormals(xyz, indices, normals)
@@ -75,4 +74,5 @@ export function updateSurface(mesh: Mesh, bed: Bed) {
   mesh.updateVerticesData('position', xyz, true)
   mesh.updateVerticesData('normal', normals)
   mesh.updateVerticesData('color', colors)
+  return mesh
 }

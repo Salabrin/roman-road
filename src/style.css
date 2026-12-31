@@ -25,6 +25,4 @@ small { right: 14px; bottom: 12px; font-size: 12px; font-weight: 500; padding: 4
 #jobs li::before { content: '○'; display: inline-block; width: 1.5em }
 #jobs li.checked { color: #9de5c4 }
 #jobs li.checked::before { content: '✓' }
-#jobs li.current { color: white }
-#jobs li.current::before { content: '›'; color: #ffce6d }
 #notice { top: 15%; background: #ffdf92; color: #28251c; box-shadow: 0 3px #724e24; font-size: 1.15em }

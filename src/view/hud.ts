@@ -1,8 +1,7 @@
 import { tuning as t } from '../tuning.ts'
-import { jobs, sequence, tileTools, tools } from '../content.ts'
+import { tools } from '../content.ts'
 import type { Tool } from '../content.ts'
-import { dug } from '../rules/bed.ts'
-import { next, finished } from '../rules/road.ts'
+import { readings, finished } from '../rules/road.ts'
 import type { Road } from '../rules/road.ts'
 import { words } from '../words.ts'
 import type { Target } from './land.ts'
@@ -47,11 +46,8 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   notice.hidden = now >= until
   if (target && target.tile >= 0 && (notice.hidden || inReach)) tileId = target.tile
   label(title, words.tile(tileId + 1))
-  const step = sequence.indexOf(next(road.tiles[tileId]))
-  steps.forEach((row, i) => {
-    const status = i < step ? 'checked' : i === step ? 'current' : ''
-    if (row.className !== status) row.className = status
-  })
+  const state = readings(road.tiles[tileId])
+  steps.forEach((row, i) => row.classList.toggle('checked', state[i]))
   const total = finished(road)
   const held = road.held !== null
   label(toolKey, String(tools.indexOf(tool) + 1))
@@ -61,35 +57,31 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   look.hidden = locked
 
   const tile = target && road.tiles[target.tile]
-  const job = tile && next(tile)
   const kind = target?.kind
   const stone = kind === 'exposed' || kind === 'loose'
   const carrying = tool === 'hands' && held
-  const pave = carrying && kind === 'slot' && job === 'lay'
-  const canLift = !held && stone && tool === 'hands'
-  const needed = tileTools.find(key => jobs[key] === job)
-  const wantsLift = job === 'dig' && tile && (tile.blocked || tile.stones.some(s => s.place === 'exposed')) &&
-    (tool === 'hands' || kind === 'exposed' || (dug(tile.bed) && !tile.stones.some(s => s.place === 'buried')))
-  const work = needed === tool && kind === 'ground' && !wantsLift && (job === 'dig' || job === 'ram')
-  const rock = kind === 'boulder'
-  const usable = (rock && tool === 'pick') || canLift || (carrying && kind !== 'slot') || pave || work ||
-    (job === 'clear' && tool === 'billhook' && kind === 'clump')
-  aim.classList.toggle('active', inReach && !!usable)
-  let line: string
+  const clear = kind === 'clump' && (tool === 'billhook' || (tool === 'hands' && !held))
+  const lift = tool === 'hands' && !held && stone
+  const dig = tool === 'spade' && (kind === 'ground' || kind === 'exposed')
+  const ram = tool === 'rammer' && kind === 'ground'
+  const mine = tool === 'pick' && kind === 'boulder'
+  const pave = carrying && kind === 'slot'
+  const offer = carrying && inReach && !!tile && kind !== 'paved'
+  const usable = clear || lift || dig || ram || mine || pave || (carrying && !offer)
+  aim.classList.toggle('active', inReach && usable)
+  let line = ''
   if (total === road.tiles.length) line = words.complete
-  else if (carrying) line = pave ? words.slot : nearFeet ? words.place : words.toss
-  else if (!inReach) line = ''
-  else if (rock) line = tool === 'pick' ? words.mine : words.pick
-  else if (canLift) line = words.lift
-  else if (kind === 'loose') line = words.toHands
-  else if (!job) line = words.aim
-  else if (job === 'done') line = words.done
-  else if (wantsLift) line = tool === 'hands' ? words.lift : words.toHands
-  else if (needed && tool !== needed) line = words.switchTo(words.need[job], tools.indexOf(needed) + 1, needed)
-  else if (job === 'dig' && dug(tile!.bed) && tile!.stones.some(s => s.place === 'buried')) line = words.pocket
-  else if (job === 'clear' && kind === 'clump' && tile!.plants[target.index].cuts > 1) line = words.large
-  else line = words[job]
+  else if (carrying && !offer) line = nearFeet ? words.place : words.toss
+  else if (inReach && target) {
+    if (pave) line = words.slot
+    else if (lift) line = words.lift
+    else if (clear) line = tile!.plants[target.index].cuts > 1 ? words.large : words.clear
+    else if (dig) line = words.dig
+    else if (ram) line = words.ram
+    else if (kind === 'boulder') line = mine ? words.mine : words.pick
+  }
   hint.hidden = !line
   label(hint, line)
-  return { highlight: inReach && (rock || stone || kind === 'clump'), mark: work && inReach, ready: inReach && !!usable }
+  return { highlight: inReach && (kind === 'boulder' || stone || kind === 'clump'),
+    mark: inReach && (dig || ram), ready: inReach && (usable || carrying) }
 }

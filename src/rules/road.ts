@@ -109,12 +109,15 @@ export function stoneAt(road: Road, id: number, p: Point) {
   return blockers(road, id)(p)
 }
 
+export function level(tile: Tile, index: number) {
+  return places[index].every(i => tile.bed.soil[i] <= -t.depth && tile.bed.firmness[i] === 1)
+}
+
 export function readyPlace(road: Road, id: number, index: number) {
   const tile = road.tiles[id]
-  if (!tile || tile.slots[index] !== null) return false
+  if (!tile || tile.slots[index] !== null || !level(tile, index)) return false
   const blocked = blockers(road, id)
-  return places[index].every(i => tile.bed.soil[i] <= -t.depth && tile.bed.firmness[i] === 1 &&
-    plantAt(tile, cells[i]) < 0 && !blocked(cells[i]))
+  return places[index].every(i => plantAt(tile, cells[i]) < 0 && !blocked(cells[i]))
 }
 
 function changed(road: Road, id: number) {
@@ -140,12 +143,15 @@ function tidy(road: Road, id: number) {
 }
 
 export function advance(road: Road, elapsedMs: number) {
-  if (!road.physics.advance(road.tiles, elapsedMs)) return
-  // A rolling stone can uncover the last protected part of a bed.
-  for (const [id, { bed }] of road.tiles.entries()) {
-    if ((!dug(bed) && bed.dug >= cells.length * t.dugFraction) ||
-        road.tiles[id].pendingRam) tidy(road, id)
+  // A rolling stone can uncover a protected sample mid-frame. Resolve
+  // cleanup on the same fixed physics tick regardless of frame batching.
+  const pending: number[] = []
+  for (const [id, { bed, pendingRam }] of road.tiles.entries()) {
+    if ((!dug(bed) && bed.dug >= cells.length * t.dugFraction) || pendingRam) pending.push(id)
   }
+  road.physics.advance(road.tiles, elapsedMs, pending.length ? () => {
+    for (const id of pending) tidy(road, id)
+  } : undefined)
 }
 
 function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
