@@ -14,7 +14,7 @@ Are ten tiles by hand satisfying, and do the four jobs feel different from each 
 - "Let's go with the suggested stack" 2026-12-31, D8: TypeScript, Vite, Babylon.js, played from a web link.
 - "Keep v1 to the scope in the brief." 2026-12-31, D6.
 
-## Today, checked against the code at COMMIT_PLACEHOLDER
+## Today, checked against the code at `f9316b8` (the first commit on `main`)
 
 There is no game code. The repository holds documents and `scripts/check-docs.mjs` only. This stage creates the project: `package.json`, the Vite and TypeScript setup, the rules, the view and the tests.
 
