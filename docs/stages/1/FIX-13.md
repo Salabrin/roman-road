@@ -71,4 +71,60 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2027-01-01 · `stage/1-one-tile` · **Stage 1 · 14** plus the build's short commit. Merged origin/main ce57248 in bb44508. Implementation through d17488f. STATUS, DECISIONS, DESIGN and ROADMAP match main. LEARNINGS unchanged.
+
+### What actually stopped paving
+
+Before changing the rules, measured the snapped footprint on each click in local Chrome on build 13. Started fresh, dug 3.6 m from left to right, lifted, rammed, mined and offered six stones per run. The observer read the samples under the aim and the stone still in hand after the click. These were scripted mouse and keyboard runs with deliberately different amounts of cleanup, not recordings of the director.
+
+- **7 of 18 offers refused.** Every refusal exceeded 5 cm. Only two also fell below 85% ready. Five reported shallow and two loose. Three would clear the new limits on those same samples. The other four had heights over 8 cm.
+- At 1280×720 with 155 trace strokes budgeted and a full ramming sweep, three shallow refusals. Unready samples were 34/550 (6.2%), 23/525 (4.4%) and 101/550 (18.4%). Respective maximum errors were 14.18, 17.87 and 39.10 cm. Thrown dirt was present on 0, 5 and 99 samples.
+- At 1024×768 with 185 budgeted and a full sweep, all six fitted. One had 68/550 loose samples (12.4%) and a 4.07 cm maximum.
+- At 1280×720 with 175 budgeted and two blows omitted, two loose refusals at 88/550 (16.0%, 6.62 cm) and 45/525 (8.6%, 7.21 cm), plus two shallow at 4/525 (0.8%, 7.25 cm) and 77/550 (14%, 28.78 cm). The last included 75 dirt samples. Local captures and measurements are in `artifacts/fix13/` (baseline and gaps logs).
+
+### Decisions and changes
+
+- **Director clarification** — the 8 cm cap wins even for a single isolated spot. Check both underlying depth plus dirt and actual relief plus dirt. Ignore films up to 4 cm on otherwise ready ground. Group the remaining defects including diagonal connections, ignoring groups spanning at most 25 cm on both axes including one sample width. Require 70% ready. A refusal marks only failing ground samples, with up to 64 orange dots. The solid and dashed contours use the actual placement rule. Press the bed flat and firm, distributing displaced dirt just outside the stone.
+- Firm floor has a dark grey-brown tone, a tight surface and a short transition to loose pale ground. Brown topsoil and fresh spoil remain distinct. Added local shading from the sunward lip, with interpolated samples, and updated the teaching line.
+- Land **3 m from the cut**, four clods offset ±1.8 cm along and across the aim, all at 510 ms. Add 45 ms of movement (15.3 cm at normal speed). Deposit together at the centre, separating impacts only if intercepted. Roots, rocks and visible buildings can stop a throw. Extended tracking at 7.5 cm pitch to x ±14.4 m and z −14.4 to 50.4 m. No flight clamp. Spade skims loose cover anywhere, preserving native verge ground.
+- Spread a load from a 78 cm radius, widening by 80% of existing thickness and favouring hollows under a rounded cap. Up to eight local passes per 10 ms step at 35°, independent of cut faces. Wake adjacent banks on cuts. Update the changed surface strips with a border for smooth shading.
+- Feet interpolate the actual surface including dirt on stones. Limit a short rise to 55 cm over 18 cm, and sustained ascent to 36° over 1 m, allowing the step up from the bed separately. Descending is free. Check for a route out around the feet before blocking a climb in an enclosed pocket. Ease eye height over 92 ms and aim from the moving camera. The runner uses the same walking step and ground height, turning around obstructions. Switching away from hands releases the stone over the feet with 2.5 cm clearance and no launch velocity.
+
+### Pace
+
+`npm run bot`, seed 42, four 9 m stretches. All 60 stones placed first try. Even before the runner's last individual ramming touch-ups, both rules accepted 60/60 on its carefully cleared ground. No extra first-time fits on that route. Time rose from **31:10.40 to 38:35.31**. No pace compensation. Orders went from 2,417 to 3,030, cuts from 1,820 to 2,433 and green blows stayed at 264. Extra cleanup and the travel between cuts dominate. Carrying includes loaded travel and storing finds behind the start. Walking is empty-handed.
+
+| Simulated seconds | Build 13 | Build 14 |
+|---|---:|---:|
+| Clearing | 50.40 | 50.40 |
+| Digging | 655.52 | 873.14 |
+| Lifting | 116.20 | 116.20 |
+| Mining | 75.84 | 75.84 |
+| Carrying | 260.44 | 257.58 |
+| Ramming | 195.46 | 195.46 |
+| Laying | 84.00 | 84.00 |
+| Walking | 432.53 | 662.69 |
+| Total | 1870.40 | 2315.31 |
+
+### Checks
+
+- **64 distinct tests passed across targeted Vitest runs**. All six seeds (0, 1, 13, 42, 123456789, 4294967295) finished in order and scattered, including a lift and replacement. Ran these 12 in three groups, the other 52 separately with a focused rerun of the bank toe check. Includes exact replay across irregular frame batches, burial, stack support, readiness, isolated spots and film displacement, throwing past all four sides, rethrowing without cutting the verge, slope, downhill spill, conservation, height, step, grade, escape and put-down.
+- Measured equal 0.10 m³ loads through the rules' launch and settle functions on open ground. Ten made a 2.55 m wide, 0.628 m high bank. Thirty made one 3.30 m wide and 1.019 m high. Volumes were 1 and 3 m³ to floating-point precision. Maximum adjacent surface angle about 35.005° in both, within the 0.01 mm relaxation tolerance. Used those controlled loads for the side and end screenshots. Actual spade loads vary.
+- Chrome **1280×720 and 1024×768**, local, real mouse and keyboard events under a controlled clock. Cleared, dug and rammed 3.6 m, working across toward the right verge. Lifted one find, mined five, laid six out of order, lifted and replaced, walked the bed, paving and mound. Threw onto paving, cleaned it, then spaded the bank along the same verge. The settled centre of mass of right-verge soil moved from z 1.848 to 3.855 m at both sizes. Lifted a slab, switched to spade, verified release within half a metre and replaced it. Replayed **9,632 events per size** on the ordinary nested static build, ending at 3.6 / 36 m. Also played 62 s in real time at 1280×720 using right-drag, including walking, digging, ramming and working the verge.
+- Inspected the three looks from standing and above in light and trench shade, firm boundary, solid preview over a brown dirt spot and pressed result (7.59 mm maximum under the preview to zero), ten and thirty loads, both ends and the three standing views. Checked six refusal causes, valid placement, free placement, glance poses, finish, drag fallback and projected tool bounds through six window shapes. No held-part clipping detected. Local evidence in `artifacts/fix13/screens/`, `static/`, `live/`, `soil.jpg` and `walk.jpg`. Captures made during development carry the then-current HEAD stamp.
+- Frame intervals in ms from 300 real-clock frames per run. Held spade while walking 17.2–18.1 m with dirt landing and settling. Also walked the finished road with seven spare stones and both outcrops exhausted.
+
+| Window | Action | Median | p95 | Worst |
+|---|---|---:|---:|---:|
+| 1280×720 | Dig | 17.2 | 22.9 | 40.0 |
+| 1024×768 | Dig | 17.1 | 23.4 | 40.5 |
+| 1280×720 | Walk | 17.1 | 22.8 | 23.1 |
+| 1024×768 | Walk | 17.1 | 23.0 | 34.3 |
+
+- First digging runs alongside other checks peaked at 51.5 and 45.7 ms. The table uses digging reruns after static replays finished. Occasional long frames remain. Build, docs and whitespace checks passed. Static files are HTML, CSS and JS only. No console errors, warnings, audio context, external requests or WebAssembly requests in passing control runs.
+
+### Failures and limits
+
+- A slope limit alone still made a pointed crest. Changed the loading profile and checked the side views again. One version made a stone slide off or take longer than four seconds to sleep. Grouped the impacts and broadened the initial spread, then verified the sleeping stone still had soil beneath it. The old burial fixture left a visible edge, so added enough loads to test complete burial. Corrected a slope probe that compared a sample with itself, then checked surface heights over differing foundations. The toe test initially expected refill at the centre of the cut. The adjacent emptied sample refilled by about 7.9 cm instead. Checked it and the conserved volume.
+- Early straight approaches stalled on banks. Separated stepping out of the trench from sustained grade and let the runner turn. Slow whole-road and replay tests exceeded their prior wall-clock timeouts. Allowed 90 s per full road and 30 s for the paired replay, retaining the outcome checks. Early browser fixtures dropped a pre-held stone on selecting hands or timed out preparing the completed road. Restricted automatic release to leaving hands and extended navigation time. The single-verge route exceeded the original 400 cleanup attempts. Increased the script budget and still required zero remaining traces. A first move counted soil in flight and settled 1.98 m away. Now wait for settling before ending the move.
+- The grid approximates stone tops and the escape search is local. Tested a closed pocket, a steep wall, a sustained grade and actual deposits, not every possible enclosure. A held stone can obscure the near outline and a highlighted slab is bright. The runner deliberately removes even tiny traces. Its time is not a human completion estimate. Did not hand-play 36 m, try another browser, GPU or machine, or test a hosted build. No publication or PR. Director review of placement forgiveness, tone, throws and walking feel is pending.
