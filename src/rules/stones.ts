@@ -1,0 +1,174 @@
+import { Body, Box, GSSolver, Heightfield, SAPBroadphase, Vec3, World } from 'cannon-es'
+import { tuning as t } from '../tuning.ts'
+import { firm, sample, stride } from './bed.ts'
+import type { Point } from './bed.ts'
+import type { Tile } from './road.ts'
+
+const half = t.width / 2
+const end = t.tiles * t.length
+const radius = Math.sqrt(t.reach ** 2 - t.eye ** 2)
+const side = t.walkX + radius
+const near = t.walkStart - radius
+const far = end + t.walkPast + radius
+
+export type Loose = Point & {
+  id: number, y: number, sleeping: boolean,
+  rotation: { x: number, y: number, z: number, w: number }
+}
+
+// Only the rules own rigid bodies. The rest of the game reads plain poses.
+// Cannon's single-argument step runs one step without consulting a clock.
+export class Stones {
+  readonly loose: Loose[] = []
+  #world = new World({ gravity: new Vec3(0, -t.gravity, 0), allowSleep: true })
+  #bodies = new Map<number, Body>()
+  #terrain = new Map<number, Body>()
+  #dirty = new Set<number>()
+  #active = false
+  #remainder = 0
+
+  constructor() {
+    const world = this.#world
+    const solver = new GSSolver()
+    solver.iterations = t.solverIterations
+    world.solver = solver
+    world.broadphase = new SAPBroadphase(world)
+    world.defaultContactMaterial.friction = t.friction
+    world.defaultContactMaterial.restitution = 0
+    // Flat shoulders and approaches. Retain tumbling stones within the
+    // reachable strip, even if a tall pile collapses at its outer edge.
+    const block = (x: number, y: number, z: number, w: number, h: number, d: number) =>
+      world.addBody(new Body({ position: new Vec3(x, y, z), shape: new Box(new Vec3(w / 2, h / 2, d / 2)) }))
+    for (const sign of [-1, 1]) {
+      block(sign * (half + side) / 2, -0.5, (far + near) / 2, side - half, 1, far - near)
+      block(sign * (side + 0.5), 2, (far + near) / 2, 1, 6, far - near)
+      block(sign * 7.2, 1.35, 2.6, 3.6, 2.7, 4)
+      block(sign * 3.7, 5, end + 3, 2.9, 10, 2.9)
+      block(sign * 5.2, 3, end + 4, 3.6, 6, 4)
+    }
+    block(0, -0.5, near / 2, t.width, 1, -near)
+    block(0, -0.5, (far + end) / 2, t.width, 1, far - end)
+    for (const z of [near - 0.5, far + 0.5]) block(0, 2, z, side * 2, 6, 1)
+    for (let i = 0; i < t.tiles; i++) this.#dirty.add(i)
+  }
+
+  // A bed may change under a pile. Rebuild only changed supports near
+  // loose stones, and wake sleepers when their support is disturbed.
+  changed(tile: number) {
+    this.#dirty.add(tile)
+    for (const body of this.#bodies.values()) {
+      if (Math.abs(body.position.z - (tile + 0.5) * t.length) > t.length / 2 + t.stoneLength ||
+          Math.abs(body.position.x) > half + t.stoneWidth) continue
+      body.wakeUp()
+      this.#active = true
+    }
+  }
+
+  #support(id: number, tile: Tile) {
+    if (!this.#dirty.delete(id)) return
+    const old = this.#terrain.get(id)
+    if (old) this.#world.removeBody(old)
+    const body = new Body({ position: new Vec3(0, 0, (id + 0.5) * t.length) })
+    if (tile.plants.some(p => p.cuts)) {
+      body.addShape(new Box(new Vec3(half, 0.5, t.length / 2)), new Vec3(0, -0.5, 0))
+    } else if (firm(tile.bed)) {
+      const w = t.width / t.columns, d = t.length / Math.ceil(t.slots / t.columns)
+      for (const [i, stone] of tile.slots.entries()) {
+        const y = stone === null ? -t.firmDepth + 0.02 : 0.04
+        body.addShape(new Box(new Vec3(w / 2, 0.5, d / 2)),
+          new Vec3((i % t.columns + 0.5) * w - half, y - 0.5, (Math.floor(i / t.columns) + 0.5) * d - t.length / 2))
+      }
+    } else {
+      // Heightfield uses local +Z for up. Rotate its rows toward road -Z.
+      const data = Array.from({ length: stride }, (_, col) =>
+        Array.from({ length: t.along + 1 }, (_, row) => tile.bed.heights[(t.along - row) * stride + col]))
+      const field = new Heightfield(data, { elementSize: t.width / t.across })
+      const rotation = body.quaternion.clone().setFromEuler(-Math.PI / 2, 0, 0)
+      body.addShape(field, new Vec3(-half, 0, t.length / 2), rotation)
+      for (const s of tile.stones) if (s.place === 'exposed') {
+        body.addShape(new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),
+          new Vec3(s.x, tile.bed.heights[sample(s)] + 0.055, s.z - t.length / 2))
+      }
+    }
+    this.#world.addBody(body)
+    this.#terrain.set(id, body)
+  }
+
+  drop(id: number, point: Point & { y: number }) {
+    const { x, z } = point
+    if (![x, point.y, z].every(Number.isFinite) || Math.abs(x) > side || z < near || z > far) return false
+    let top = point.y
+    // Keep X and Z exact. Start above the highest overlapping body so
+    // release never injects energy by spawning inside another stone.
+    for (const body of this.#bodies.values()) {
+      body.updateAABB()
+      const { lowerBound: lo, upperBound: hi } = body.aabb
+      if (x + t.stoneWidth / 2 > lo.x && x - t.stoneWidth / 2 < hi.x &&
+          z + t.stoneLength / 2 > lo.z && z - t.stoneLength / 2 < hi.z) top = Math.max(top, hi.y)
+    }
+    const y = top + t.stoneHeight / 2 + t.releaseGap
+    const body = new Body({
+      mass: 1, position: new Vec3(x, y, z),
+      shape: new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),
+      angularDamping: t.angularDamping, linearDamping: t.linearDamping,
+      sleepSpeedLimit: t.sleepSpeed, sleepTimeLimit: t.sleepSeconds,
+    })
+    this.#world.addBody(body)
+    this.#bodies.set(id, body)
+    this.loose.push({ id, x, y, z, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })
+    this.#active = true
+    return true
+  }
+
+  take(id: number) {
+    const body = this.#bodies.get(id)
+    if (!body) return false
+    this.#world.removeBody(body)
+    this.#bodies.delete(id)
+    this.loose.splice(this.loose.findIndex(s => s.id === id), 1)
+    // Wake the connected pile, including indirect supports. Distant
+    // piles stay asleep when a stone is lifted elsewhere.
+    const affected = new Set([body])
+    for (const support of affected) {
+      support.updateAABB()
+      const bounds = support.aabb.clone()
+      bounds.lowerBound.y -= t.stoneHeight / 2
+      bounds.upperBound.y += t.stoneHeight / 2
+      for (const other of this.#bodies.values()) {
+        if (affected.has(other)) continue
+        other.updateAABB()
+        if (!bounds.overlaps(other.aabb)) continue
+        other.wakeUp()
+        affected.add(other)
+      }
+    }
+    this.#active = this.loose.length > 0
+    return true
+  }
+
+  advance(tiles: Tile[], elapsedMs: number) {
+    if (!(elapsedMs > 0 && Number.isFinite(elapsedMs))) return
+    this.#remainder += elapsedMs
+    const ticks = Math.floor(this.#remainder / t.stepMs)
+    this.#remainder -= ticks * t.stepMs
+    if (!this.#active || !ticks) return
+    for (let i = 0; i < ticks && this.#active; i++) {
+      for (const body of this.#bodies.values()) {
+        if (body.sleepState === Body.SLEEPING) continue
+        const { x, z } = body.position
+        if (Math.abs(x) > half + t.stoneLength) continue
+        const tile = Math.floor(z / t.length)
+        for (let j = tile - 1; j <= tile + 1; j++) if (tiles[j]) this.#support(j, tiles[j])
+      }
+      this.#world.step(t.stepMs / 1000)
+      this.#active = this.loose.some(s => this.#bodies.get(s.id)!.sleepState !== Body.SLEEPING)
+    }
+    for (const stone of this.loose) {
+      const body = this.#bodies.get(stone.id)!
+      Object.assign(stone, body.position)
+      Object.assign(stone.rotation, body.quaternion)
+      stone.sleeping = body.sleepState === Body.SLEEPING
+    }
+    return true
+  }
+}

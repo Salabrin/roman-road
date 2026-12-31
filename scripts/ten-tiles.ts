@@ -1,4 +1,4 @@
-import { apply, finished, start } from '../src/rules/road.ts'
+import { advance, apply, finished, start } from '../src/rules/road.ts'
 import type { Order } from '../src/rules/road.ts'
 import type { Point } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
@@ -24,7 +24,10 @@ function approach(p: Point, depth: number, aim: number, sweeping = false) {
   const travel = walk / t.speed * 1000
   elapsed += sweeping ? Math.max(aim, travel) : aim + travel
 }
+let previous = 0
 function send(order: Order) {
+  advance(road, elapsed - previous)
+  previous = elapsed
   if (!apply(road, order)) throw new Error(JSON.stringify(order))
   orders++
 }
@@ -56,7 +59,7 @@ for (let tile = 0; tile < 10; tile++) {
     approach(world(stone), t.firmDepth, pace.turn)
     send({ tool: 'hands', target: 'exposed', tile, id: stone.id })
     approach(point, 0, pace.turn)
-    send({ tool: 'hands', target: 'drop', point })
+    send({ tool: 'hands', target: 'drop', point: { ...point, y: 0 } })
     return { point, id: stone.id }
   })
   elapsed += pace.change
@@ -64,13 +67,13 @@ for (let tile = 0; tile < 10; tile++) {
     approach(world(point), t.firmDepth, pace.aim)
     for (let hit = 0; hit < t.blows; hit++) {
       send({ tile, tool: 'rammer', point, timeMs: elapsed })
-      elapsed += t.strikeMs + t.recoveryMs
+      elapsed += t.ramBeatMs
     }
   }
   elapsed += pace.change
   const slots = [0, 3, 1, 4, 2, 5]
   for (const [i, stone] of carried.entries()) {
-    approach(stone.point, 0, pace.turn)
+    approach(road.loose.find(s => s.id === stone.id)!, 0, pace.turn)
     send({ tool: 'hands', target: 'loose', id: stone.id })
     const index = slots[i]
     approach(world({ x: (index % 3 - 1) * 1.6, z: index < 3 ? 0.9 : 2.7 }), t.firmDepth, pace.turn)

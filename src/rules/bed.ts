@@ -17,7 +17,7 @@ export function makeBed(phase: number) {
     heights: new Float32Array(count),
     firmness: new Float64Array(count),
     // Count only soil actually lifted. Compaction also changes heights.
-    removed: { left: 0, right: 0 },
+    removed: 0,
     dug: 0,
     firm: 0,
   }
@@ -45,7 +45,6 @@ function brush(p: Point, core: number, radius: number, visit: (i: number, w: num
 
 export function scoop(bed: Bed, p: Point) {
   const area = t.width * t.length / (t.across * t.along)
-  const side = p.x < 0 ? 'left' : 'right'
   return brush(p, t.digCore, t.digRadius, (i, w) => {
     // Smooth variation in the loose floor survives overlapping scoops.
     const x = xAt(i % stride), z = zAt(Math.floor(i / stride))
@@ -55,7 +54,7 @@ export function scoop(bed: Bed, p: Point) {
     const before = bed.heights[i]
     bed.heights[i] = Math.max(floor, before - w * (t.depth + t.looseRelief))
     const border = (Math.abs(x) === t.width / 2 ? 0.5 : 1) * (z === 0 || z === t.length ? 0.5 : 1)
-    bed.removed[side] += (before - bed.heights[i]) * area * border
+    bed.removed += (before - bed.heights[i]) * area * border
     if (before > -t.depth && bed.heights[i] <= -t.depth) bed.dug++
     return before !== bed.heights[i]
   })
