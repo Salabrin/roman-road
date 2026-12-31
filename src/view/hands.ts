@@ -1,3 +1,4 @@
+import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
@@ -19,43 +20,110 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     return mesh
   }
   const left = hand(-1), right = hand(1)
-  const shaft = () => box(wood, 0, 0, 0, 0.05, 0.51, 0.05)
-  const models = {
-    billhook: shape(material, shaft(),
-      box('#634535', 0, 0.21, 0, 0.069, 0.08, 0.065),
-      box(iron, -0.005, 0.347, 0, 0.094, 0.22, 0.032),
-      box(edge, -0.055, 0.347, 0, 0.02, 0.22, 0.033),
-      box(iron, -0.048, 0.455, 0, 0.18, 0.076, 0.034, 0.16),
-      box(edge, -0.134, 0.407, 0, 0.048, 0.11, 0.033, -0.43)),
-    rammer: shape(material, shaft(),
-      box('#67432d', 0, 0.31, 0, 0.215, 0.19, 0.21),
-      box(wood, 0, 0.31, -0.108, 0.185, 0.16, 0.016),
-      box(iron, 0, 0.413, 0, 0.25, 0.055, 0.24)),
-    spade: shape(material, shaft(),
-      box(iron, 0, 0.315, 0, 0.206, 0.197, 0.047),
-      box(edge, 0, 0.42, 0, 0.207, 0.025, 0.048),
-      box('#748497', 0, 0.235, -0.025, 0.06, 0.148, 0.05)),
-  }
+  const billhook = shape(material,
+    box(wood, 0, 0, 0, 0.05, 0.51, 0.05),
+    box('#634535', 0, 0.21, 0, 0.069, 0.08, 0.065),
+    box(iron, -0.005, 0.347, 0, 0.094, 0.22, 0.032),
+    box(edge, -0.055, 0.347, 0, 0.02, 0.22, 0.033),
+    box(iron, -0.048, 0.455, 0, 0.18, 0.076, 0.034, 0.16),
+    box(edge, -0.134, 0.407, 0, 0.048, 0.11, 0.033, -0.43))
+  // Every part, including the cuffs, is in camera space. The two grips
+  // interpolate along the same shaft that terminates at the working face.
+  const pole = shape(material, box(wood, 0, 0, 0, 0.069, 0.069, 1))
+  const rammer = shape(material,
+    box('#7b4229', 0, 0, -t.ramHeight / 2, t.ramWidth, t.ramWidth, t.ramHeight),
+    box(iron, 0, 0, -0.065, t.ramWidth + 0.04, t.ramWidth + 0.04, 0.13),
+    box('#c88445', 0, 0, -t.ramHeight, t.ramWidth, t.ramWidth, 0.04),
+    box('#573629', 0, 0, -t.ramHeight - 0.02, 0.14, 0.14, 0.07))
+  const blade = shape(material,
+    box(iron, 0, 0, -t.spadeHeight / 2, t.spadeWidth, 0.075, t.spadeHeight),
+    box(edge, 0, 0, -0.032, t.spadeWidth, 0.083, 0.064),
+    box('#485166', 0, 0.055, -0.39, 0.11, 0.09, 0.32),
+    box(edge, 0, 0, -t.spadeHeight, t.spadeWidth, 0.096, 0.04))
+  const grips = [-1, 1].map(side => shape(material,
+    box(skin, 0, 0, 0, 0.16, 0.16, 0.16, side * 0.18),
+    box('#f5af7a', -side * 0.06, 0.03, -0.067, 0.08, 0.09, 0.07, -side * 0.5)))
+  const sleeves = grips.map(() => shape(material,
+    box(cuff, 0, 0, -0.04, 0.134, 0.13, 0.92),
+    box('#ddaa55', 0, 0, 0.415, 0.138, 0.137, 0.048)))
   const stones = Array.from({ length: t.slots }, (_, i) =>
     shape(material, box(rockColor(i), 0, -0.368, 0.72, 0.53, 0.16, 0.32)))
-  for (const mesh of [left, right, ...Object.values(models), ...stones]) {
+  for (const mesh of [left, right, billhook, pole, blade, rammer, ...sleeves, ...grips, ...stones]) {
     mesh.parent = grip
     mesh.renderingGroupId = 1
   }
-  return (tool: Tool, held: number | undefined, swing: number, working: boolean) => {
-    grip.setEnabled(!working)
+  function connect(mesh: typeof pole, a: Vector3, b: Vector3) {
+    const v = b.subtract(a)
+    mesh.scaling.z = v.length()
+    mesh.position.copyFrom(Vector3.Lerp(a, b, 0.5))
+    mesh.rotation.set(-Math.asin(v.y / mesh.scaling.z), Math.atan2(v.x, v.z), 0)
+  }
+  const ease = (x: number) => x * x * (3 - 2 * x)
+  return (tool: Tool, held: number | null, swing: number, action?: { age: number, distance: number }) => {
     const bare = tool === 'hands'
-    for (const [name, mesh] of Object.entries(models)) mesh.setEnabled(name === tool)
-    stones.forEach((stone, i) => stone.setEnabled(bare && held === i))
-    const dx = bare && held !== undefined ? 0.27 : 0.57
+    const digging = tool === 'spade'
+    const long = digging || tool === 'rammer'
+    billhook.setEnabled(tool === 'billhook')
+    pole.setEnabled(long)
+    blade.setEnabled(digging)
+    rammer.setEnabled(tool === 'rammer')
+    left.setEnabled(!long)
+    right.setEnabled(!long)
+    for (const part of [...sleeves, ...grips]) part.setEnabled(long)
+    stones.forEach((stone, i) => stone.setEnabled(bare && held !== null && held % t.slots === i))
+    if (long) {
+      grip.position.setAll(0)
+      const head = digging ? blade : rammer
+      const rest = new Vector3(0.75, -0.25, 1.84)
+      const tip = rest.clone()
+      const handle = new Vector3(0.46, -0.31, 0.72)
+      if (action) {
+        const { age, distance } = action
+        const contact = new Vector3(0, 0, distance)
+        const raised = new Vector3(0.3, 0.47, 1.75)
+        if (digging) {
+          const push = age / t.digContactMs
+          const pull = (age - t.digContactMs) / (t.strokeMs - t.digContactMs)
+          if (push <= 1) tip.copyFrom(Vector3.Lerp(rest, contact, ease(push)))
+          else {
+            tip.copyFrom(Vector3.Lerp(contact, rest, ease(pull)))
+            tip.y += 0.38 * Math.sin(Math.PI * pull)
+          }
+        } else {
+          const p = age / t.strikeMs
+          if (p < t.riseFraction) tip.copyFrom(Vector3.Lerp(rest, raised, ease(p / t.riseFraction)))
+          else if (p <= 1) tip.copyFrom(Vector3.Lerp(raised, contact, ((p - t.riseFraction) / (1 - t.riseFraction)) ** 2))
+          else tip.copyFrom(Vector3.Lerp(contact, rest, ease((age - t.strikeMs) / t.recoveryMs)))
+        }
+        handle.x -= 0.07 * (1 - tip.x / rest.x)
+        handle.y += 0.34 * (tip.y - rest.y)
+      }
+      const axis = tip.subtract(handle)
+      const end = handle.subtract(axis.normalizeToNew().scale(0.08))
+      connect(pole, end, tip.subtract(axis.normalizeToNew().scale(digging ? 0.32 : 0.2)))
+      head.position.copyFrom(tip)
+      head.rotation.copyFrom(pole.rotation)
+      if (digging) {
+        // Angle the blade below the shaft, keeping the socket on its end.
+        const socket = axis.normalizeToNew().scale(0.39)
+        head.rotation.x += 0.58
+        const dir = new Vector3(Math.sin(head.rotation.y) * Math.cos(head.rotation.x),
+          -Math.sin(head.rotation.x), Math.cos(head.rotation.y) * Math.cos(head.rotation.x))
+        head.position.addInPlace(dir.scale(0.39).subtract(socket))
+      }
+      grips[1].position.copyFrom(handle)
+      grips[0].position.copyFrom(Vector3.Lerp(handle, tip, 0.4))
+      connect(sleeves[0], new Vector3(-0.45, -0.66, 0.56), grips[0].position)
+      connect(sleeves[1], new Vector3(0.51, -0.59, 0.5), grips[1].position)
+      return
+    }
+    const dx = bare && held !== null ? 0.27 : 0.57
     left.position.set(-dx, -0.39, 0.67)
     right.position.set(bare ? dx : 0.64, -0.39, 0.67)
     if (!bare) {
-      const model = models[tool]
-      if (tool === 'rammer') right.position.y -= 0.075
-      model.position.copyFrom(right.position)
-      model.scaling.setAll(tool === 'rammer' ? 0.74 : 0.86)
-      model.rotation.set(0.41 + swing * 1.15, -0.2, 0.035 + swing * 0.8)
+      billhook.position.copyFrom(right.position)
+      billhook.scaling.setAll(0.86)
+      billhook.rotation.set(0.41 + swing * 1.15, -0.2, 0.035 + swing * 0.8)
     }
     grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06, 0)
   }

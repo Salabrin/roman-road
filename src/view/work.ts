@@ -5,57 +5,9 @@ import { tuning as t } from '../tuning.ts'
 import { box, shape, taper } from './shapes.ts'
 import type { Bed } from '../rules/bed.ts'
 
-export type Contact = { at: Vector3, yaw: number }
-export type Drive = Contact & { start: number, lifted?: number }
-
 const fraction = (x: number) => Math.min(1, Math.max(0, x))
 const smooth = (x: number) => x * x * (3 - 2 * x)
 const bankX = t.width / 2 + t.bankOffset
-
-// Active tools pivot about the cutting edge or the striking face in world
-// space. Their resting counterparts are part of the first-person overlay.
-export function workTools(material: StandardMaterial) {
-  function handle(base: number) {
-    const top = base + t.shaftLength
-    return [
-      box('#a46034', 0, base + t.shaftLength / 2, 0, 0.09, t.shaftLength, 0.09),
-      box('#6a3828', 0, top - 0.085, 0, 0.11, 0.23, 0.11),
-      box('#efbb53', 0, top - 0.22, 0, 0.115, 0.05, 0.115),
-      box('#d9905f', 0.04, top - 0.11, -0.04, 0.21, 0.21, 0.19),
-      box('#f1af75', -0.052, top - 0.115, -0.12, 0.11, 0.1, 0.09, 0.37),
-      box('#993b28', 0.15, top - 0.11, -0.14, 0.16, 0.2, 0.18, 0.18),
-      box('#eba26c', -0.04, base + 0.43, -0.04, 0.21, 0.2, 0.19),
-      box('#f1af75', 0.052, base + 0.46, -0.12, 0.11, 0.1, 0.09, -0.37),
-      box('#993b28', -0.15, base + 0.43, -0.13, 0.16, 0.19, 0.18, -0.18),
-    ]
-  }
-  const blade = shape(material,
-    box('#67778e', 0, t.spadeHeight / 2, 0, t.spadeWidth, t.spadeHeight, 0.07),
-    box('#dfebeb', 0, 0.035, 0, t.spadeWidth, 0.07, 0.08),
-    box('#b1bdc4', 0, t.spadeHeight, 0, t.spadeWidth, 0.04, 0.11),
-    ...handle(t.spadeHeight * 0.68))
-  const head = shape(material,
-    box('#844829', 0, t.ramHeight / 2, 0, t.ramWidth, t.ramHeight, t.ramWidth),
-    box('#4d5a70', 0, 0.06, 0, t.ramWidth + 0.04, 0.12, t.ramWidth + 0.04),
-    box('#d6ab67', 0, t.ramHeight, 0, t.ramWidth, 0.04, t.ramWidth),
-    ...handle(t.ramHeight))
-  function place(mesh: Mesh, contact: Contact, height: number, tilt: number) {
-    mesh.position.copyFrom(contact.at)
-    mesh.position.y += height
-    mesh.rotation.set(tilt, contact.yaw, mesh === head ? 0 : -0.09)
-  }
-  return (now: number, drive?: Drive, blow?: Contact, lift = 0) => {
-    blade.setEnabled(!!drive)
-    head.setEnabled(!!blow)
-    if (drive) {
-      const sink = smooth(fraction(((drive.lifted ?? now) - drive.start) / t.driveMs))
-      const up = drive.lifted === undefined ? 0 : smooth(fraction((now - drive.lifted) / t.heaveMs))
-      const y = t.spadeLift - (t.spadeLift + t.spadeSink) * sink
-      place(blade, drive, y + (t.spadeLift - y) * up, -0.32 - 0.88 * up)
-    }
-    if (blow) place(head, blow, t.ramLift * lift, -0.08 * lift)
-  }
-}
 
 export function earth(material: StandardMaterial) {
   const banks = new Map<number, Mesh>()

@@ -9,7 +9,7 @@ import { box, shape, taper, rockColor } from './shapes.ts'
 
 export type Target = {
   tile: number
-  kind: 'ground' | 'clump' | 'exposed' | 'slot' | 'pile' | 'drop'
+  kind: 'ground' | 'clump' | 'exposed' | 'slot' | 'loose' | 'open'
   index: number
 }
 
@@ -17,10 +17,11 @@ const half = t.width / 2
 const end = t.length * t.tiles
 
 export function landscape(material: StandardMaterial) {
-  const parts = [box('#759f53', 0, -0.7, end / 2, 500, 0.2, 500)]
+  const parts = [box('#653f2f', 0, -0.7, end / 2, 500, 0.2, 500)]
+  const open = []
   for (const side of [-1, 1]) {
-    parts.push(box('#89ad61', side * (100 + half), -0.31, end / 2, 200, 0.62, 400))
-    parts.push(box('#d2b17b', side * (half + 0.15), 0, end / 2, 0.3, 0.02, end))
+    open.push(box('#89ad61', side * (100 + half), -0.31, end / 2, 200, 0.62, 400))
+    open.push(box('#d2b17b', side * (half + 0.15), 0, end / 2, 0.3, 0.02, end))
     for (let i = 0; i <= t.tiles; i++) {
       const x = side * (half + 0.14)
       parts.push(box('#885730', x, 0.22, i * t.length, 0.14, 0.44, 0.14),
@@ -30,7 +31,7 @@ export function landscape(material: StandardMaterial) {
   for (const town of [false, true]) {
     const z = town ? end : 0
     const dir = town ? 1 : -1
-    parts.push(box('#c8a574', 0, -0.31, z + dir * 60, t.width, 0.62, 120))
+    open.push(box('#c8a574', 0, -0.31, z + dir * 60, t.width, 0.62, 120))
     for (const side of [-1, 1]) {
       for (let i = 0; i < 3; i++) {
         const x = ((town ? 5.2 : 7.2) + i * 3.75) * side
@@ -47,6 +48,19 @@ export function landscape(material: StandardMaterial) {
     if (town) parts.push(box('#ecc791', 0, 6, z + 3, 5, 2, 2))
   }
   shape(material, ...parts).isPickable = true
+  const terrain = shape(material, ...open)
+  terrain.isPickable = true
+  terrain.metadata = { tile: -1, kind: 'open', index: 0 } satisfies Target
+}
+
+export function drawLoose(material: StandardMaterial, stone: Road['loose'][number]) {
+  const mesh = shape(material, box(rockColor(stone.id), 0, t.stoneHeight / 2, 0,
+    t.stoneWidth, t.stoneHeight, t.stoneLength))
+  mesh.position.set(stone.x, 0, stone.z)
+  mesh.computeWorldMatrix(true)
+  mesh.metadata = { tile: -1, kind: 'loose', index: stone.id } satisfies Target
+  mesh.isPickable = true
+  return mesh
 }
 
 export function drawTile(material: StandardMaterial, road: Road, id: number) {
@@ -83,42 +97,29 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
 
   const paving = job === 'lay' || job === 'done'
   if (paving) {
-    add(shape(material, box('#424644', 0, -t.firmDepth - 0.1, 0, t.width, 0.2, t.length)), 'ground')
+    add(shape(material, box('#463229', 0, -t.firmDepth - 0.1, 0, t.width, 0.2, t.length)), 'ground')
   } else add(surface(material, tile.bed), 'ground')
 
-  if (job === 'dig' || job === 'ram') {
-    const pad = [box('#ba9156', 0, 0.01, 0, t.pileWidth, 0.02, t.pileLength)]
-    for (const side of [-1, 1]) {
-      pad.push(box('#ffe296', side * (t.pileWidth - t.pileBorder) / 2, 0.021, 0,
-        t.pileBorder, 0.012, t.pileLength))
-      pad.push(box('#ffe296', 0, 0.021, side * (t.pileLength - t.pileBorder) / 2,
-        t.pileWidth, 0.012, t.pileBorder))
-    }
-    add(shape(material, ...pad), 'drop', 0, t.pileX)
-  }
   const w = t.width / t.columns
   const d = t.length / Math.ceil(t.slots / t.columns)
-  tile.stones.forEach((stone, i) => {
+  tile.stones.forEach(stone => {
     if (stone.place === 'exposed') {
       const y = tile.bed.heights[sample(stone)]
       const rock = add(shape(material,
-        box(rockColor(i), 0, y + 0.055, 0, 0.62, 0.38, 0.68)
-      ), 'exposed', i, stone.x, stone.z - t.length / 2)
+        box(rockColor(stone.id), 0, y + 0.055, 0, t.stoneWidth, t.stoneHeight, t.stoneLength)
+      ), 'exposed', stone.id, stone.x, stone.z - t.length / 2)
       rock.rotation.y = Math.sin(stone.z * 4) * 0.22
-    } else if (stone.place === 'pile') {
-      add(shape(material, box(rockColor(i), 0, 0.18, 0, 0.69, 0.36, 0.82)),
-        'pile', i, t.pileX + (i % 2 - 0.5) * 0.75, (Math.floor(i / 2) - 1) * 0.91)
     }
   })
   if (paving) {
     for (let i = 0; i < t.slots; i++) {
       const x = -half + (i % t.columns + 0.5) * w
       const z = -t.length / 2 + (Math.floor(i / t.columns) + 0.5) * d
-      const index = tile.stones.findIndex(s => s.place === i)
-      const slab = index >= 0
+      const index = tile.slots[i]
+      const slab = index !== null
         ? box(rockColor(index), 0, -t.firmDepth / 2 + 0.02, 0, w - 0.05, t.firmDepth + 0.04, d - 0.05)
-        : box('#888e80', 0, -t.firmDepth + 0.01, 0, w - 0.14, 0.02, d - 0.14)
-      add(shape(material, slab), index >= 0 ? 'ground' : 'slot', i, x, z)
+        : box('#9b826e', 0, -t.firmDepth + 0.01, 0, w - 0.14, 0.02, d - 0.14)
+      add(shape(material, slab), index !== null ? 'ground' : 'slot', i, x, z)
     }
   }
   return meshes

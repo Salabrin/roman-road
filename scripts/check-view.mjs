@@ -37,233 +37,276 @@ try {
   page.on('request', req => { if (!req.url().startsWith(host + '/')) errors.push(req.url()) })
   page.setDefaultTimeout(5000)
   const wait = ms => page.waitForTimeout(ms)
-  await mkdir('artifacts/fix2/screens', { recursive: true })
-  const shot = name => page.screenshot({ path: 'artifacts/fix2/screens/' + name + '.png' })
+  await mkdir('artifacts/fix3/screens', { recursive: true })
+  const shot = name => page.screenshot({ path: 'artifacts/fix3/screens/' + name + '.png' })
   const mouse = page.mouse
   const keyboard = page.keyboard
   const key = code => keyboard.press(code)
-  async function click() {
-    await mouse.down()
-    await mouse.up()
-    await wait(75)
-  }
+  const advance = ms => page.clock.fastForward(ms)
   async function pair(name) {
     for (const [width, height] of [[1920, 1080], [1280, 720]]) {
       await page.setViewportSize({ width, height })
-      await wait(200)
+      await wait(55)
+      await advance(20)
       await shot(name + '-' + width)
     }
   }
 
-  // A sandbox without pointer-lock permission, with an opaque origin.
+  // Exercise right-drag looking in an opaque frame without pointer lock.
   await page.goto(host)
   const frame = page.frameLocator('iframe')
   await frame.locator('#look').getByText(/Hold right/).waitFor()
   await frame.locator('canvas').hover()
-  await frame.locator('#aim.active').waitFor()
-  await wait(400)
-  await mouse.move(640, 360)
+  await frame.locator('#hint').filter({ hasText: 'Move closer' }).waitFor()
+  await mouse.click(640, 360)
+  await wait(450)
   await mouse.down({ button: 'right' })
-  await mouse.move(771, 344)
+  await mouse.move(640, 505)
   await mouse.up({ button: 'right' })
-  await wait(150)
+  await keyboard.down('KeyW')
+  await frame.locator('#aim.active').waitFor()
+  await keyboard.up('KeyW')
+  await wait(90)
   await shot('drag')
   await frame.locator('#aim.active').waitFor()
-  await click()
+  await mouse.click(640, 505)
   await frame.locator('#aim.active').waitFor({ state: 'hidden' })
-  await mouse.down({ button: 'right' })
-  await mouse.move(640, 360)
-  await mouse.up({ button: 'right' })
-  await wait(200)
-  await shot('back')
-  await frame.locator('#aim.active').waitFor()
   console.log('Frame: right drag and cut passed')
 
+  // Browser clock controls when input is sampled. No writes to the game.
+  const epoch = new Date('2026-01-01T12:00:00Z')
+  await page.clock.install({ time: epoch })
   await page.goto(host + '/stage/index.html')
   const hint = page.locator('#hint')
   const active = page.locator('#aim.active')
-  await active.waitFor()
+  const count = page.locator('#count')
   const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
+  await hint.filter({ hasText: 'Move closer' }).waitFor()
   assert.equal(await page.title(), 'Roman Road · One tile at a time')
-  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 04 · ' + commit)
-  console.log('Title and stamp passed', commit)
-  await wait(500)
+  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 05 · ' + commit)
+  await wait(450)
+  await page.clock.pauseAt(new Date(epoch.getTime() + 30000))
   await pair('start')
   await mouse.click(640, 360)
-  await page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'))
-  console.log('Pointer locked')
-  async function walk(code, ms) {
-    await keyboard.down(code)
-    await wait(ms)
-    await keyboard.up(code)
-    await wait(120)
-  }
-  async function look(yaw, pitch) {
-    await mouse.move(640 + Math.round(yaw / 0.0025), 360 + Math.round((pitch - 0.31) / 0.0025))
-    await wait(80)
-  }
-  async function point(x, z, y = 0) {
-    const distance = z + 1
-    await look(Math.atan2(x, distance), Math.atan2(1.75 - y, Math.hypot(x, distance)))
-  }
-  async function target(x, z, y = 0) {
-    await point(x, z, y)
-    await active.waitFor()
-  }
-  async function checkHint(text) {
-    await hint.filter({ hasText: text }).waitFor()
-  }
-  // Use the public seed to plan where to look. All actions go through Chrome.
+  await page.waitForFunction(() => !!document.pointerLockElement, undefined, { polling: 50 })
+  await advance(40)
+  console.log('Title, stamp, pointer lock passed', commit)
+  const click = async () => { await mouse.down(); await mouse.up(); await advance(50) }
+  const check = async text => assert.match(await hint.innerText(), new RegExp(text, 'i'))
   const layout = start(tuning.seed)
-  const sweep = [
-    { x: -1.6, z: 0.9 }, { x: 0, z: 0.9 }, { x: -1.6, z: 2.7 },
-    { x: 1.6, z: 0.9 }, { x: 0, z: 2.7 }, { x: 1.6, z: 2.7 },
-  ]
-  async function tile(n) {
-    console.log('Start tile', n)
-    await key('Digit1')
-    await look(0, 0.31)
-    await walk('KeyW', n === 1 ? 500 : 1059)
-    const { plants, stones } = layout.tiles[n - 1]
-    for (const plant of plants.toSorted((a, b) => a.z - b.z)) {
-      await target(plant.x, plant.z, plant.size * 0.24)
-      for (let cut = 0; cut < plant.cuts; cut++) {
-        await active.waitFor()
-        await click()
+  let x = 0, z = -2.7
+  async function look(yaw, pitch) {
+    await mouse.move(640 + Math.round(yaw / tuning.sensitivity), 360 + Math.round((pitch - 0.31) / tuning.sensitivity))
+    await advance(32)
+    await advance(20)
+  }
+  async function walk(dx, dz) {
+    // Move along a single world axis, keeping the view facing down the road.
+    const distance = dx || dz
+    const ms = Math.round(1000 * Math.abs(distance) / tuning.speed)
+    if (ms < 18) return
+    const code = dx ? dx > 0 ? 'KeyD' : 'KeyA' : dz > 0 ? 'KeyW' : 'KeyS'
+    await keyboard.down(code)
+    const steps = Math.ceil(ms / 95)
+    for (let i = 0; i < steps; i++)
+      await advance(Math.floor(ms * (i + 1) / steps) - Math.floor(ms * i / steps))
+    await keyboard.up(code)
+    const delta = Math.sign(distance) * ms * tuning.speed / 1000
+    if (dx) x += delta
+    else z += delta
+  }
+  async function stand(px, pz) {
+    await look(0, 0.95)
+    await walk(px - x, 0)
+    await walk(0, pz - z)
+  }
+  async function aim(px, pz, y = 0, required = true) {
+    const dx = px - x, dz = pz - z
+    await look(Math.atan2(dx, dz), Math.atan2(tuning.eye - y, Math.hypot(dx, dz)))
+    if (required) assert.equal(await active.count(), 1, JSON.stringify({ x, z, px, pz, y, hint: await hint.innerText() }))
+  }
+  // Inspect the rendered PNG rather than reading any engine or game state.
+  async function bedFrame(name) {
+    const bytes = await shot(name)
+    const pixels = await page.evaluate(async encoded => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(encoded), c => c.charCodeAt(0))]))
+      const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d')
+      ctx.drawImage(image, 0, 0)
+      image.close()
+      // Interior of the aimed bed, clear of the grassy verge on the left.
+      const data = ctx.getImageData(460, 160, 530, 360).data
+      let green = 0
+      for (let i = 0; i < data.length; i += 4) {
+        // The crosshair has a dark teal outline. Exclude its 20px box.
+        const x = 460 + i / 4 % 530, y = 160 + Math.floor(i / 4 / 530)
+        if (Math.abs(x - 640) <= 10 && Math.abs(y - 360) <= 10) continue
+        if (data[i + 1] > data[i] + 5 && data[i + 1] > data[i + 2]) green++
       }
-      if (n === 1 && plant.cuts > 1) {
-        await look(0, 0.54)
-        await pair('clear')
+      return { green, red: data[4 * ((305 - 160) * 530 + 811 - 460)] }
+    }, bytes.toString('base64'))
+    assert.equal(pixels.green, 0, name + ' green pixels in bed')
+    return pixels.red
+  }
+  const carried = page.locator('#tool').filter({ hasText: 'Hands · Stone' })
+  async function tile(id) {
+    const base = id * tuning.length
+    const { plants, stones } = layout.tiles[id]
+    console.log('Tile', id + 1)
+    await key('Digit1')
+    for (const [i, plant] of plants.entries()) {
+      await stand(plant.x, base + plant.z - 0.85)
+      await aim(plant.x, base + plant.z, plant.size * 0.24)
+      for (let cut = 0; cut < plant.cuts; cut++) {
+        assert.equal(await active.count(), 1)
+        await click()
+        if (!id && !i && !cut) await pair('clear')
       }
     }
-    await look(0, 0.56)
-    await checkHint('Press 2')
     console.log('Cleared')
     await mouse.wheel(0, 100)
-    await checkHint('drive')
-    if (n === 1) {
-      await point(-1.6, 0.9)
-      await click()
-      await checkHint('heave')
-      await checkHint('drive')
-      console.log('Expired drive returned empty')
+    await wait(60)
+    await advance(40)
+    if (!id) {
+      for (const px of [-2.35, 2.35]) {
+        for (const pz of [0.05, 3.55]) {
+          await stand(px, pz < 1 ? 0.45 : 3.15)
+          await aim(px, pz)
+        }
+      }
+      const limit = Math.sqrt(tuning.reach ** 2 - tuning.eye ** 2)
+      await stand(0, 0)
+      await aim(0, limit + 0.12, 0, false)
+      await check('Move closer')
+      await aim(0, limit - 0.12)
+      await check('sweep')
+      console.log('Corners and reach passed')
     }
-    for (const [i, p] of sweep.entries()) {
-      await point(p.x, p.z)
-      await click()
-      await checkHint('heave')
-      if (n === 1 && i === 0) {
-        await shot('seated-1280')
-        // Turn off the trench before the heave. The original corner must dig.
-        await look(-1.12, 0.38)
-      }
-      if (n === 1 && i === 3) await shot('seated-1920')
-      await click()
-      if (n === 1 && (i === 1 || i === 3)) {
-        await wait(tuning.throwDelayMs + 65)
-        await shot('throw-' + (i === 1 ? 1280 : 1920))
-      }
-      await wait(tuning.throwDelayMs + tuning.throwMs)
-      if (n === 1 && i === 2) {
-        await look(0, 0.62)
-        await pair('dig')
-        await page.setViewportSize({ width: 1920, height: 1080 })
-      }
-    }
-    if (n === 1) {
-      await look(0.72, 0.5)
-      await pair('bank')
-    }
-    await key('Digit4')
-    for (const [i, stone] of stones.toSorted((a, b) => a.z - b.z).entries()) {
-      await target(stone.x, stone.z, -0.2)
-      await checkHint('lift')
-      await click()
-      await checkHint('marked pile')
-      if (n === 1 && !i) {
-        await look(0.46, 0.52)
-        await pair('carry')
-        await click()
-        await checkHint('marked pile')
-      }
-      await target(tuning.pileX, 1.8, 0.02)
-      await click()
-      await page.locator('#tool').filter({ hasText: 'Hands · Stone' }).waitFor({ state: 'hidden' })
-      if (n === 1 && i === 2) {
-        await look(0.24, 0.59)
-        await pair('lift')
-      }
-    }
-    await look(0, 0.56)
-    await checkHint('Press 3')
-    console.log('Dug and carried to pile')
-    await key('Digit3')
-    await checkHint('strike')
-    const areas = [0.9, 2.7].flatMap(z => [-1.2, 1.2].map(x => ({ x, z })))
-    for (const [i, p] of areas.entries()) {
-      await target(p.x, p.z, -0.37)
+    for (const row of [0.9, 2.7]) {
+      const at = base + row
+      await stand(-1.6, at - 0.8)
+      await aim(-1.6, at)
+      await check('sweep')
       await mouse.down()
-      if (n === 1 && (i === 0 || i === 2)) {
-        await wait(tuning.beatMs)
-        await shot('impact-' + (i === 0 ? 1280 : 1920))
-        await wait(tuning.beatMs + 80)
-      } else await wait(2 * tuning.beatMs + 110)
-      await mouse.up()
-      if (n === 1 && i === 1) {
-        await look(0, 0.62)
-        await pair('ram')
-        await page.setViewportSize({ width: 1920, height: 1080 })
+      for (let i = 0; i < 3; i++) {
+        if (!id && row === 0.9 && !i) {
+          await walk(0.64, 0)
+          await pair('dig')
+          await walk(0.96, 0)
+        } else if (i < 2) await walk(1.6, 0)
+        else await mouse.up() // releasing during the last stroke still finishes it
+        await advance(i < 2 ? 100 : tuning.strokeMs + 100)
+      }
+      if (!id && row === 0.9) {
+        await stand(0, base - 0.6)
+        await look(0, 0.83)
+        await pair('trench')
       }
     }
-    await look(0, 0.56)
-    await checkHint('Press 4')
-    if (n === 1) await page.setViewportSize({ width: 1280, height: 720 })
-    console.log('Rammed')
+    console.log('Swept')
     await key('Digit4')
-    for (const i of [5, 4, 3, 2, 1, 0]) {
-      // Take from the opposite column so pickup and placement differ.
-      // Clear the near row first so nearer stones can't occlude the
-      // low verification ray on a still occupied row.
-      const stone = [3.18 + (1 - i % 2) * 0.75, 0.89 + Math.floor((5 - i) / 2) * 0.91, 0.12]
-      await target(...stone)
+    const positions = []
+    for (const [i, stone] of stones.entries()) {
+      const at = base + stone.z
+      await stand(stone.x, at - 0.72)
+      await aim(stone.x, at, -0.19)
+      await check('lift')
       await click()
-      await page.locator('#tool').filter({ hasText: 'Hands · Stone' }).waitFor()
-      if (n === 1 && i === 2) {
-        await look(0.28, 0.56)
-        await pair('lay')
+      assert.equal(await carried.count(), 1)
+      await click()
+      assert.equal(await carried.count(), 1, 'cannot put down inside trench')
+      const px = [-3.12, 3.24, -3.48, 2.97, -3.18, 3.53][i]
+      const pz = base + [0.53, 0.63, 1.48, 1.89, 2.85, 2.93][i]
+      positions.push({ px, pz })
+      await stand(px, pz - 1)
+      await aim(px, pz)
+      if (!id && !i) await pair('carry')
+      await click()
+      assert.equal(await carried.count(), 0)
+    }
+    console.log('Free drops')
+    if (!id) {
+      await stand(1.1, base + 1.8)
+      await look(Math.PI / 2, 0.62)
+      await pair('stones')
+    }
+    await key('Digit3')
+    const areas = [0.9, 2.7].flatMap(row => [-1.2, 1.2].map(px => ({ px, pz: row + base })))
+    for (const [i, p] of areas.entries()) {
+      await stand(p.px, p.pz - 0.63)
+      await aim(p.px, p.pz, -0.37)
+      await check('blow')
+      let initial, partial
+      for (let hit = 0; hit < tuning.blows; hit++) {
+        await mouse.down()
+        if (!id && !i) {
+          for (let j = 0; j < 14; j++) {
+            await advance(40)
+            const red = await bedFrame('blow-' + hit + '-' + j)
+            if (!hit && !j) initial = red
+            if (!hit && j === 13) partial = red
+            if (hit && j === 13) assert.ok(red < partial && partial < initial)
+            if (j === 8 && !hit) await pair('impact')
+          }
+          if (!hit) {
+            await advance(900)
+            assert.equal(await bedFrame('held'), partial, 'Holding must not strike twice')
+          }
+        } else await advance(tuning.strikeMs + tuning.recoveryMs + 30)
+        await mouse.up()
       }
-      await target((i % 3 - 1) * 1.6, i < 3 ? 0.9 : 2.7, -0.4)
-      await checkHint('empty slot')
-      await click()
-      await checkHint(i ? 'on the pile' : 'Tile finished')
-      if (i && n === 1) {
-        await point(...stone)
-        assert.equal(await active.count(), 0, 'The lifted stone should be gone')
+      if (!id && i === 1) {
+        await stand(0, base - 0.6)
+        await look(0, 0.82)
+        await pair('ram')
       }
     }
-    assert.equal(await page.locator('#count').innerText(), n + ' / 40 tiles')
-    console.log('Paved', n)
+    console.log('Rammed')
+    return positions
+  }
+  async function pave(id, positions) {
+    const base = id * tuning.length
+    await key('Digit4')
+    for (const [i, { px, pz }] of positions.entries()) {
+      await stand(px, pz - 0.91)
+      await aim(px, pz, 0.2)
+      await check('lift')
+      await click()
+      assert.equal(await carried.count(), 1)
+      await aim(px, pz, 0.2)
+      await check('open ground')
+      const sx = (i % 3 - 1) * 1.6, sz = base + (i < 3 ? 0.9 : 2.7)
+      await stand(sx, sz - 0.88)
+      await aim(sx, sz, -0.4)
+      await check('empty slot')
+      if (!id && i === 3) await pair('lay')
+      await click()
+      assert.equal(await carried.count(), 0)
+    }
+    assert.equal(await count.innerText(), id + 1 + ' / 40 tiles')
+    console.log('Paved', id + 1)
   }
   try {
-    await walk('KeyW', 5030)
-    await walk('KeyD', 1650)
-    await look(-Math.PI / 2, 0.43)
-    await pair('plants')
-    await key('Escape')
-    await page.reload()
-    await active.waitFor()
-    await wait(400)
-    await mouse.click(640, 360)
-    await page.waitForFunction(() => !!document.pointerLockElement)
-    for (let n = 1; n <= 3; n++) await tile(n)
+    await click()
+    await check('Move closer')
+    await pair('reach')
+    await pave(0, await tile(0))
+    const second = await tile(1)
+    const third = await tile(2)
+    // Carry one stone in each direction across the boundary.
+    const swap = second[0]
+    second[0] = third[0]
+    third[0] = swap
+    await pave(1, second)
+    await pave(2, third)
+    console.log('Cross-tile paving passed')
+    await stand(0, -2.65)
     await look(0, 0.31)
-    await walk('KeyS', 2250)
     await pair('road')
     await key('Escape')
-    await page.waitForFunction(() => !document.pointerLockElement)
-    console.log('Escape released capture')
+    await advance(50)
+    assert.equal(await page.evaluate(() => !!document.pointerLockElement), false)
     assert.deepEqual(errors, [])
-    console.log('No console warnings, errors or external requests')
+    console.log('Escape passed, no console warnings, errors or external requests')
   } catch (error) {
     console.log(await page.locator('body').innerText())
     await shot('failure')

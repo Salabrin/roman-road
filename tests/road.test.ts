@@ -33,6 +33,17 @@ function play(road: Road, orders: Order[]) {
   for (const order of orders) expect(apply(road, order), JSON.stringify(order)).toBe(true)
 }
 
+test('every bed point is in reach from a walkable stance at the deepest level', () => {
+  // Stand 0.4 toward the middle along the road, looking almost straight down.
+  const offset = 0.4
+  expect(Math.atan2(t.eye + t.firmDepth, offset)).toBeLessThan(t.maxPitch)
+  expect(Math.hypot(t.eye + t.firmDepth, offset)).toBeLessThan(t.reach)
+  expect(t.width / 2).toBeLessThan(t.walkX)
+  expect(t.walkStart).toBeLessThan(0)
+  expect(t.walkPast).toBeGreaterThanOrEqual(0)
+  expect(offset).toBeLessThan(t.length / 2)
+})
+
 test('forty independent grass tiles, tools and jobs in the new order', () => {
   expect(tools).toEqual(['billhook', 'spade', 'rammer', 'hands'])
   const road = start(42)

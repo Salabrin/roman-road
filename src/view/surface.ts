@@ -50,16 +50,16 @@ export function updateSurface(mesh: Mesh, bed: Bed) {
     const sample = wall ? (j < stride * 2 ? 0 : stride * t.along) + Math.floor(j / 2) % stride : i
     const height = bed.heights[sample]
     xyz[3 * i + 1] = wall && j % 2 ? -t.firmDepth : height
-    // High soil is ochre, dug soil is rust and compacted soil is dark slate.
+    // High soil is ochre, dug soil is rust and compacted soil is dark umber.
     const depth = Math.min(1, -height / t.depth)
     const packed = bed.firmness[sample]
     // Darken the hollows of the actual loose relief, fading to an even
     // shade as the same vertices are compressed into the firm plane.
     const hollow = Math.max(0, -height - t.depth) / t.looseRelief
     const loose = (1 - packed) * (1 - 0.38 * hollow)
-    colors[4 * i] = wall ? 0.5 : (0.94 - depth * 0.25) * loose + 0.31 * packed
-    colors[4 * i + 1] = wall ? 0.29 : (0.73 - depth * 0.34) * loose + 0.36 * packed
-    colors[4 * i + 2] = wall ? 0.19 : (0.42 - depth * 0.21) * loose + 0.35 * packed
+    colors[4 * i] = wall ? 0.5 : (0.94 - depth * 0.25) * loose + 0.32 * packed
+    colors[4 * i + 1] = wall ? 0.29 : (0.73 - depth * 0.34) * loose + 0.205 * packed
+    colors[4 * i + 2] = wall ? 0.19 : (0.42 - depth * 0.21) * loose + 0.15 * packed
     colors[4 * i + 3] = 1
   }
   VertexData.ComputeNormals(xyz, indices, normals)
