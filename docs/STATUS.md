@@ -13,12 +13,12 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 10 ·
 
 ## Next
 
-- The director plays the build and gives the stage 1 verdict. Latest review: [fix round 8](stages/1/REVIEW-FIX-8.md).
+- [Fix round 9](stages/1/FIX-9.md) goes to the builder: hands and screen layout at every window shape. Then the planner reviews and republishes.
 - Stage 2 is now "A contract and a line" (D39); its note is written after the stage 1 verdict.
 
 ## Waiting on the director
 
-1. Play ten tiles and judge whether the four jobs feel different and the work stays satisfying.
+1. Give the fix round 9 prompt to the builder. After the new build, play ten tiles and judge whether the four jobs feel different and the work stays satisfying.
 2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
 
 Open design questions, none blocking stage 1:
