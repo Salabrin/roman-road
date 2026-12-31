@@ -22,7 +22,8 @@ export const heapScale = (volume: number) => Math.cbrt(volume / (t.width * t.hea
 
 export function makeGround(phase: number) {
   const relief = Float64Array.from(cells, ({ x, z }) => t.looseRelief *
-    (0.5 + 0.26 * Math.sin(11 * x + 5 * z + phase) + 0.22 * Math.cos(14 * z - 6 * x - phase)))
+    (0.5 + 0.22 * Math.sin(11*x + 5*z + phase + Math.cos(8*z)) +
+      0.18 * Math.cos(14*z - 6*x - phase + Math.sin(7*x)) + 0.1 * Math.sin(887*x + 111*z*z)))
   return {
     relief, heights: Float64Array.from(relief), depth: new Float64Array(cells.length),
     firmness: new Float64Array(cells.length), revisions: new Uint32Array(t.along / rows),

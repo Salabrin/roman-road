@@ -9,17 +9,18 @@ import { PickWithRay } from '@babylonjs/core/Culling/ray'
 import { Charge } from './rules/charge.ts'
 import { outsideRocks } from './rules/supply.ts'
 import { tools } from './content.ts'
-import { advance, apply, finished, greenHit, readings, plantAt, stoneAt, readyPlace, start } from './rules/road.ts'
+import { advance, apply, greenHit, plantAt, stoneAt, start } from './rules/road.ts'
 import type { Order } from './rules/road.ts'
 import { tuning as t } from './tuning.ts'
-import { sample, placeAt } from './rules/bed.ts'
+import { fit } from './rules/paving.ts'
+import { sample, heapIndex, inside, span } from './rules/bed.ts'
 import type { Point } from './rules/bed.ts'
 import { earth } from './view/work.ts'
-import { drawTile, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
+import { drawGround, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
 import { cues, sound, unlockSound } from './view/feedback.ts'
-import { completed, hud } from './view/hud.ts'
+import { hud } from './view/hud.ts'
 import './style.css'
 
 const canvas = document.querySelector('canvas')!
@@ -38,41 +39,24 @@ const material = new StandardMaterial('plain', scene)
 material.specularColor = Color3.Black()
 const road = start(t.seed)
 landscape(material)
-const tiles = road.tiles.map((_, i) => drawTile(material, road, i))
+const ground = Array.from(road.bed.revisions, (_, i) => drawGround(material, road, i))
 const rocks = new Map(road.boulders.map(b => [b.first, drawRock(material, b)]))
 const pose = hands(camera, material)
 
 const effects = earth(material, camera)
-const feedback = cues(material, tiles, road)
-const progress = tiles.map(() => new Set<number>())
-const drawn = tiles.map(() => 0)
-function refresh() {
-  // Boundary normals also read one row on either side of the join.
-  const redraw = new Set<number>()
-  for (const [id, tile] of road.tiles.entries()) {
-    if (tile.revision === drawn[id]) continue
-    drawn[id] = tile.revision
-    for (let i = id - 1; i <= id + 1; i++) if (tiles[i]) redraw.add(i)
-  }
-  for (const id of redraw) {
-    for (const mesh of tiles[id]) mesh.dispose()
-    tiles[id] = drawTile(material, road, id)
-    for (const mesh of tiles[id]) mesh.computeWorldMatrix(true)
-  }
+const feedback = cues(material, road)
+const drawn = road.bed.revisions.slice()
+road.heaps.forEach((volume,i) => { if (volume) effects.finishHeap(i,volume) })
+function refresh(z?: number) {
+  road.bed.revisions.forEach((revision, i) => {
+    if (revision === drawn[i] && (z === undefined || Math.floor(z / span) !== i)) return
+    drawn[i] = revision
+    for (const mesh of ground[i]) mesh.dispose()
+    ground[i] = drawGround(material,road,i)
+    for (const mesh of ground[i]) mesh.computeWorldMatrix(true)
+  })
 }
-function announce(now: number) {
-  for (const [id, tile] of road.tiles.entries()) {
-    readings(tile).forEach((done, step) => {
-      if (!done || progress[id].has(step)) return
-      progress[id].add(step)
-      if (step === 1) effects.finishHeap(id, tile.bed.removed)
-      feedback.flash(id, now)
-      sound('finish')
-      completed(id, step, now, finished(road) === road.tiles.length)
-    })
-  }
-}
-const loose = new Map<number, ReturnType<typeof drawLoose>>()
+const loose = new Map(road.loose.map(s => [s.id, drawLoose(material,s)]))
 const keys = new Set<string>()
 let tool = tools[0] as typeof tools[number]
 // Chromium logs a security error even when a sandbox denial is caught.
@@ -86,8 +70,8 @@ const charge = new Charge()
 let jolt = -Infinity
 let readyPose = 0
 type Stroke = {
-  glance?: boolean, obstacle?: number, holdMs: number, hard: boolean, contact?: Vector3,
-  tool: 'spade' | 'rammer' | 'pick', start: number, landed: boolean, tile: number, point: Point, distance: number
+  glance?: boolean, obstacle?: ReturnType<typeof drawLoose>, holdMs: number, hard: boolean, contact?: Vector3,
+  tool: 'spade' | 'rammer' | 'pick', start: number, landed: boolean, first?: number, point: Point, distance: number
 }
 let stroke: Stroke | undefined
 let lastSwing = -Infinity
@@ -107,29 +91,20 @@ function aim() {
   let target: Target | undefined = hit?.pickedMesh?.metadata ?? undefined
   const position = hit?.pickedPoint
   const point = position ? { x: position.x, y: position.y, z: position.z } : undefined
-  if (point && target && Math.abs(point.x) <= t.width / 2 && point.z >= 0 && point.z < t.length * t.tiles) {
-    const id = target.tile >= 0 ? target.tile : Math.floor(point.z / t.length)
-    const local = { x: point.x, z: point.z - id * t.length }
-    if (tool === 'hands' && road.held !== null) {
-      const index = placeAt(local)
-      const kind = road.tiles[id].slots[index] !== null ? 'paved' : readyPlace(road, id, index) ? 'slot' : 'ground'
-      target = { tile: id, kind, index }
-    } else if (target.kind === 'loose') target = { ...target, tile: id }
-  }
   const distance = hit?.distance ?? Infinity
   const nearFeet = !!point && point.y < t.eye && distance <= t.reach &&
     Math.hypot(point.x - camera.position.x, point.z - camera.position.z) <= t.placeRadius
-  return { target, point, distance, inReach: distance <= t.reach, nearFeet,
+  const offer = point && inside(point) && tool === 'hands' && road.held !== null && distance <= t.reach ? fit(road,point) : undefined
+  return { offer, target, point, distance, inReach: distance <= t.reach, nearFeet,
     mesh: hit?.pickedMesh, position }
 }
 
 function work(order: Order) {
-  const count = road.loose.length
+  const removed = order.tool === 'hands' && order.target === 'paved'
+    ? road.paving.find(p => p.id === order.id) : undefined
   if (!apply(road, order)) return false
-  if (road.loose.length > count) {
-    const stone = road.loose.at(-1)!
+  for (const stone of road.loose) if (!loose.has(stone.id))
     loose.set(stone.id, drawLoose(material, stone))
-  }
   if (order.tool === 'pick') {
     const id = order.first
     rocks.get(id)?.dispose()
@@ -143,7 +118,12 @@ function work(order: Order) {
     loose.get(order.id)?.dispose()
     loose.delete(order.id)
   }
-  refresh()
+  if (order.tool === 'hands' && order.target === 'pave') {
+    const p = road.paving.at(-1)!
+    refresh(p.z)
+    sound('pave')
+    effects.dust(lastSwing, new Vector3(p.x,0.05,p.z),false)
+  } else refresh(order.tool === 'billhook' ? road.plants[order.clump].z : removed?.z)
   return true
 }
 
@@ -151,52 +131,49 @@ function begin(now: number, hit: ReturnType<typeof aim>, holdMs = 0) {
   const { target, inReach, point, distance } = hit
   if (stroke || !target || !point || !inReach) return
   if (tool === 'pick' && target.kind === 'boulder' && now >= road.ready.pick) {
-    stroke = { tool, tile: target.index, start: now, distance, point, contact: hit.position!,
+    stroke = { tool, first: target.index, start: now, distance, point, contact: hit.position!,
       landed: false, hard: false, holdMs: 0 }
     return
   }
   if (tool !== 'spade' && tool !== 'rammer') return
-  const tile = target.tile
-  if (now < road.ready[tool] || tile < 0 || target.kind === 'paved') return
-  const local = { x: clamp(point.x, -t.width / 2, t.width / 2), z: clamp(point.z - tile * t.length, 0, t.length) }
-  const root = target.kind === 'clump' ? target.index : plantAt(road.tiles[tile], local)
-  const stone = tool === 'rammer' ? (target.kind === 'loose' || target.kind === 'exposed'
-    ? target.index : stoneAt(road, tile, local)?.id) : undefined
-  const glance = root >= 0 && stone === undefined
-  stroke = { tool, tile, holdMs, hard: tool === 'rammer' && greenHit(road, holdMs), start: now,
-    distance, landed: false, point: local, glance, obstacle: glance ? root : stone }
+  if (now < road.ready[tool] || !inside(point) || target.kind === 'paved') return
+  const root = target.kind === 'clump' ? target.index : plantAt(road, point)
+  const stone = target.kind === 'loose' || target.kind === 'exposed' ? target.index : stoneAt(road,point)?.id
+  const obstacle = root >= 0 ? ground.flat().find(m => m.metadata.kind === 'clump' && m.metadata.index === root)
+    : stone === undefined ? undefined : loose.get(stone) ??
+      ground.flat().find(m => m.metadata.kind === 'exposed' && m.metadata.index === stone)
+  stroke = { tool, holdMs, hard: tool === 'rammer' && greenHit(road, holdMs), start: now,
+    distance, landed: false, point, glance: !!obstacle, obstacle }
 }
 
 function land(action: Stroke, now: number) {
-  const { tile, point, tool, start } = action
+  const { point, tool, start } = action
   action.landed = true
   if (tool === 'pick') {
-    if (work({ tool, first: tile, timeMs: start })) {
+    if (work({ tool, first: action.first!, timeMs: start })) {
       sound('chip')
       effects.dust(now, action.contact!, false, true)
     }
     return
   }
-  if (action.obstacle !== undefined) {
-    const kind = action.glance ? 'clump' : 'exposed'
-    const mesh = tiles[tile].find(m => m.metadata.kind === kind && m.metadata.index === action.obstacle)
-      ?? loose.get(action.obstacle)
-    if (mesh) feedback.knock(mesh, now)
-    if (!action.glance) sound('knock')
+  if (action.obstacle) {
+    feedback.knock(action.obstacle, now)
+    if (action.obstacle.metadata.kind !== 'clump') sound('knock')
     return
   }
-  const bed = road.tiles[tile].bed
-  const before = tool === 'spade' ? road.tiles.map(t => t.bed.removed) : null
-  const at = new Vector3(point.x, bed.heights[sample(point)], point.z + tile * t.length)
-  if (!work({ tool, tile, point, timeMs: start, holdMs: action.holdMs })) return
-  if (before) {
-    for (const [id, volume] of before.entries()) {
-      const removed = road.tiles[id].bed.removed
-      if (removed > volume) effects.toss(start, id, removed, removed - volume)
-    }
-  } else {
-    at.y = bed.heights[sample(point)]
-    effects.dust(now, at, action.hard)
+  const i = sample(point), heap = heapIndex(point.z)
+  const before = road.heaps[heap]
+  const hard = tool === 'spade' ? road.bed.depth[i] >= t.firmDepth : road.bed.firmness[i] === 1
+  const moved = work({ tool, point, timeMs: start, holdMs: action.holdMs })
+  if (hard || !moved) {
+    action.glance = true
+    sound(tool === 'spade' ? 'chip' : 'knock')
+  }
+  if (tool === 'spade') {
+    const volume = road.heaps[heap]
+    if (volume > before) effects.toss(start, heap, volume, volume - before)
+  } else if (!action.glance) {
+    effects.dust(now, new Vector3(point.x, road.bed.heights[i], point.z), action.hard)
     if (action.hard) jolt = now
     sound(action.hard ? 'hard' : 'ordinary')
   }
@@ -269,12 +246,11 @@ canvas.addEventListener('pointerdown', async e => {
     pressing = true
     begin(now, hit)
   }
-  if (tool === 'rammer' && !stroke && inReach && target && target.tile >= 0 &&
+  if (tool === 'rammer' && !stroke && inReach && target && point && inside(point) &&
       target.kind !== 'paved' && now >= road.ready.rammer) charge.press(now)
   if (tool === 'hands' && road.held !== null) {
-    if (target && inReach && target.tile >= 0 && target.kind !== 'paved') {
-      const { tile, index } = target
-      if (!work({ tile, tool, target: 'slot', index })) feedback.reject(road.tiles[tile].bed, tile, index, now)
+    if (hit.offer && point) {
+      work({ tool, target: 'pave', point })
       return
     }
     const ray = camera.getForwardRay(camera.maxZ)
@@ -283,11 +259,11 @@ canvas.addEventListener('pointerdown', async e => {
     return
   }
   if (!target || !inReach || !point) return
-  const { tile, kind, index } = target
-  if ((tool === 'billhook' || tool === 'hands') && kind === 'clump') work({ tile, tool: 'billhook', clump: index })
+  const { kind, index } = target
+  if ((tool === 'billhook' || tool === 'hands') && kind === 'clump') work({ tool: 'billhook', clump: index })
   if (tool !== 'hands') return
-  if (kind === 'loose') work({ tool, target: kind, id: index })
-  if (kind === 'exposed') work({ tool, target: kind, tile, id: index })
+  if (kind === 'loose' || kind === 'paved') work({ tool, target: kind, id: index })
+  if (kind === 'exposed' && hit.mesh) feedback.knock(hit.mesh as ReturnType<typeof drawLoose>, now)
 })
 window.addEventListener('pointerup', e => {
   if (e.button === 2) drag = undefined
@@ -307,8 +283,9 @@ function walk(seconds: number) {
   const cos = Math.cos(camera.rotation.y), sin = Math.sin(camera.rotation.y)
   const p = camera.position
   p.x = clamp(p.x + distance * (side * cos + forward * sin), -t.walkX, t.walkX)
-  p.z = clamp(p.z + distance * (forward * cos - side * sin), t.walkStart, t.tiles * t.length + t.walkPast)
+  p.z = clamp(p.z + distance * (forward * cos - side * sin), t.walkStart, t.length + t.walkPast)
   outsideRocks(p, road.boulders)
+  feedback.step(p,camera.rotation.y)
 }
 
 window.addEventListener('resize', () => engine.resize())
@@ -318,7 +295,6 @@ engine.runRenderLoop(() => {
   const dt = Math.min(t.maxFrameMs, now - previous)
   feedback.restore()
   advance(road, now - previous)
-  refresh()
   previous = now
   for (const stone of road.loose) moveLoose(loose.get(stone.id)!, stone)
   walk(dt / 1000)
@@ -334,10 +310,9 @@ engine.runRenderLoop(() => {
   if (pressing && !stroke) begin(now, hit)
   const holding = charge.age(now)
   effects.animate(now)
-  announce(now)
-  const cue = hud(road, tool, hit.target, hit.inReach, locked(), fallback, now, holding, hit.nearFeet)
+  const cue = hud(road, tool, hit.target, hit.inReach, locked(), fallback, !!hit.offer, holding, hit.nearFeet)
   feedback.update(now, cue.highlight ? hit.mesh as ReturnType<typeof drawLoose> : undefined,
-    cue.mark ? hit.position ?? undefined : undefined)
+    cue.mark ? hit.position ?? undefined : undefined, hit.offer)
   const ready = cue.ready || !!stroke || holding !== undefined ? 1 : 0
   readyPose += clamp(ready - readyPose, -dt / t.poseMs, dt / t.poseMs)
   pose(tool, road.held, readyPose, swingAt(now - lastSwing), stroke && { ...stroke, age: now - stroke.start }, holding)

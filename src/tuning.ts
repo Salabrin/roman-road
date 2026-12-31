@@ -10,7 +10,6 @@ export const tuning = {
   ],
   plantMargin: 0.55,
   rootRadius: 0.62,
-
   plantGap: 1,
   scatterAttempts: 128,
   stoneMargin: 0.43,

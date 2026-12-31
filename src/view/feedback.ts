@@ -3,8 +3,8 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Road } from '../rules/road.ts'
 import { surfaceHeight } from './surface.ts'
-import { cells, places } from '../rules/bed.ts'
-import type { Bed } from '../rules/bed.ts'
+import { pavedAt, type fit } from '../rules/paving.ts'
+import { inside, sample } from '../rules/bed.ts'
 import { tuning as t } from '../tuning.ts'
 import { box, shape } from './shapes.ts'
 
@@ -17,30 +17,30 @@ export function unlockSound() {
   if (audio.state === 'suspended') void audio.resume()
 }
 
-export function sound(kind: 'finish' | 'hard' | 'ordinary' | 'chip' | 'knock') {
+export function sound(kind: 'pave' | 'hard' | 'ordinary' | 'chip' | 'knock') {
   if (!audio) return
   const start = audio.currentTime
   const source = audio.createOscillator()
   const gain = audio.createGain()
-  const finish = kind === 'finish', hard = kind === 'hard'
-  const duration = finish ? 0.29 : hard ? 0.21 : 0.13
-  source.type = kind === 'knock' ? 'square' : finish ? 'sine' : 'triangle'
+  const pave = kind === 'pave', hard = kind === 'hard'
+  const duration = pave ? 0.29 : hard ? 0.21 : 0.13
+  source.type = kind === 'knock' ? 'square' : pave ? 'sine' : 'triangle'
   const chip = kind === 'chip'
-  source.frequency.setValueAtTime(kind === 'knock' ? 680 : chip ? 1260 : finish ? 540 : hard ? 112 : 184, start)
-  source.frequency.exponentialRampToValueAtTime(kind === 'knock' ? 170 : chip ? 348 : finish ? 1180 : hard ? 39 : 88, start + duration * 0.55)
+  source.frequency.setValueAtTime(kind === 'knock' ? 680 : chip ? 1260 : pave ? 98 : hard ? 112 : 184, start)
+  source.frequency.exponentialRampToValueAtTime(kind === 'knock' ? 170 : chip ? 348 : pave ? 32 : hard ? 39 : 88, start + duration * 0.55)
   gain.gain.setValueAtTime(0, start)
-  gain.gain.linearRampToValueAtTime(finish ? 0.12 : hard ? 0.44 : 0.22, start + 0.005)
+  gain.gain.linearRampToValueAtTime(pave ? 0.45 : hard ? 0.44 : 0.22, start + 0.005)
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
   source.connect(gain).connect(audio.destination)
   source.start(start)
   source.stop(start + duration)
 }
 
-export function cues(plain: StandardMaterial, tiles: Mesh[][], road: Road) {
+export function cues(plain: StandardMaterial, road: Road) {
   // These stand-ins use baked vertex colours. Keep the original values
   // intact so the end of a highlight cannot leave a tint on the ground.
   const originals = new WeakMap<Mesh, Float32Array>()
-  function tint(mesh: Mesh, strength: number, flash = false) {
+  function tint(mesh: Mesh, strength: number) {
     if (mesh.isDisposed()) return
     let base = originals.get(mesh)
     if (!base) {
@@ -48,12 +48,8 @@ export function cues(plain: StandardMaterial, tiles: Mesh[][], road: Road) {
       originals.set(mesh, base)
     }
     const colors = mesh.getVerticesData('color')!
-    const xyz = flash && mesh.name === 'bed' ? mesh.getVerticesData('position') : null
     for (let i = 0; i < colors.length; i += 4) {
-      // Pulse the lip without washing out relief on the working surface.
-      const j = i * 3 / 4
-      const rim = xyz && (Math.abs(xyz[j]) > t.width / 2 - 0.14 || Math.abs(xyz[j + 2] - (mesh.metadata.tile + 0.5) * t.length) > t.length / 2 - 0.14)
-      const light = xyz && !rim ? strength * 0.23 : strength
+      const light = strength
       colors[i] = base[i] + 0.96 * light
       colors[i + 1] = base[i + 1] + 0.68 * light
       colors[i + 2] = base[i + 2] + 0.24 * light
@@ -72,61 +68,97 @@ export function cues(plain: StandardMaterial, tiles: Mesh[][], road: Road) {
   function project(point: Vector3) {
     for (let i = 0; i < projected.length; i += 3) {
       const x = Math.max(-t.width / 2, Math.min(t.width / 2, point.x + offsets[i]))
-      const z = Math.max(0, Math.min(t.length * t.tiles, point.z + offsets[i + 2]))
+      const z = Math.max(0, Math.min(t.length, point.z + offsets[i + 2]))
       projected[i] = x
       projected[i + 1] = surfaceHeight(road, x, z) + 0.044 + offsets[i + 1]
       projected[i + 2] = z
     }
     mark.updateVerticesData('position', projected, true)
   }
-  const flashes = new Map<number, number>()
   let last: Mesh | undefined
-  function flash(id: number, now: number) {
-    flashes.set(id, now)
-  }
   // Refusals move only the stand-ins. Restore a jumping stone before
   // reading its next physics pose, including on a sleeping pile.
-  let bump: { mesh: Mesh, start: number, lift: number } | undefined
+  let bump: { mesh: Mesh, start: number, lift: number, tilt: number } | undefined
   function restore() {
     if (!bump) return
     bump.mesh.position.y -= bump.lift
-    bump.mesh.rotation.z = 0
+    bump.mesh.rotation.z = bump.tilt
     bump.lift = 0
   }
   function knock(mesh: Mesh, start: number) {
     restore()
-    bump = { mesh, start, lift: 0 }
+    bump = { mesh, start, lift: 0, tilt: mesh.rotation.z }
   }
 
-  let patch: { mesh: Mesh, start: number } | undefined
-  function reject(bed: Bed, tile: number, index: number, start: number) {
-    patch?.mesh.dispose()
-    // Kick up clods from the actual unready samples inside this place.
-    const fragments = places[index].filter(i => bed.soil[i] > -t.depth || bed.firmness[i] < 1)
-    const samples = fragments.length ? fragments : places[index]
-    const bits = samples.slice().sort((a, b) => Math.sin(a * a * 17) - Math.sin(b * b * 17)).slice(0, 36)
-    const mesh = shape(plain, ...bits.map(i => {
-      const size = 0.125 + 0.055 * Math.cos(i)
-      return box(bed.soil[i] > -t.depth ? '#bf6735' : '#ffc87e',
-        cells[i].x, bed.heights[i] + size / 2, cells[i].z + tile * t.length,
-        size, size * 0.74, size * 1.2, Math.sin(i), Math.cos(i))
-    }))
-    patch = { mesh, start }
+  // Two narrow ribbons with identical projected footprints. Depth testing
+  // against a steep cut must not make a valid solid line appear broken.
+  function outline(valid: boolean) {
+    const pieces = []
+    const color = valid ? '#29e4a0' : '#fa683b'
+    const n = 48
+    for (let i = 0; i < n; i++) if (valid || i % 6 < 4) {
+      const u = (i + 0.5) / n - 0.5
+      for (const side of [-1, 1]) {
+        pieces.push(box(color, u*t.paverWidth, 0, side*t.paverLength/2, t.paverWidth/n, 0.012, 0.043))
+        pieces.push(box(color, side*t.paverWidth/2, 0, u*t.paverLength, 0.043, 0.012, t.paverLength/n))
+      }
+    }
+    const mesh = shape(plain, ...pieces)
+    mesh.renderingGroupId = 1
+    const offsets = mesh.getVerticesData('position')!
+    const xyz = new Float32Array(offsets.length)
+    mesh.setVerticesData('position', xyz, true)
+    return (where?: ReturnType<typeof fit>) => {
+      mesh.setEnabled(!!where)
+      if (!where) return
+      for (let i=0;i<xyz.length;i+=3) {
+        const x = xyz[i] = where.x + offsets[i], z = xyz[i+2] = where.z + offsets[i+2]
+        // Sample inside the footprint, even when the stroke straddles
+        // the lip of the excavated road at a flush edge.
+        const sx = where.x + Math.max(-t.paverWidth/2+0.001,Math.min(t.paverWidth/2-0.001,offsets[i]))
+        const sz = where.z + Math.max(-t.paverLength/2+0.001,Math.min(t.paverLength/2-0.001,offsets[i+2]))
+        xyz[i+1] = surfaceHeight(road,sx,sz) + 0.03 + offsets[i+1]
+      }
+      mesh.updateVerticesData('position',xyz,true)
+    }
   }
-  function update(now: number, focus?: Mesh, point?: Vector3) {
+  const solid = outline(true), dashed = outline(false)
+  const tracks: Mesh[] = []
+  let foot = 1, lastStep: Vector3 | undefined
+  function step(at: Vector3, yaw: number) {
+    if (lastStep && Math.hypot(at.x-lastStep.x, at.z-lastStep.z) < 0.54) return
+    lastStep = at.clone()
+    foot *= -1
+    const x = at.x + foot*0.1*Math.cos(yaw), z = at.z - foot*0.1*Math.sin(yaw)
+    if (!inside({x,z}) || pavedAt(road,{x,z})) return
+    const i = sample({x,z})
+    if (road.bed.firmness[i] === 1) return
+    const ink = road.bed.depth[i] === t.firmDepth ? '#ba975c' : '#60351e'
+    const print = shape(plain, box(ink,0,0,0.05,0.108,0.009,0.14), box(ink,0,0,-0.08,0.083,0.009,0.085))
+    print.position.set(x,surfaceHeight(road,x,z)+0.012,z)
+    print.rotation.y = yaw
+    tracks.push(print)
+    if (tracks.length > 16) tracks.shift()!.dispose()
+  }
+  function update(now: number, focus?: Mesh, point?: Vector3, offer?: ReturnType<typeof fit>) {
+    solid(offer?.reason ? undefined : offer)
+    dashed(offer?.reason ? offer : undefined)
+    for (const mesh of tracks.slice()) {
+      const {x,y,z} = mesh.position
+      if (Math.abs(surfaceHeight(road,x,z)+0.012-y)>0.001 || pavedAt(road,mesh.position)) {
+        mesh.dispose()
+        tracks.splice(tracks.indexOf(mesh),1)
+      }
+    }
     if (bump) {
       const p = (now - bump.start) / t.refusalMs
       if (p >= 1 || bump.mesh.isDisposed()) bump = undefined
-      else if (bump.mesh.metadata.kind === 'clump') bump.mesh.rotation.z = 0.49 * Math.sin(5 * Math.PI * p) * (1 - p)
+      else if (bump.mesh.metadata.kind === 'clump' || bump.mesh.metadata.kind === 'exposed')
+        bump.mesh.rotation.z = bump.tilt + (bump.mesh.metadata.kind === 'clump' ? 0.49 : 0.15) * Math.sin(5 * Math.PI * p) * (1 - p)
       else {
         bump.lift = 0.24 * Math.sin(Math.PI * p)
         bump.mesh.position.y += bump.lift
       }
-    }
-    if (patch) {
-      const p = (now - patch.start) / t.refusalMs
-      patch.mesh.position.y = 0.08 * Math.sin(Math.PI * p)
-      if (p >= 1) { patch.mesh.dispose(); patch = undefined }
     }
     if (last !== focus) {
       if (last) tint(last, 0)
@@ -135,12 +167,6 @@ export function cues(plain: StandardMaterial, tiles: Mesh[][], road: Road) {
     }
     mark.setEnabled(!!point)
     if (point) project(point)
-    for (const [id, start] of flashes) {
-      const p = Math.min(1, (now - start) / t.flashMs)
-      const light = p === 1 ? 0 : 0.7 * Math.sin(Math.PI * Math.sqrt(p))
-      for (const mesh of tiles[id]) if (mesh !== focus) tint(mesh, light, true)
-      if (p === 1) flashes.delete(id)
-    }
   }
-  return { flash, update, restore, knock, reject }
+  return { update, restore, knock, step }
 }

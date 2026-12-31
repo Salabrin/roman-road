@@ -11,5 +11,5 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["src", "tests", "scripts/stretch.ts"]
+  "include": ["src", "tests", "scripts/*.ts"]
 }

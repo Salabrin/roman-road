@@ -1,28 +1,27 @@
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { cells, stride } from '../rules/bed.ts'
+import { cells, rows, step, stride } from '../rules/bed.ts'
 import type { Road } from '../rules/road.ts'
 import { tuning as t } from '../tuning.ts'
 
 // The ends and verges already have vertical faces. Interior joins need
 // only the same row of vertices in each mesh, with matching normals.
 const indices: number[] = []
-for (let row = 0; row < t.along; row++) {
+for (let row = 0; row < rows; row++) {
   for (let col = 0; col < t.across; col++) {
     const i = row * stride + col
     indices.push(i, i + 1, i + stride, i + 1, i + stride + 1, i + stride)
   }
 }
 
-const step = t.length / t.along
-const last = t.tiles * t.along
+const last = t.along
 function height(road: Road, col: number, row: number) {
-  const tile = Math.min(t.tiles - 1, Math.floor(row / t.along))
-  return road.tiles[tile].bed.heights[(row - tile * t.along) * stride + col]
+  return road.bed.heights[row * stride + col]
 }
 
 // Project the contact marks onto the same two triangles as the ground.
 export function surfaceHeight(road: Road, x: number, z: number) {
+  if (Math.abs(x) > t.width / 2 || z < 0 || z > t.length) return 0
   const u = (x / t.width + 0.5) * t.across, v = z / step
   const col = Math.min(t.across - 1, Math.floor(u)), row = Math.min(last - 1, Math.floor(v))
   const dx = u - col, dz = v - row
@@ -34,15 +33,16 @@ export function surfaceHeight(road: Road, x: number, z: number) {
 export function surface(material: StandardMaterial, road: Road, id: number) {
   const mesh = new Mesh('bed', material.getScene())
   mesh.material = material
-  const bed = road.tiles[id].bed
-  const grass = road.tiles[id].plants.some(p => p.cuts)
-  const xyz = new Float32Array(cells.length * 3)
+  const bed = road.bed
+  const count = stride * (rows + 1)
+  const xyz = new Float32Array(count * 3)
   const normals = new Float32Array(xyz.length)
-  const colors = new Float32Array(cells.length * 4)
-  for (let i = 0; i < cells.length; i++) {
-    const col = i % stride, row = id * t.along + Math.floor(i / stride)
-    xyz[3 * i] = cells[i].x
-    xyz[3 * i + 1] = bed.heights[i]
+  const colors = new Float32Array(count * 4)
+  for (let i = 0; i < count; i++) {
+    const col = i % stride, row = id * rows + Math.floor(i / stride)
+    const k = id * rows * stride + i
+    xyz[3 * i] = cells[k].x
+    xyz[3 * i + 1] = bed.heights[k]
     xyz[3 * i + 2] = row * step
 
     const l = Math.max(0, col - 1), r = Math.min(t.across, col + 1)
@@ -54,18 +54,11 @@ export function surface(material: StandardMaterial, road: Road, id: number) {
     normals[3 * i + 1] = 1 / length
     normals[3 * i + 2] = nz / length
 
-    const depth = Math.min(1, -bed.soil[i] / t.depth)
-    const packed = bed.firmness[i]
-    const hollow = Math.max(0, Math.min(1, (-bed.soil[i] - t.depth) / t.looseRelief))
-    const loose = packed < 1 ? 1 - 0.42 * packed : 0
-    const sample = row * stride + col
-    const grain = 0.06 * Math.sin(road.tiles[0].bed.phase + sample * 37.5 + sample ** 2 * 0.19)
-    const shade = 1 - 0.45 * hollow - depth * (0.045 + grain)
-    const light = Math.min(1.24, Math.max(0.68, 1 + (0.85 * nx - 0.54 * nz) / length))
-    const turf = grass && !depth && !packed
-    colors[4 * i] = light * (turf ? 0.66 : (0.76 + depth * 0.27) * shade * loose + 0.245 * (1 - loose))
-    colors[4 * i + 1] = light * (turf ? 0.76 : (0.43 + depth * 0.36) * shade * loose + 0.145 * (1 - loose))
-    colors[4 * i + 2] = light * (turf ? 0.34 : (0.21 + depth * 0.26) * shade * loose + 0.095 * (1 - loose))
+    const pale = bed.depth[k] >= t.firmDepth
+    const light = (1 - 0.14 * bed.firmness[k]) * Math.min(1.16, Math.max(0.71, 1 + (0.52 * nx - 0.39 * nz) / length))
+    colors[4*i] = (pale ? 1 : 0.52 + bed.depth[k] * 0.5) * light
+    colors[4*i+1] = (pale ? 0.85 : 0.28 + bed.depth[k] * 0.35) * light
+    colors[4*i+2] = (pale ? 0.57 : 0.15 + bed.depth[k] * 0.16) * light
     colors[4 * i + 3] = 1
   }
   mesh.setVerticesData('position', xyz)

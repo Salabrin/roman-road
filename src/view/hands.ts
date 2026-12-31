@@ -16,10 +16,11 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
   const skin = '#dc9666', cuff = '#913f31', wood = '#945731', iron = '#586478', edge = '#ced7da'
   function hand(side: number) {
     const mesh = shape(material,
-      box(cuff, 0.045 * side, -0.09, -0.08, 0.125, 0.23, 0.13, 0.43 * side, 0.64),
+      box(cuff, 0.086 * side, -0.18, -0.15, 0.125, 0.46, 0.13, 0.43 * side, 0.64),
       box('#ddaa55', 0.018 * side, -0.045, -0.025, 0.13, 0.036, 0.136, 0.43 * side, 0.64),
       box(skin, 0, 0.026, 0, 0.134, 0.13, 0.13, 0.26 * side),
       box('#f5af7a', -0.05 * side, 0.047, -0.052, 0.061, 0.085, 0.052, -0.55 * side))
+    mesh.name = 'hand'
     mesh.parent = grip
     return mesh
   }
@@ -60,7 +61,8 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
   const sleeves = grips.map(() => shape(material,
     box(cuff, 0, 0, -0.04, 0.134, 0.13, 0.92),
     box('#ddaa55', 0, 0, 0.415, 0.138, 0.137, 0.048)))
-  const stones = Array.from({ length: t.slots }, (_, i) =>
+  for (const sleeve of sleeves) sleeve.name = 'sleeve'
+  const stones = Array.from({ length: 3 }, (_, i) =>
     shape(material, box(rockColor(i), 0, -0.34, 0.83, 0.53, 0.16, 0.32)))
   for (const mesh of [left, right, billhook, pole, blade, pick, rammer, ...sleeves, ...grips, ...stones]) {
     mesh.parent = grip
@@ -89,7 +91,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     left.setEnabled(!long)
     right.setEnabled(!long)
     for (const part of [...sleeves, ...grips]) part.setEnabled(long)
-    stones.forEach((stone, i) => stone.setEnabled(bare && held !== null && held % t.slots === i))
+    stones.forEach((stone, i) => stone.setEnabled(bare && held !== null && held % 3 === i))
     if (long) {
       grip.position.set(0, -low, 0)
       const head = digging ? blade : mining ? pick : rammer
@@ -143,6 +145,9 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
           if (age < rise) tip.copyFrom(Vector3.Lerp(start, raised, ease(age / rise)))
           else if (age <= strike) tip.copyFrom(Vector3.Lerp(raised, contact, ((age - rise) / (strike - rise)) ** 2))
           else tip.copyFrom(Vector3.Lerp(contact, rest, ease((age - strike) / (beat - strike))))
+          if (action.glance && age > strike) {
+            tip.y += 0.37 * Math.sin(Math.PI * (age - strike) / (beat - strike))
+          }
           handle.y += 0.34 * (tip.y - rest.y)
         }
         handle.x -= 0.07 * (1 - tip.x / rest.x)

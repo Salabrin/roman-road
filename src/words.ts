@@ -1,11 +1,11 @@
 import type { Tool } from './content.ts'
 
 export const words = {
-  title: 'Roman Road · One tile at a time',
-  stamp: 'Stage 1 · 10',
+  title: 'Roman Road',
+  stamp: 'Stage 1 · 11',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   carried: 'Hands · Stone',
-  finished: (count: number, total: number) => `${count} / ${total} tiles`,
+  finished: (count: number, total: number) => `${Number(count.toFixed(1))} / ${total} m`,
   look: 'Click to look   ·   WASD to walk   ·   1–5 or wheel for tools',
   drag: 'Hold right mouse to look   ·   WASD to walk   ·   1–5 or wheel for tools',
   mine: 'Hold to mine',
@@ -17,9 +17,7 @@ export const words = {
   dig: 'Dig  ·  Hold to dig',
   toss: 'Click to toss  ·  Look down to set down',
   place: 'Click to set down',
-  tile: (n: number) => 'Tile ' + n,
-  steps: ['Clear', 'Dig', 'Ram', 'Lay stone'],
-  notices: ['Cleared.', 'Dug.', 'Rammed.', 'Paved.'],
-  slot: 'Click an empty slot to pave',
+  teach: 'Brown means dig, pale and lumpy means ram, pale and flat means pave.',
+  wider: 'Make the window wider.',
   complete: 'The road is finished.',
 }

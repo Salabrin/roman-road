@@ -1,4 +1,4 @@
-import { heapScale } from '../rules/bed.ts'
+import { heapScale, heapZ } from '../rules/bed.ts'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -12,8 +12,8 @@ const smooth = (x: number) => x * x * (3 - 2 * x)
 export function earth(material: StandardMaterial, camera: FreeCamera) {
   const heaps = new Map<number, Mesh>()
   const flights: { start: number, duration: number, bits: Mesh[], update: (p: number) => void }[] = []
-  function heap(tile: number) {
-    let mesh = heaps.get(tile)
+  function heap(index: number) {
+    let mesh = heaps.get(index)
     if (!mesh) {
       const w = t.heapWidth, h = t.heapHeight
       mesh = shape(material,
@@ -21,18 +21,18 @@ export function earth(material: StandardMaterial, camera: FreeCamera) {
         taper('#b26336', -0.04, h * 0.63, 0, w * 0.68, w * 0.24, h * 0.4),
         taper('#c47a45', -0.06, h * 0.88, 0.04, w * 0.3, w * 0.11, h * 0.2),
         taper('#a7552b', w * 0.21, h * 0.21, w * 0.19, w * 0.51, w * 0.19, h * 0.42))
-      mesh.position.set(t.heapX, 0, (tile + 0.5) * t.length)
+      mesh.position.set(t.heapX, 0, heapZ(index))
       mesh.scaling.setAll(0)
-      heaps.set(tile, mesh)
+      heaps.set(index, mesh)
     }
     return mesh
   }
-  function toss(start: number, tile: number, volume: number, amount: number) {
-    const pile = heap(tile)
-    const capacity = t.width * t.length * (t.depth + t.looseRelief)
+  function toss(start: number, index: number, volume: number, amount: number) {
+    const pile = heap(index)
+    const capacity = Math.PI * t.digCore ** 2 * t.bite
     const scale = heapScale(volume)
     let from: Vector3 | undefined
-    const size = t.clodSize * Math.min(1, Math.cbrt(amount / (capacity / t.slots)))
+    const size = t.clodSize * Math.min(1, Math.cbrt(amount / capacity))
     const bits = Array.from({ length: t.clods }, (_, i) =>
       shape(material, box(i % 2 ? '#82412a' : '#b56632', 0, 0, 0, size, size, size)))
     flights.push({ start: start + t.castMs, duration: t.throwMs, bits, update(p) {
@@ -76,8 +76,8 @@ export function earth(material: StandardMaterial, camera: FreeCamera) {
       flights.splice(i, 1)
     }
   }
-  function finishHeap(tile: number, volume: number) {
-    heap(tile).scaling.setAll(heapScale(volume))
+  function finishHeap(index: number, volume: number) {
+    heap(index).scaling.setAll(heapScale(volume))
   }
   return { toss, dust, animate, finishHeap }
 }

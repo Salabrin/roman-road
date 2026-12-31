@@ -465,3 +465,30 @@ test('a loose stone masks both tools until lifted and repeated digging leaves th
   for(let i=0;i<10;i++) apply(r,dig(i*t.strokeMs,p))
   patch(p,0.5,0.5,i => expect(r.bed.depth[i]).toBe(t.firmDepth))
 })
+
+test('a slightly offset independent row can be lifted and reconnected without overlap', () => {
+  const r = start(42), bot = player(r)
+  bot.prepare(0,9)
+  bot.lay({x:0,z:0.9})
+  bot.lay({x:0,z:4.49984})
+  expect(fit(r,{x:0,z:2.7}).reason).toBe('overlap')
+  const id = r.paving[1].id
+  play(r,[{tool:'hands',target:'paved',id},pave({x:0,z:2.7})])
+  bot.lay({x:0,z:4.49984})
+  expect(r.paving[1].id).toBe(id)
+  expect(r.paving[2].z).toBeCloseTo(4.5)
+})
+
+test('every order and fixed step replays the same excavations, supply, piles and free placements', () => {
+  function run() {
+    const r = start(42), bot = player(r,true)
+    bot.prepare(0,9)
+    bot.pave(0,9,true)
+    bot.mine()
+    advance(r,2300)
+    const { bed, plants, buried, boulders, loose, green, paving, heaps } = r
+    return { depth:bed.depth, firmness:bed.firmness, heights:bed.heights, plants, buried,
+      boulders, loose, green, paving, heaps }
+  }
+  expect(run()).toEqual(run())
+})

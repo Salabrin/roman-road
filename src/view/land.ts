@@ -4,19 +4,18 @@ import { Quaternion } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
-import { sample } from '../rules/bed.ts'
+import { span } from '../rules/bed.ts'
 import { surface } from './surface.ts'
-import { level, type Road } from '../rules/road.ts'
+import { type Road } from '../rules/road.ts'
 import { box, shape, taper, rockColor } from './shapes.ts'
 
 export type Target = {
-  tile: number
-  kind: 'paved' | 'boulder' | 'ground' | 'clump' | 'exposed' | 'slot' | 'loose' | 'open'
+  kind: 'paved' | 'boulder' | 'ground' | 'clump' | 'exposed' | 'loose' | 'open'
   index: number
 }
 
 const half = t.width / 2
-const end = t.length * t.tiles
+const end = t.length
 
 export function landscape(material: StandardMaterial) {
   const parts = [box('#653f2f', 0, -0.7, end / 2, 500, 0.2, 500)]
@@ -24,7 +23,7 @@ export function landscape(material: StandardMaterial) {
   for (const side of [-1, 1]) {
     open.push(box('#89ad61', side * (100 + half), -0.31, end / 2, 200, 0.62, 400))
     open.push(box('#d2b17b', side * (half + 0.15), 0, end / 2, 0.3, 0.02, end))
-    for (let i = 0; i <= t.tiles; i++) {
+    for (const i of [0,1]) {
       const x = side * (half + 0.14)
       parts.push(box('#885730', x, 0.22, i * t.length, 0.14, 0.44, 0.14),
         box('#fff1cc', x, 0.4, i * t.length, 0.15, 0.09, 0.15))
@@ -52,7 +51,7 @@ export function landscape(material: StandardMaterial) {
   shape(material, ...parts).isPickable = true
   const terrain = shape(material, ...open)
   terrain.isPickable = true
-  terrain.metadata = { tile: -1, kind: 'open', index: 0 } satisfies Target
+  terrain.metadata = { kind: 'open', index: 0 } satisfies Target
 }
 
 export function drawLoose(material: StandardMaterial, stone: Road['loose'][number]) {
@@ -60,7 +59,7 @@ export function drawLoose(material: StandardMaterial, stone: Road['loose'][numbe
     t.stoneWidth, t.stoneHeight, t.stoneLength))
   mesh.rotationQuaternion = Quaternion.Identity()
   moveLoose(mesh, stone)
-  mesh.metadata = { tile: -1, kind: 'loose', index: stone.id } satisfies Target
+  mesh.metadata = { kind: 'loose', index: stone.id } satisfies Target
   mesh.isPickable = true
   return mesh
 }
@@ -74,52 +73,41 @@ export function moveLoose(mesh: Mesh, stone: Road['loose'][number]) {
   mesh.computeWorldMatrix(true)
 }
 
-export function drawTile(material: StandardMaterial, road: Road, id: number) {
-  const tile = road.tiles[id]
-  const center = (id + 0.5) * t.length
+export function drawGround(material: StandardMaterial, road: Road, id: number) {
   const meshes: Mesh[] = []
   function add(mesh: Mesh, kind: Target['kind'], index = 0, x = 0, z = 0) {
-    mesh.position.set(x, 0, center + z)
-    mesh.metadata = { tile: id, kind, index } satisfies Target
+    mesh.position.set(x, 0, z)
+    mesh.metadata = { kind, index } satisfies Target
     mesh.isPickable = true
     meshes.push(mesh)
     return mesh
   }
-
-  add(surface(material, road, id), 'ground', 0, 0, -center)
-
-  tile.plants.forEach(({ x, z, cuts, size }, i) => {
-    if (!cuts) return
-    const flip = x < 0 ? 1 : -1
+  const here = (p: { z: number }) => Math.floor(p.z / span) === id
+  add(surface(material, road, id), 'ground')
+  road.plants.forEach((a, i) => {
+    if (!a.cuts || !here(a)) return
+    const flip = a.x < 0 ? 1 : -1
     const plant = add(shape(material,
-      taper('#708d3c', 0, 0.012, 0, 0.93, 0.9, 0.02),
-      taper('#377145', -0.22 * flip, 0.24, 0.05, 0.39, 0.19, 0.5, 0.55 * flip),
-      taper('#508339', 0.2 * flip, 0.2, -0.04, 0.41, 0.17, 0.45, -0.68 * flip),
+      taper('#708d3c', 0, 0.047, 0, t.rootRadius * 2, t.rootRadius * 1.92, 0.11),
+      taper('#377145', -0.32 * flip, 0.25, 0.05, 0.48, 0.2, 0.5, 0.75 * flip),
+      taper('#508339', 0.3 * flip, 0.23, -0.04, 0.46, 0.17, 0.5, -0.86 * flip),
       taper('#32623b', 0, 0.37, 0, 0.41, 0.14, 0.74, -0.12 * flip),
-      taper('#72993b', 0, 0.16, -0.19, 0.29, 0.13, 0.34, 0.32 * flip)
-    ), 'clump', i, x, z - t.length / 2)
-    plant.scaling.setAll(size)
-    if (size === t.plants[2].size && cuts === 1) plant.scaling.y *= 0.53
+      taper('#72993b', 0, 0.16, -0.32, 0.39, 0.13, 0.34, 0.32 * flip)
+    ), 'clump', i, a.x, a.z)
+    plant.scaling.setAll(a.size)
+    if (a.size === t.plants[2].size && a.cuts === 1) plant.scaling.y *= 0.53
   })
-  const w = t.width / t.columns
-  const d = t.length / Math.ceil(t.slots / t.columns)
-  tile.stones.forEach(stone => {
-    if (stone.place === 'exposed') {
-      const y = tile.bed.heights[sample(stone)]
-      add(shape(material,
-        box(rockColor(stone.id), 0, y + 0.055, 0, t.stoneWidth, t.stoneHeight, t.stoneLength)
-      ), 'exposed', stone.id, stone.x, stone.z - t.length / 2)
-    }
-  })
-  for (let i = 0; i < t.slots; i++) {
-    const x = -half + (i % t.columns + 0.5) * w
-    const z = -t.length / 2 + (Math.floor(i / t.columns) + 0.5) * d
-    const index = tile.slots[i]
-    if (index === null && !level(tile, i)) continue
-    const slab = index !== null
-      ? box(rockColor(index), 0, -t.firmDepth / 2 + 0.02, 0, w - 0.05, t.firmDepth + 0.04, d - 0.05)
-      : box('#614235', 0, -t.firmDepth + 0.01, 0, w - 0.14, 0.02, d - 0.14)
-    add(shape(material, slab), index !== null ? 'paved' : 'slot', i, x, z)
+  for (const s of road.buried) if (here(s)) {
+    const rock = add(shape(material, box(rockColor(s.id), 0, 0, 0,
+      t.stoneWidth, t.stoneHeight, t.stoneLength)), 'exposed', s.id, s.x, s.z)
+    rock.position.y = s.y
+    rock.rotation.z = s.tilt
+  }
+  for (const s of road.paving) if (here(s)) {
+    add(shape(material,
+      box('#62616a', 0, -t.firmDepth / 2, 0, t.paverWidth, t.firmDepth + 0.05, t.paverLength),
+      box(rockColor(s.id), 0, 0.02, 0, t.paverWidth - 0.035, 0.04, t.paverLength - 0.035)
+    ), 'paved', s.id, s.x, s.z)
   }
   return meshes
 }
@@ -157,7 +145,7 @@ export function drawRock(material: StandardMaterial, b: Boulder) {
   const mesh = shape(material, ...parts)
   mesh.scaling.setAll(rockScale(b))
   mesh.position.set(b.x, 0, b.z)
-  mesh.metadata = { kind: 'boulder', tile: -1, index: b.first } satisfies Target
+  mesh.metadata = { kind: 'boulder', index: b.first } satisfies Target
   mesh.isPickable = true
   mesh.computeWorldMatrix(true)
   return mesh
