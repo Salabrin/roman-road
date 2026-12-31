@@ -20,7 +20,7 @@ The stage's fun question is unchanged: are ten tiles by hand satisfying, and do 
    - Pressing and holding raises the rammer. While it is held, a marker runs once along a bar near the crosshair. Letting go brings the rammer down at the point aimed at.
    - A green zone sits on the bar. Letting go inside it gives a fast blow that firms the ground more than an ordinary blow: about one and a half to two blows' worth, in tuning. The blow should look and sound harder, and the ground should react more.
    - The green zone is at a new place on the bar for every blow, drawn from the seeded random source in the rules, never from the view. Keep it away from the very start of the bar so that a tap cannot hit it.
-   - Letting go outside the green is an ordinary blow, the same as now. There is no penalty. Holding until the marker reaches the end is an ordinary blow too.
+   - Letting go outside the green is an ordinary blow, the same as now. There is no penalty. If the marker reaches the end, the rammer stays raised and waits; letting go then is an ordinary blow. The rammer never strikes by itself (answered to the builder's question, 2026-12-31).
    - The rules decide whether a release was in the green, from the hold time the view sends. Sizes and speeds live in tuning. Start with a green zone of about a fifth of the bar and a run of about one second, then tune by feel.
 3. **In or out of range (D31).**
    - The crosshair has two clearly different states: a faint dot when nothing workable is in reach, and a bright ring when the current tool can act on what is aimed at.
