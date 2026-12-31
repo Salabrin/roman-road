@@ -5,7 +5,7 @@ import { tuning as t } from '../tuning.ts'
 import { rows, span, step, stride } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
 import { footprint } from './paving.ts'
-import { columns, extent, soilIndex } from './soil.ts'
+import { columns, extent, soilIndex, apronRows } from './soil.ts'
 import type { Road } from './road.ts'
 
 const half = t.width / 2
@@ -90,9 +90,9 @@ export class Stones {
     const capped = new Set(Array.from(road.soil.supports.values(),a=>a.id))
     const masks = road.loose.filter(a=>capped.has(a.id) && Math.abs(a.z-center)<span).map(footprint)
     const height = (col:number,row:number) => {
-        const z = (id+1)*rows-row, i=z*columns+col
+        const z = (id+1)*rows-row, i=(z+apronRows)*columns+col
         const dirt = road.soil.depth[i]
-        const bed = col<margin || col>=margin+stride ? 0 : road.bed.heights[z*stride+col-margin]
+        const bed = z<0 || z>t.along || col<margin || col>=margin+stride ? 0 : road.bed.heights[z*stride+col-margin]
         if (!dirt) return bed
         const cap = road.soil.supports.get(i)
         if (cap) return bed+cap.under
@@ -106,11 +106,13 @@ export class Stones {
       const shape=new Heightfield(data,{elementSize:step*skip})
       body.addShape(shape,new Vec3(first*step-extent,0,span/2),rotation)
     }
-    field(margin,margin+stride-1,1)
+    if(id>=0 && id<t.along/rows) field(margin,margin+stride-1,1)
+    else field(margin,margin+stride-1,2)
     // Keep the existing flat collision boxes on untouched verges.
-    if (road.soil.revisions[id]) {
-      field(0,margin,2)
-      field(margin+stride-1,columns-1,2)
+    if (road.soil.revisions[id+apronRows/rows]) {
+      const reach=Math.ceil((side-half)/step/2)*2
+      field(margin-reach,margin,2)
+      field(margin+stride-1,margin+stride-1+reach,2)
     }
     for (const s of road.paving) if (Math.floor(s.z / span) === id)
       body.addShape(new Box(new Vec3(t.paverWidth / 2, 0.5, t.paverLength / 2)),
@@ -168,8 +170,12 @@ export class Stones {
     body.angularVelocity.x = side * 1.6
   }
 
-  toss(id: number, from: Point, point: Point & { y: number }) {
-    const dx = point.x - from.x, dz = point.z - from.z, dy = point.y - t.eye
+  putDown(id:number,p:Point,base:number) {
+    this.#release(id,p.x,p.z,base,0.025)
+  }
+
+  toss(id: number, from: Point, point: Point & { y: number }, elevation=0) {
+    const dx = point.x - from.x, dz = point.z - from.z, dy = point.y - t.eye - elevation
     const distance = Math.hypot(dx, dy, dz)
     if (!(distance > 0 && Number.isFinite(distance))) return false
     // A steep downward sight line ends at the actual contact (including
@@ -179,15 +185,15 @@ export class Stones {
     const z = place ? point.z : from.z + t.tossOffset * dz / distance
     if (Math.abs(x) > side - t.stoneWidth / 2 ||
         z < near + t.stoneLength / 2 || z > far - t.stoneLength / 2) return false
-    const top = place ? point.y : t.tossHeight - t.stoneHeight / 2 - t.releaseGap
+    const top = place ? point.y : elevation + t.tossHeight - t.stoneHeight / 2 - t.releaseGap
     const body = this.#release(id, x, z, top)
     if (!place) body.velocity.set(dx * t.tossSpeed / distance,
       t.tossLift + dy * t.tossSpeed / distance, dz * t.tossSpeed / distance)
     return true
   }
 
-  #release(id: number, x: number, z: number, top: number) {
-    if (this.#soil && Math.abs(x)<=extent && z>=0 && z<=end) {
+  #release(id: number, x: number, z: number, top: number, gap:number=t.releaseGap) {
+    if (this.#soil && Math.abs(x)<=extent && z>=-t.apron && z<=end+t.apron) {
       const i = soilIndex({x,z})
       if (this.#soil.depth[i]) top=Math.max(top,this.#soil.base[i]+this.#soil.depth[i])
     }
@@ -203,7 +209,7 @@ export class Stones {
       if (x + t.stoneWidth / 2 > lo.x && x - t.stoneWidth / 2 < hi.x &&
           z + t.stoneLength / 2 > lo.z && z - t.stoneLength / 2 < hi.z) top = Math.max(top, hi.y)
     }
-    const y = top + t.stoneHeight / 2 + t.releaseGap
+    const y = top + t.stoneHeight / 2 + gap
     const body = new Body({
       mass: 1, material: this.#world.defaultMaterial, position: new Vec3(x, y, z),
       shape: new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),

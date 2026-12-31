@@ -1,6 +1,6 @@
 import { tuning as t } from '../tuning.ts'
-import { inside, patch, update } from './bed.ts'
-import { cover, clearCover, soilIndex } from './soil.ts'
+import { inside, patch, update, step, stride, cells } from './bed.ts'
+import { cover, clearCover, soilIndex, squeeze } from './soil.ts'
 import type { Point } from './bed.ts'
 import type { Road } from './road.ts'
 import type { Loose } from './stones.ts'
@@ -44,37 +44,74 @@ function slide(road: Road, aim: Point) {
   return { x: nearest(aim.x, xs), z: nearest(aim.z, zs) }
 }
 
-function refusal(road: Road, p: Point) {
+function refusal(road: Road, p: Point, blockers:Point[]) {
   if (!(Math.abs(p.x) + w / 2 <= t.width / 2 + eps && p.z >= d / 2 - eps && p.z <= t.length - d / 2 + eps)) return 'edge'
   if (road.paving.some(s => Math.abs(s.x - p.x) < w - eps && Math.abs(s.z - p.z) < d - eps)) return 'overlap'
   if (road.plants.some(a => a.cuts && Math.hypot(Math.max(0, Math.abs(a.x - p.x) - w / 2),
     Math.max(0, Math.abs(a.z - p.z) - d / 2)) <= a.size * t.rootRadius)) return 'plant'
   if (road.loose.some(s => Math.abs(s.z - p.z) < d && footprint(s)(p, w / 2, d / 2))) return 'stone'
-  const {ready,total,high,shallow} = readiness(road,p)
+  const {ready,total,high,shallow} = readiness(road,p,blockers)
   if (high || ready < total*t.readyShare) return shallow ? 'shallow' : 'loose'
 }
 
-export function readiness(road: Road, p: Point) {
-  let total = 0, ready = 0, high = false, shallow = false
-  patch(p,w/2,d/2,(i,q) => {
+// Ignore separate clod-sized islands, never tall columns. Count diagonals
+// as connected so a winding seam cannot masquerade as many specks.
+export function readiness(road: Road, p: Point, blockers:Point[] = []) {
+  let total=0, high=false, shallow=false, oldHigh=false
+  const unready=new Set<number>(), tall:number[]=[], low=new Set<number>()
+  let previous=0
+  patch(p,w/2,d/2,(i,q)=>{
     total++
-    const gap = t.firmDepth - road.bed.depth[i] + cover(road,q)
-    if (Math.abs(gap) > t.bumpLimit+eps || Math.abs(road.bed.heights[i]+t.firmDepth+cover(road,q)) > t.bumpLimit+eps) high = true
-    if (Math.abs(gap) > eps) shallow = true
-    else if (road.bed.firmness[i] === 1) ready++
+    const dirt=cover(road,q), gap=t.firmDepth-road.bed.depth[i]
+    const h=Math.max(Math.abs(gap+dirt),Math.abs(road.bed.heights[i]+t.firmDepth+dirt))
+    if (h>0.05+eps) oldHigh=true
+    if (gap+dirt>eps || road.bed.firmness[i]<1) previous++
+    if (h>t.bumpLimit+eps) {
+      high=true
+      tall.push(i)
+    }
+    if (Math.abs(gap)>eps || dirt>t.thinFilm+eps) low.add(i)
+    if (low.has(i) || road.bed.firmness[i]<1 || h>t.bumpLimit+eps) unready.add(i)
   })
-  return {ready,total,high,shallow}
+  const remaining:number[]=[]
+  for (const seed of unready) {
+    const group=[seed]
+    unready.delete(seed)
+    let left=cells[seed].x,right=left,first=cells[seed].z,last=first
+    for (const i of group) {
+      const {x,z}=cells[i]
+      left=Math.min(left,x)
+      right=Math.max(right,x)
+      first=Math.min(first,z)
+      last=Math.max(last,z)
+      for(let row=-1;row<=1;row++) for(let col=-1;col<=1;col++){
+        const j=i+row*stride+col
+        if(unready.delete(j)) group.push(j)
+      }
+    }
+    if(Math.max(right-left,last-first)+step>t.spotWidth+eps) remaining.push(...group)
+  }
+  const ready=total-remaining.length
+  const rejected=ready<total*t.readyShare ? new Set([...tall,...remaining]) : tall
+  for (const i of rejected) {
+    blockers.push(cells[i])
+    if(low.has(i)) shallow=true
+  }
+  return {ready,total,high,shallow,previousOK:!oldHigh && total-previous>=0.85*total}
 }
 
 export function pressFlat(road: Road, p: Point) {
   const bed = road.bed
+  let displaced=0
   patch(p,w/2,d/2,(i,q) => {
+    displaced+=cover(road,q)
     clearCover(road,soilIndex(q))
     bed.depth[i] = t.firmDepth
     bed.firmness[i] = 1
     bed.rim[i] = 0
     update(bed,i)
   })
+  if(displaced) squeeze(road,p,displaced)
 }
 
 export function covered(road: Road, p: Point) {
@@ -85,7 +122,8 @@ export function covered(road: Road, p: Point) {
 
 export function fit(road: Road, aim: Point) {
   const point = slide(road, aim)
-  return { ...point, reason: inside(aim) ? refusal(road, point) : 'edge' }
+  const blockers:Point[]=[]
+  return { ...point, blockers, reason: inside(aim) ? refusal(road, point,blockers) : 'edge' }
 }
 
 export const pavedLength = (road: Road) => road.paving.length * w * d / t.width

@@ -1,5 +1,5 @@
 import { tuning as t } from '../tuning.ts'
-import { inside, loose, rows, sample, step, wedge, digRadius } from './bed.ts'
+import { inside, rows, sample, step, wedge, digRadius } from './bed.ts'
 import type { Point } from './bed.ts'
 import type { Loose } from './stones.ts'
 import type { Road } from './road.ts'
@@ -10,12 +10,14 @@ import { footprint, pavedAt } from './paving.ts'
 // from above. Removing it never reverses the work underneath.
 export const extent = t.width/2+t.verge
 export const columns = 1+Math.round(2*extent/step)
-const count = columns*(t.along+1)
+export const apronRows = Math.round(t.apron/step)
+export const soilRows = t.along+2*apronRows
+const count = columns*(soilRows+1)
 const clamp = (x:number, end:number) => Math.max(0,Math.min(end,x))
-export const soilIndex = (p:Point) => clamp(Math.round(p.z/step),t.along)*columns +
+export const soilIndex = (p:Point) => clamp(Math.round(p.z/step)+apronRows,soilRows)*columns +
   clamp(Math.round((p.x+extent)/step),columns-1)
-const points = Array.from({length:count},(_,i)=>({
-  x: (i%columns-(columns-1)/2)*step, z: Math.floor(i/columns)*step
+export const points = Array.from({length:count},(_,i)=>({
+  x: (i%columns-(columns-1)/2)*step, z: (Math.floor(i/columns)-apronRows)*step
 }))
 export const cover = (r:Road,p:Point) => r.soil.depth[soilIndex(p)]
 export type Flight = Point & { volume:number, age:number, duration:number }
@@ -23,7 +25,7 @@ export type Flight = Point & { volume:number, age:number, duration:number }
 export function soil() {
   return {
     depth:new Float64Array(count), base:new Float64Array(count),
-    active:new Set<number>(), revisions:new Uint32Array(t.along/rows),
+    active:new Set<number>(), revisions:new Uint32Array(soilRows/rows),
     supports:new Map<number,{id:number,under:number}>(),
     flights:[] as Flight[], landed:0,
   }
@@ -57,28 +59,24 @@ function stops(r:Road,p:Point) {
 }
 
 export function launch(r:Road,from:Point,p:Point,volume:number,velocity?:Point) {
-  let seed = r.biteSeed
-  const draw = () => {
-    seed = (Math.imul(1664525,seed)+1013904223)>>>0
-    return seed/4294967296
-  }
   const angle = Math.atan2(p.x-from.x,p.z-from.z)
   const dx = Math.sin(angle), dz = Math.cos(angle)
   for(let k=0;k<t.throwCount;k++){
-    const distance = t.throwMin+(t.throwMax-t.throwMin)*draw()
-    const side = (2*draw()-1)*t.throwSpread
+    // Symmetric offsets keep the centre of mass on the aim line.
+    const distance = t.throwRange+(k&1 ? 1:-1)*t.throwSpread
+    const side = (k&2 ? 1:-1)*t.throwSpread
     const x = distance*dx + side*dz + (velocity?.x ?? 0)*t.throwCarry
     const z = distance*dz - side*dx + (velocity?.z ?? 0)*t.throwCarry
     const steps = Math.ceil(Math.hypot(x,z)/step)
     let last = p
     // Stop at the near face, including when a throw would clear the far side.
     for(let j=1;j<=steps;j++){
-      const q = {x:clamp(p.x+x*j/steps+extent,2*extent)-extent,z:clamp(p.z+z*j/steps,t.length)}
+      const q = {x:p.x+x*j/steps,z:p.z+z*j/steps}
       if (stops(r,q)) break
       last = q
     }
     r.soil.flights.push({x:last.x,z:last.z,volume:volume/t.throwCount,
-      age:t.digContactMs-t.castMs,duration:Math.round(t.throwMs*(0.9+0.2*draw()))})
+      age:t.digContactMs-t.castMs,duration:t.throwMs})
   }
 }
 
@@ -135,8 +133,9 @@ function deposit(r:Road,f:Flight) {
   const s = r.soil
   const portion: [number,number,number][]=[]
   let sum=0
-  visit(f,t.landingRadius,(i,q)=>{
-    const w = Math.max(0,1-((q.x-f.x)**2+(q.z-f.z)**2)/t.landingRadius**2)
+  const radius=t.landingRadius+0.82*cover(r,f)
+  visit(f,radius,(i,q)=>{
+    const w = Math.max(0,1-((q.x-f.x)**2+(q.z-f.z)**2)/radius**2)**2
     if (!w) return
     const base = foundation(r,i)
     if (!Number.isFinite(base)) return
@@ -154,7 +153,14 @@ function deposit(r:Road,f:Flight) {
 }
 
 const neighbours = [-1,1,-columns,columns,-columns-1,-columns+1,columns-1,columns+1]
-const drop = step*loose
+const drop = step*Math.tan(t.spoilAngle*Math.PI/180)
+
+// Newly exposed neighbours must wake the toe of an already resting bank.
+export function wakeBank(r:Road,p:Point) {
+  if(!r.soil.landed) return
+  const i=soilIndex(p)
+  if(neighbours.some(n=>r.soil.depth[i+n])) r.soil.active.add(i)
+}
 
 // Same angle-of-repose relaxation as the bed. The mobile layer can
 // flow over a step, but a move never consumes its solid foundation.
@@ -169,8 +175,13 @@ export function settle(r:Road) {
     }
   }
   if (!s.active.size) return
-  const next = new Set<number>()
   const dirty = new Set<number>()
+  for(let pass=0;pass<t.settlePasses && s.active.size;pass++) relax(r,dirty)
+  for(const id of dirty) r.physics.soilChanged(id-apronRows/rows)
+}
+
+function relax(r:Road,dirty:Set<number>) {
+  const s=r.soil,next=new Set<number>()
   for(const i of s.active) {
     dirty.add(Math.min(s.revisions.length-1,Math.floor(i/columns/rows)))
     for (const offset of neighbours) {
@@ -183,7 +194,7 @@ export function settle(r:Road) {
       const high = diff>0 ? i:j, low = high===i ? j:i
       const excess = Math.abs(diff)-drop*(Math.abs(offset)>1 && Math.abs(offset)!==columns ? Math.SQRT2:1)
       if (excess<=t.slumpEpsilon || s.depth[high]<=0) continue
-      const amount = Math.min(s.depth[high]-(s.supports.get(high)?.under??0),excess/2)
+      const amount = Math.min(s.depth[high]-(s.supports.get(high)?.under??0),excess*0.72)
       if (amount<=0) continue
       s.depth[high]-=amount
       s.base[low]=low===i?a:b
@@ -195,17 +206,12 @@ export function settle(r:Road) {
     }
   }
   s.active=next
-  for (const id of dirty) r.physics.soilChanged(id)
-}
 
-export function vergeStone(r:Road,p:Point) {
-  return !inside(p) && Math.abs(p.x)<=extent && p.z>=0 && p.z<=t.length &&
-    r.loose.some(a=>Math.abs(a.z-p.z)<0.6 && footprint(a)(p))
 }
 
 export function buriedLoose(r:Road,id:number) {
   const a=r.loose.find(s=>s.id===id)
-  if (!a || a.z<0 || a.z>t.length || Math.abs(a.x)>extent) return false
+  if (!a || a.z< -t.apron || a.z>t.length+t.apron || Math.abs(a.x)>extent) return false
   const covers = footprint(a)
   let visible=false
   visit(a,0.55,(i,q)=>{
@@ -215,13 +221,13 @@ export function buriedLoose(r:Road,id:number) {
   return !visible
 }
 
-// Never dig the verge itself. The sole exception is a deposit on a stone.
+// Only this upper layer can be skimmed outside the road.
 export function skim(r:Road,p:Point,from:Point,seed:number) {
   const bite = wedge(p,from,seed)
   const s = r.soil
   let volume=0
   visit(p,digRadius,(i,q)=>{
-    if (!s.depth[i] || ((!inside(p) || !inside(q)) && !(s.supports.has(i) && vergeStone(r,q)))) return
+    if (!s.depth[i]) return
     const weight = bite(q)
     if (weight<=0) return
     const available=s.depth[i]-(s.supports.get(i)?.under ?? 0)
@@ -237,4 +243,20 @@ export function skim(r:Road,p:Point,from:Point,seed:number) {
     touch(r,i)
   })
   return volume
+}
+
+// Push the film into a narrow apron around the slab. Share it by column
+// area and leave it free to slump or spill onto adjacent paving.
+export function squeeze(r:Road,p:Point,amount:number) {
+  const edge:number[]=[]
+  visit(p,t.paverLength/2+step*3,(i,q)=>{
+    const distance=Math.max(Math.abs(q.x-p.x)-t.paverWidth/2,Math.abs(q.z-p.z)-t.paverLength/2)
+    if(distance>1e-8 && distance<step*3 && !stops(r,q)) edge.push(i)
+  })
+  for(const i of edge) {
+    r.soil.base[i]=foundation(r,i)
+    r.soil.depth[i]+=amount/edge.length
+    r.soil.active.add(i)
+    touch(r,i)
+  }
 }

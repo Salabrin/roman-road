@@ -4,7 +4,7 @@ import { tuning as t } from '../tuning.ts'
 import { brush, cells, digRadius, ramRadius, slump, span, exposure, inside, makeGround, rockFace, sample } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
 import { fit, footprint, pavedAt, covered, pressFlat } from './paving.ts'
-import { soil, launch, settle, cover, skim, refreshCaps, vergeStone, buriedLoose } from './soil.ts'
+import { soil, wakeBank, launch, settle, cover, skim, refreshCaps, buriedLoose, extent, ground } from './soil.ts'
 
 export function scatter(random: () => number, count: number, margin: number, gap: number, from: number, prior: Point[]) {
   const spots: Point[] = []
@@ -82,6 +82,7 @@ export type Order =
   | { tool: 'hands', target: 'loose' | 'paved', id: number }
   | { tool: 'hands', target: 'toss', from: Point, point: Point & { y: number } }
   | { tool: 'hands', target: 'pave', point: Point }
+  | { tool: 'hands', target: 'drop', point: Point }
 
 export function plantAt(road: Road, p: Point) {
   return road.plants.findIndex(a => a.cuts && (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2)
@@ -115,6 +116,7 @@ function settleBed(road: Road) {
   // Covered columns behave as solid boundaries. Work in the same
   // fixed steps as loose bodies, including in a long browser frame.
   const loose = road.loose.filter(s => Math.abs(s.x) < t.width/2 + t.stoneLength).map(footprint)
+  for(const i of road.bed.active) wakeBank(road,cells[i])
   slump(road.bed, p => cover(road,p)>0 || plantAt(road,p) >= 0 || !!pavedAt(road,p) ||
     road.buried.some(s => rockFace(s,p)) || loose.some(covers => covers(p)))
   const dirty = new Set<number>()
@@ -123,8 +125,15 @@ function settleBed(road: Road) {
 }
 
 function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
+  if (order.target === 'drop') {
+    const {point:p}=order
+    if (road.held===null || !(Math.abs(p.x)<=t.walkX && p.z>=t.walkStart && p.z<=t.length+t.walkPast)) return false
+    road.physics.putDown(road.held,p,ground(road,p)+cover(road,p))
+    road.held=null
+    return true
+  }
   if (order.target === 'toss') {
-    if (road.held === null || !road.physics.toss(road.held, order.from, order.point)) return false
+    if (road.held === null || !road.physics.toss(road.held, order.from, order.point, ground(road,order.from)+cover(road,order.from))) return false
     road.held = null
     return true
   }
@@ -173,7 +182,7 @@ export function apply(road: Road, order: Order): boolean {
 
   const { tool, timeMs, point } = order
   if (!Number.isFinite(timeMs) || timeMs < road.ready[tool] ||
-      (!inside(point) && !(tool==='spade' && vergeStone(road,point) && cover(road,point)>0)) ||
+      (!inside(point) && !(tool==='spade' && Math.abs(point.x)<=extent && point.z>=-t.apron && point.z<=t.length+t.apron && cover(road,point)>0)) ||
       plantAt(road, point) >= 0) return false
   const ramming = tool === 'rammer'
   if (ramming && (!Number.isFinite(order.holdMs) || order.holdMs < 0)) return false

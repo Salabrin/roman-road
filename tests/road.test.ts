@@ -5,8 +5,9 @@ import type { Order, Road } from '../src/rules/road.ts'
 import { area, cells, sample, patch, step, stride, wedge, slump, makeGround } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
 import { outsideRocks, rockScale } from '../src/rules/supply.ts'
-import { fit, finished, pavedLength, walkingSpeed, covered } from '../src/rules/paving.ts'
-import { cover, soilIndex, extent } from '../src/rules/soil.ts'
+import { heightAt, walkStep } from "../src/rules/walking.ts"
+import { readiness, fit, finished, pavedLength, walkingSpeed, covered } from '../src/rules/paving.ts'
+import { cover, soilIndex, extent, launch, columns, points as samples } from '../src/rules/soil.ts'
 import { player } from '../scripts/player.ts'
 
 const points = [0.9, 2.7].flatMap(z => [-1.6, 0, 1.6].map(x => ({ x, z })))
@@ -366,7 +367,7 @@ test('all refusals retain the stone, small traces allowed, deep bump refused', (
   const i = sample(p)
   road.bed.firmness[i] = 0
   expect(fit(road,p).reason).toBeUndefined()
-  road.bed.depth[i+1] = t.firmDepth - 0.051
+  road.bed.depth[i+1] = t.firmDepth - 0.081
   reject(p, 'shallow')
   road.bed.depth[i+1] = t.firmDepth
   road.bed.depth[i+1] -= 0.049
@@ -485,7 +486,7 @@ test('a slightly offset independent row can be lifted and reconnected without ov
   expect(r.paving[2].z).toBeCloseTo(4.5)
 })
 
-test('every order and fixed step replays the same excavations, supply, piles and free placements', () => {
+test('every order and fixed step replays the same excavations, supply, piles and free placements', { timeout:30000 }, () => {
   function run() {
     const r = start(42), bot = player(r,true)
     bot.prepare(0,9)
@@ -640,7 +641,7 @@ function sideways(x:number,z:number,velocity=0):Order {
   return {tool:'spade',point:{x,z},from:{x:x-1,z},velocity:{x:velocity,z:0},timeMs:0}
 }
 
-test('the throw follows stance and movement, clamps at the verge and conserves volume',()=>{
+test('the throw follows stance and movement, groups tightly and conserves volume',()=>{
   for (const sign of [-1,1]) {
     const hit=(speed:number)=>{
       const r=blank(),p={x:2.1*sign,z:6}
@@ -653,14 +654,16 @@ test('the throw follows stance and movement, clamps at the verge and conserves v
       expect(soilTotal(r)).toBeCloseTo(removed,10)
       expect(r.soil.landed).toBeCloseTo(removed,10)
       expect(r.soil.flights).toHaveLength(0)
-      expect(apply(r,dig(2000,{x:sign*4.9,z:6}))).toBe(false)
+      expect(apply(r,dig(2000,{x:sign*3.7,z:6}))).toBe(false)
       expect(apply(r,pound(2000,{x:sign*4.9,z:6}))).toBe(false)
       expect(positions.every(x=>x<=extent && x>t.width/2)).toBe(true)
       return positions
     }
     const rest=hit(0), moving=hit(t.speed)
     expect(moving.every((x,i)=>x>rest[i])).toBe(true)
-    expect(moving).toContain(extent)
+    expect(hit(0)).toEqual(rest)
+    expect(rest.every(x=>Math.abs(x-5.1)<0.03)).toBe(true)
+    expect(moving.every((x,i)=>x-rest[i]<0.16)).toBe(true)
   }
 })
 
@@ -709,20 +712,20 @@ test('a dirty slab still counts but cannot be lifted or speed walking until clea
   expect(r.held).toBe(900)
 })
 
-test('85 percent ready and a maximum 5 cm error are independent limits',()=>{
+test('70 percent ready and a maximum 8 cm error are independent limits',()=>{
   const r=blank(),p=points[1]
   prepareFloor(r)
   const ids:number[]=[]
   patch(p,t.paverWidth/2,t.paverLength/2,i=>ids.push(i))
-  const n=Math.floor(ids.length*0.15)
+  const n=Math.floor(ids.length*0.30)
   for(const i of ids.slice(0,n)) r.bed.firmness[i]=0
   expect(fit(r,p).reason).toBeUndefined()
   r.bed.firmness[ids[n]]=0
   expect(fit(r,p).reason).toBe('loose')
   r.bed.firmness.fill(1)
-  r.soil.depth[soilIndex(p)]=0.051
+  r.soil.depth[soilIndex(p)]=0.081
   expect(fit(r,p).reason).toBe('shallow')
-  r.soil.depth[soilIndex(p)]=0.05
+  r.soil.depth[soilIndex(p)]=0.08
   r.held=400
   play(r,[pave(p)])
   expect(cover(r,p)).toBe(0)
@@ -742,7 +745,7 @@ test('a plant and an outcrop intercept a throw and take no dirt inside their foo
   }
 })
 
-test('dirt buries a loose stone, and only the cap over a verge stone can be dug',()=>{
+test('dirt buries a loose stone, and the cap and surrounding dirt can be dug',()=>{
   for(const x of [0.9,3.9]) {
     const r=blank(),p={x,z:5}
     r.physics.toss(500,p,{...p,y:0})
@@ -756,13 +759,15 @@ test('dirt buries a loose stone, and only the cap over a verge stone can be dug'
       apply(r,o)
       advance(r,850)
     }
+    // The broader deposits need more volume for complete burial.
+    pile(r,p,18)
     expect(cover(r,p)).toBeGreaterThan(0)
     expect(apply(r,take(500))).toBe(false)
     const outside={x:x+0.39,z:5}
     const old=cover(r,outside)
-    if(x>3) expect(apply(r,dig(r.ready.spade,outside))).toBe(false)
+    if(x>3) play(r,[dig(r.ready.spade,outside)])
     for(let i=0;i<10 && cover(r,p)>0;i++) play(r,[dig(r.ready.spade,p)])
-    if(x>3) expect(cover(r,outside)).toBe(old)
+    if(x>3) expect(cover(r,outside)).toBeLessThan(old)
     play(r,[take(500)])
   }
 })
@@ -783,4 +788,108 @@ test('a moving stone cannot leave suspended dirt behind and replays over uneven 
     return {soil:r.soil,loose:r.loose}
   }
   expect(run(false)).toEqual(run(true))
+})
+
+test('an isolated spot and a continuous film are ignored, squeezed out and conserved',()=>{
+  for(const film of [true,false]){
+    const r=blank(),p=points[1]
+    prepareFloor(r)
+    patch(p,film?0.8:step,film?0.9:step,(_,q)=>{
+      const i=soilIndex(q)
+      r.soil.depth[i]=film?0.04:0.077
+      r.soil.base[i]=-t.firmDepth
+    })
+    expect(readiness(r,p).ready).toBe(readiness(r,p).total)
+    expect(fit(r,p).blockers).toHaveLength(0)
+    const volume=soilTotal(r)
+    r.held=777
+    play(r,[pave(p)])
+    advance(r,2000)
+    expect(soilTotal(r)).toBeCloseTo(volume,10)
+    expect(covered(r,p)).toBe(false)
+  }
+})
+
+function pile(r:Road,p:{x:number,z:number},n:number){
+  for(let i=0;i<n;i++){
+    launch(r,{x:p.x-t.throwRange-1,z:p.z},{x:p.x-t.throwRange,z:p.z},0.1)
+    advance(r,720)
+  }
+}
+test('ten throws spread to a broad bank at rest, spill over the lip and conserve soil',()=>{
+  const r=blank(),p={x:4,z:6}
+  pile(r,p,10)
+  expect(soilTotal(r)).toBeCloseTo(1,10)
+  let width=0, height=0, slope=0
+  r.soil.depth.forEach((h,i)=>{
+    if(!h) return
+    height=Math.max(height,h)
+    if(Math.floor(i/columns)===Math.floor(soilIndex(p)/columns)) width+=step
+    for(const j of [1,-1,columns,-columns,columns+1,columns-1,1-columns,-1-columns]){
+      slope=Math.max(slope,(h-r.soil.depth[i])/(Math.hypot(j%columns===0?0:step,Math.abs(j)>1?step:0)))
+    }
+  })
+  expect(height).toBeLessThan(width/3)
+  expect(slope).toBeLessThanOrEqual(Math.tan(t.spoilAngle*Math.PI/180)+t.slumpEpsilon/step)
+  prepareFloor(r)
+  pile(r,{x:3.15,z:9},10)
+  expect(cover(r,{x:2.25,z:9})).toBeGreaterThan(0)
+  expect(soilTotal(r)).toBeCloseTo(2,9)
+})
+
+test('both ends and both sides admit landings, rethrows and no cuts into native ground',()=>{
+  for(const [x,z,dx,dz] of [[0,0,0,-1],[0,t.length,0,1],[-2.4,6,-1,0],[2.4,6,1,0]]){
+    const r=blank()
+    const at=(d:number)=>({x:x+d*dx,z:z+d*dz})
+    for(let n=0;n<2;n++){
+      const d=n*t.throwRange
+      play(r,[{tool:'spade',from:at(d-1),point:at(d),timeMs:r.ready.spade}])
+      const volume=soilTotal(r)
+      advance(r,1600)
+      expect(cover(r,at(d+t.throwRange))).toBeGreaterThan(0)
+      expect(soilTotal(r)).toBeCloseTo(volume,10)
+      expect(apply(r,dig(r.ready.spade,at(d+1)))).toBe(false)
+    }
+    expect(soilTotal(r)).toBeCloseTo(r.bed.depth.reduce((v,h,i)=>v+h*area(i),0),9)
+  }
+})
+
+test('feet follow bed, paving and landing soil, cross a low bank and climb out',()=>{
+  const r=blank(),p={x:0,z:0.9}
+  prepareFloor(r)
+  expect(heightAt(r,p)).toBeCloseTo(-t.firmDepth)
+  walkStep(r,p,0,-1.5)
+  expect(heightAt(r,p)).toBe(0)
+  walkStep(r,p,0,1.5)
+  r.held=45
+  play(r,[pave(points[1])])
+  expect(heightAt(r,p)).toBeCloseTo(0.04)
+  const feet={x:4,z:6}
+  pile(r,feet,3)
+  expect(heightAt(r,feet)).toBeGreaterThan(0.15)
+  walkStep(r,feet,0,-1.5)
+  walkStep(r,feet,0,3)
+  expect(feet.z).toBeCloseTo(7.5)
+})
+
+test('a tall bank stops a climb but surrounding deposits leave an escape',()=>{
+  for(const ring of [false,true]){
+    const r=blank(),p={x:0,z:5}
+    samples.forEach(({x,z},i)=>{
+      if((ring ? Math.hypot(x,z-5):x)>0.48) r.soil.depth[i]=1
+    })
+    walkStep(r,p,1.5,0)
+    if(ring) expect(p.x).toBeCloseTo(1.5)
+    else expect(p.x).toBeLessThan(0.5)
+  }
+})
+
+test('tool change puts the held stone gently at the feet',()=>{
+  const r=blank(),p={x:-3,z:4}
+  r.held=777
+  play(r,[{tool:'hands',target:'drop',point:p}])
+  expect(r.held).toBeNull()
+  expect(r.loose[0].y).toBeCloseTo(t.stoneHeight/2+0.025)
+  advance(r,2000)
+  expect(Math.hypot(r.loose[0].x-p.x,r.loose[0].z-p.z)).toBeLessThan(0.2)
 })

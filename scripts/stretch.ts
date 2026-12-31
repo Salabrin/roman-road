@@ -12,6 +12,6 @@ for (let z = 0; z < t.length; z += 9) {
 if (!finished(road)) throw Error('Incomplete road')
 const { orders, ms, times, strokes, prints, forgiven, beforeOld, beforeNew } = bot.stats()
 console.log('Before trace cleanup:',beforeOld,'old vs',beforeNew,'new')
-console.log(forgiven,'additional first-time fits versus at most one stray on the same footprints')
+console.log(forgiven,'additional first-time fits versus build 13 on the same footprints')
 const split = Object.entries(times).map(([job,time]) => job+' '+(time/1000).toFixed(2)+'s').join(', ')
 console.log(orders+' orders sent, '+strokes+' cuts, '+prints+' prints, '+t.length+' m paved in '+(ms/1000).toFixed(2)+'s, '+split)

@@ -2,6 +2,7 @@ import { advance, apply, plantAt, stoneAt } from '../src/rules/road.ts'
 import type { Road, Order } from '../src/rules/road.ts'
 import { cells, inside, patch, rockFace, sample, stride, step } from '../src/rules/bed.ts'
 import type { Point } from '../src/rules/bed.ts'
+import { heightAt, walkStep } from '../src/rules/walking.ts'
 import { cover } from '../src/rules/soil.ts'
 import { walkingSpeed, readiness } from '../src/rules/paving.ts'
 import { tuning as t } from '../src/tuning.ts'
@@ -54,16 +55,18 @@ export function player(road: Road, timed = false) {
     times[job] += duration
     ms += duration
   }
-  function approach(p: Point, reach = Math.sqrt(t.reach ** 2 - (t.eye + t.firmDepth) ** 2)) {
-    const dx = p.x - feet.x, dz = p.z - feet.z, length = Math.hypot(dx,dz)
-    let travel = length-reach, duration = 0
-    while (travel > 1e-7) {
+  function approach(p: Point, reach?:number) {
+    let duration=0
+    for (;;) {
+      const dx=p.x-feet.x, dz=p.z-feet.z, length=Math.hypot(dx,dz)
+      const dy=t.eye+heightAt(road,feet)-heightAt(road,p)
+      const travel=length-(reach ?? Math.sqrt(Math.max(0,t.reach**2-dy**2)))
+      if(travel<1e-7) break
       speed = walkingSpeed(road,feet,speed,t.stepMs)
       const movement = Math.min(travel, speed*t.stepMs/1000)
-      feet.x += dx * movement / length
-      feet.z += dz * movement / length
-      travel -= movement
+      walkStep(road,feet,dx*movement/length,dz*movement/length)
       duration += t.stepMs
+      if(duration>30000) throw Error('Cannot approach '+JSON.stringify({feet,p,reach}))
     }
     if (duration) spend(road.held === null ? 'walking' : 'carrying', duration)
   }
@@ -136,7 +139,7 @@ export function player(road: Road, timed = false) {
         for(let z=from+t.paverLength/2;z<end;z+=t.paverLength)
           for(let x=-t.paverWidth;x<=t.paverWidth;x+=t.paverWidth) {
             const a=readiness(road,{x,z})
-            if(a.total-a.ready<=1) beforeOld++
+            if(a.previousOK) beforeOld++
             if(!a.high && a.ready>=t.readyShare*a.total) beforeNew++
           }
       }
@@ -174,8 +177,8 @@ export function player(road: Road, timed = false) {
     send({ tool: 'hands', target: 'loose', id: stone.id })
     approach(point)
     spend('laying',1400)
-    const {total,ready}=readiness(road,point)
-    if (total-ready>1) forgiven++
+    const {previousOK}=readiness(road,point)
+    if (!previousOK) forgiven++
     send({ tool: 'hands', target: 'pave', point })
   }
   function pave(from: number, end: number, scattered = false) {
