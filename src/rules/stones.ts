@@ -1,6 +1,6 @@
-import { Body, Box, ContactMaterial, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
+import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
 import { tuning as t } from '../tuning.ts'
-import { firm, sample, stride } from './bed.ts'
+import { firm, heapScale, sample, stride } from './bed.ts'
 import type { Point } from './bed.ts'
 import type { Tile } from './road.ts'
 
@@ -23,6 +23,7 @@ export class Stones {
   #world = new World({ gravity: new Vec3(0, -t.gravity, 0), allowSleep: true })
   #bodies = new Map<number, Body>()
   #terrain = new Map<number, Body>()
+  #heaps = new Map<number, Body>()
   #dirty = new Set<number>()
   #active = false
   #remainder = 0
@@ -100,11 +101,44 @@ export class Stones {
     this.#terrain.set(id, body)
   }
 
-  drop(id: number, point: Point & { y: number }) {
-    const { x, z } = point
-    if (![x, point.y, z].every(Number.isFinite) ||
-        Math.abs(x) > side - t.stoneWidth / 2 || z < near + t.stoneLength / 2 || z > far - t.stoneLength / 2) return false
-    let top = point.y
+  // A single tapered static support per heap. Raise sleepers clear of
+  // newly added soil before waking them, including a stack put there first.
+  heap(tile: number, removed: number) {
+    const old = this.#heaps.get(tile)
+    if (old) this.#world.removeBody(old)
+    const scale = heapScale(removed)
+    const h = t.heapHeight * scale, r = t.heapWidth * scale / 2
+    const z = (tile + 0.5) * t.length
+    const heap = new Body({
+      position: new Vec3(t.heapX, h / 2, z),
+      shape: new Cylinder(r * 0.22, r * 1.08, h, 10),
+    })
+    this.#world.addBody(heap)
+    this.#heaps.set(tile, heap)
+    for (const body of this.#bodies.values()) {
+      if (Math.hypot(body.position.x - t.heapX, body.position.z - z) > r + t.stoneLength) continue
+      body.position.y += h - (old ? old.position.y * 2 : 0)
+      body.aabbNeedsUpdate = true
+      body.wakeUp()
+      this.#active = true
+    }
+  }
+
+  toss(id: number, from: Point, point: Point & { y: number }) {
+    const dx = point.x - from.x, dz = point.z - from.z, dy = point.y - t.eye
+    const distance = Math.hypot(dx, dy, dz)
+    if (!(distance > 0 && Number.isFinite(distance))) return false
+    // A steep downward sight line ends at the actual contact (including
+    // an existing pile). Otherwise launch from the hands, even into sky.
+    const place = dy < 0 && Math.hypot(dx, dz) <= t.placeRadius && distance <= t.reach
+    const x = place ? point.x : from.x + t.tossOffset * dx / distance
+    const z = place ? point.z : from.z + t.tossOffset * dz / distance
+    if (Math.abs(x) > side - t.stoneWidth / 2 ||
+        z < near + t.stoneLength / 2 || z > far - t.stoneLength / 2) return false
+    let top = place ? point.y : t.tossHeight - t.stoneHeight / 2 - t.releaseGap
+    const heap = this.#heaps.get(Math.floor(z / t.length))
+    if (heap && Math.hypot(x - t.heapX, z - heap.position.z) < t.heapWidth / 2 + t.stoneLength / 2)
+      top = Math.max(top, heap.position.y * 2)
     // Keep X and Z exact. Start above the highest overlapping body so
     // release never injects energy by spawning inside another stone.
     for (const body of this.#bodies.values()) {
@@ -120,6 +154,8 @@ export class Stones {
       angularDamping: t.angularDamping, linearDamping: t.linearDamping,
       sleepSpeedLimit: t.sleepSpeed, sleepTimeLimit: t.sleepSeconds,
     })
+    if (!place) body.velocity.set(dx * t.tossSpeed / distance,
+      t.tossLift + dy * t.tossSpeed / distance, dz * t.tossSpeed / distance)
     this.#world.addBody(body)
     this.#bodies.set(id, body)
     this.loose.push({ id, x, y, z, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })

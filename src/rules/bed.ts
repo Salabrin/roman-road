@@ -60,14 +60,38 @@ export function scoop(bed: Bed, p: Point) {
   })
 }
 
-export function ram(bed: Bed, p: Point) {
-  return brush(p, t.ramCore, t.ramRadius, (i, w) => {
+// Once the last stone is out, take the remaining shallow edges down
+// to grade. Leave the worked relief and the local ram strokes intact.
+export function finishDig(bed: Bed) {
+  const area = t.width * t.length / (t.across * t.along)
+  for (let i = 0; i < count; i++) {
+    if (bed.heights[i] <= -t.depth) continue
+    const edgeX = i % stride === 0 || i % stride === t.across
+    const edgeZ = i < stride || i >= count - stride
+    bed.removed += (bed.heights[i] + t.depth) * area * (edgeX ? 0.5 : 1) * (edgeZ ? 0.5 : 1)
+    bed.heights[i] = Math.fround(-t.depth - 1e-7)
+  }
+  bed.dug = count
+}
+
+export function ram(bed: Bed, p: Point, power: number) {
+  const changed = brush(p, t.ramCore, t.ramRadius, (i, w) => {
     const old = bed.firmness[i]
     if (old === 1) return false
-    const value = Math.min(1, old + w / t.blows)
+    const value = Math.min(1, old + power * w / t.blows)
     bed.firmness[i] = value
     bed.heights[i] += (-t.firmDepth - bed.heights[i]) * (value - old) / (1 - old)
     if (value === 1) bed.firm++
     return true
   })
+  if (firm(bed)) {
+    bed.firmness.fill(1)
+    bed.heights.fill(-t.firmDepth)
+    bed.firm = count
+  }
+  return changed
+}
+
+export function heapScale(removed: number) {
+  return Math.cbrt(removed / (t.width * t.length * (t.depth + t.looseRelief)))
 }

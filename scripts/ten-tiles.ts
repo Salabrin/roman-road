@@ -11,10 +11,10 @@ const feet = { x: 0, z: -2.7 }
 
 // Walk just far enough to reach the target. Account for the depth of the
 // bed, even on partly dug ground. Travel includes moving to the next tile.
-function approach(p: Point, depth: number, aim: number, sweeping = false) {
+function approach(p: Point, depth: number, aim: number, sweeping = false, place = false) {
   const dx = p.x - feet.x, dz = p.z - feet.z
   const d = Math.hypot(dx, dz)
-  const radius = Math.sqrt(t.reach ** 2 - (t.eye + depth) ** 2)
+  const radius = place ? t.placeRadius - 0.01 : Math.sqrt(t.reach ** 2 - (t.eye + depth) ** 2)
   const walk = Math.max(0, d - radius)
   if (walk) {
     feet.x += dx * walk / d
@@ -58,16 +58,20 @@ for (let tile = 0; tile < 10; tile++) {
     const point = world({ x: side * (3 + Math.floor(n / 4) * 0.8), z: 0.48 + (n % 4) * 0.85 })
     approach(world(stone), t.firmDepth, pace.turn)
     send({ tool: 'hands', target: 'exposed', tile, id: stone.id })
-    approach(point, 0, pace.turn)
-    send({ tool: 'hands', target: 'drop', point: { ...point, y: 0 } })
+    approach(point, 0, pace.turn, false, true)
+    send({ tool: 'hands', target: 'toss', from: feet, point: { ...point, y: 0 } })
     return { point, id: stone.id }
   })
   elapsed += pace.change
-  for (const point of ramPoints) {
+  for (const [area, point] of ramPoints.entries()) {
     approach(world(point), t.firmDepth, pace.aim)
-    for (let hit = 0; hit < t.blows; hit++) {
-      send({ tile, tool: 'rammer', point, timeMs: elapsed })
-      elapsed += t.ramBeatMs
+    // Alternate one centred release and two ordinary taps by area.
+    const green = area % 2 === 0
+    for (let hit = 0; hit < (green ? 1 : t.blows); hit++) {
+      const holdMs = green ? (road.green + t.zoneWidth / 2) * t.meterMs : 0
+      elapsed += holdMs
+      send({ tile, tool: 'rammer', point, holdMs, timeMs: elapsed })
+      elapsed += green ? t.fastBeatMs : t.ramBeatMs
     }
   }
   elapsed += pace.change

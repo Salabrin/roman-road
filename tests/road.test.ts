@@ -8,10 +8,10 @@ import { tools } from '../src/content.ts'
 const points = [0.9, 2.7].flatMap(z => [-1.6, 0, 1.6].map(x => ({ x, z })))
 const cycle = t.ramBeatMs
 const dig = (timeMs = 0, point = points[0], tile = 0): Order => ({ tool: 'spade', tile, point, timeMs })
-const pound = (timeMs = 0, point = points[0], tile = 0): Order => ({ tool: 'rammer', tile, point, timeMs })
+const pound = (timeMs = 0, point = points[0], tile = 0, holdMs = 0): Order => ({ tool: 'rammer', tile, point, timeMs, holdMs })
 const lift = (id: number, tile = 0): Order => ({ tool: 'hands', target: 'exposed', tile, id })
 const take = (id: number): Order => ({ tool: 'hands', target: 'loose', id })
-const drop = (x: number, z: number, y = 0): Order => ({ tool: 'hands', target: 'drop', point: { x, y, z } })
+const drop = (x: number, z: number, y = 0): Order => ({ tool: 'hands', target: 'toss', from: { x, z }, point: { x, y, z } })
 const slot = (index: number, tile = 0): Order => ({ tool: 'hands', target: 'slot', tile, index })
 
 function route(road: Road, tile = 0, from = 0) {
@@ -365,4 +365,102 @@ test('all stones pave exactly one slot across six seeds in reverse tile order', 
     expect(road.tiles.flatMap(tile => tile.slots).sort((a, b) => a! - b!))
       .toEqual(Array.from({ length: t.tiles * t.slots }, (_, i) => i))
   }
+})
+
+test('level toss follows sight in a low arc, lands near 1.5 m and replays exactly', () => {
+  function run() {
+    const road = exposedRoad()
+    play(road, [lift(0), { tool: 'hands', target: 'toss', from: { x: 3, z: 6 },
+      point: { x: 9, y: t.eye, z: 14 } }])
+    const stone = road.loose[0]
+    const height = stone.y
+    advance(road, 70)
+    expect(stone.y).toBeGreaterThan(height)
+    expect(stone.y).toBeLessThan(t.eye)
+    for (let i = 0; i < 100 && stone.y > t.stoneHeight / 2; i++) advance(road, 10)
+    expect(stone.y).toBeLessThanOrEqual(t.stoneHeight / 2)
+    expect(Math.abs(Math.hypot(stone.x - 3, stone.z - 6) - 1.5)).toBeLessThan(0.12)
+    expect((stone.x - 3) / (stone.z - 6)).toBeCloseTo(0.75, 2)
+    advance(road, 3000)
+    expect(stone.sleeping).toBe(true)
+    return stone
+  }
+  expect(run()).toEqual(run())
+})
+
+test('looking down places beside the feet, including on top of a previous stone', () => {
+  const road = exposedRoad()
+  for (let id = 0; id < 2; id++) {
+    play(road, [lift(id), { tool: 'hands', target: 'toss', from: { x: 3, z: 0.9 },
+      point: { x: 3, y: id * t.stoneHeight, z: 1 } }])
+    advance(road, 2000)
+    const stone = road.loose[id]
+    expect(Math.hypot(stone.x - 3, stone.z - 0.9)).toBeLessThan(0.15)
+    expect(stone.y).toBeCloseTo((id + 0.5) * t.stoneHeight, 2)
+  }
+})
+
+test('a heap cannot hide a stone, including when it grows underneath one', () => {
+  const road = exposedRoad()
+  const z = t.length / 2
+  play(road, [lift(0), drop(t.heapX, z), lift(1), drop(t.heapX, z + t.length)])
+  advance(road, 3000)
+  const b = route(road, 1, 12000)
+  play(road, [...b.cuts, ...b.scoops])
+  advance(road, 4000)
+  for (const stone of road.loose) {
+    expect(stone.sleeping).toBe(true)
+    const radius = Math.hypot(stone.x - t.heapX, stone.z - (stone.id * t.length + z))
+    expect(radius > t.heapWidth / 2 || stone.y > t.heapHeight * 0.8).toBe(true)
+  }
+})
+
+test('seeded green moves on each blow, a tap, miss and full bar all do ordinary work', () => {
+  function blows(seed: number, green: boolean) {
+    const road = start(seed)
+    const { cuts, scoops, lifts } = route(road)
+    play(road, [...cuts, ...scoops, ...lifts])
+    const bed = road.tiles[0].bed
+    const zones = [road.green]
+    const work = []
+    const holds = [0, 50, t.meterMs, t.meterMs + 250]
+    for (const [i, point] of [points[0], points[2], points[3], points[5]].entries()) {
+      expect(road.green).toBeGreaterThan(0.05)
+      expect(road.green + t.zoneWidth).toBeLessThan(1)
+      const good = (road.green + t.zoneWidth / 2) * t.meterMs
+      play(road, [pound(i * cycle, point, 0, green ? good : holds[i])])
+      work.push(bed.firmness[sample(point)])
+      expect(road.green).not.toBe(zones.at(-1))
+      zones.push(road.green)
+    }
+    return { zones, work }
+  }
+  const plain = blows(42, false)
+  const hard = blows(42, true)
+  expect(plain.work).toEqual([0.5, 0.5, 0.5, 0.5])
+  expect(hard.work).toEqual(plain.work.map(v => v * t.greenPower))
+  expect(hard.work[0]).toBeGreaterThan(plain.work[0])
+  expect(plain.zones).toEqual(hard.zones)
+  expect(plain.zones).not.toEqual(blows(13, false).zones)
+})
+
+test('finishing the dig and ram thresholds leaves no shallow or loose patches', () => {
+  const road = start(42)
+  const { cuts, scoops, lifts, presses } = route(road)
+  const bed = road.tiles[0].bed
+  play(road, [...cuts, ...scoops, ...lifts])
+  expect(bed.heights.every(y => y <= -t.depth)).toBe(true)
+  play(road, presses)
+  expect(bed.firmness.every(v => v === 1)).toBe(true)
+  expect(bed.heights.every(y => y === Math.fround(-t.firmDepth))).toBe(true)
+})
+
+test('a horizontal throw into the heap settles visibly outside the dirt', () => {
+  const road = exposedRoad()
+  play(road, [lift(0), { tool: 'hands', target: 'toss', from: { x: -2.95, z: 1.8 },
+    point: { x: -8, y: t.eye, z: 1.8 } }])
+  advance(road, 4000)
+  const s = road.loose[0]
+  expect(s.sleeping).toBe(true)
+  expect(Math.hypot(s.x - t.heapX, s.z - 1.8) > t.heapWidth / 2 || s.y > t.heapHeight * 0.8).toBe(true)
 })
