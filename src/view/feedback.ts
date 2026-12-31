@@ -8,34 +8,6 @@ import { inside, sample } from '../rules/bed.ts'
 import { tuning as t } from '../tuning.ts'
 import { box, shape } from './shapes.ts'
 
-// Unlock only in the player's click handler. Each effect has a short
-// attack and decays to silence before its oscillator is discarded.
-let audio: AudioContext | undefined
-export function unlockSound() {
-  if (!window.AudioContext) return
-  audio ??= new AudioContext()
-  if (audio.state === 'suspended') void audio.resume()
-}
-
-export function sound(kind: 'pave' | 'hard' | 'ordinary' | 'chip' | 'knock') {
-  if (!audio) return
-  const start = audio.currentTime
-  const source = audio.createOscillator()
-  const gain = audio.createGain()
-  const pave = kind === 'pave', hard = kind === 'hard'
-  const duration = pave ? 0.29 : hard ? 0.21 : 0.13
-  source.type = kind === 'knock' ? 'square' : pave ? 'sine' : 'triangle'
-  const chip = kind === 'chip'
-  source.frequency.setValueAtTime(kind === 'knock' ? 680 : chip ? 1260 : pave ? 98 : hard ? 112 : 184, start)
-  source.frequency.exponentialRampToValueAtTime(kind === 'knock' ? 170 : chip ? 348 : pave ? 32 : hard ? 39 : 88, start + duration * 0.55)
-  gain.gain.setValueAtTime(0, start)
-  gain.gain.linearRampToValueAtTime(pave ? 0.45 : hard ? 0.44 : 0.22, start + 0.005)
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration)
-  source.connect(gain).connect(audio.destination)
-  source.start(start)
-  source.stop(start + duration)
-}
-
 export function cues(plain: StandardMaterial, road: Road) {
   // These stand-ins use baked vertex colours. Keep the original values
   // intact so the end of a highlight cannot leave a tint on the ground.

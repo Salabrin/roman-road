@@ -1,6 +1,7 @@
 import { tuning as t } from '../tuning.ts'
 import { inside, loose, rows, sample, step, wedge, digRadius } from './bed.ts'
 import type { Point } from './bed.ts'
+import type { Loose } from './stones.ts'
 import type { Road } from './road.ts'
 import { rockScale } from './supply.ts'
 import { footprint, pavedAt } from './paving.ts'
@@ -44,6 +45,7 @@ function touch(r:Road,i:number) {
 export function clearCover(r:Road,i:number) {
   if (!r.soil.depth[i]) return
   r.soil.depth[i]=0
+  r.soil.supports.delete(i)
   r.soil.active.add(i)
   touch(r,i)
 }
@@ -86,6 +88,12 @@ export function ground(r:Road,p:Point) {
   return r.bed.heights[sample(p)]
 }
 
+function stoneTop(a:Loose) {
+  const {x,y,z,w}=a.rotation
+  return a.y + Math.abs(x*y+w*z)*t.stoneWidth + Math.abs(0.5-x*x-z*z)*t.stoneHeight +
+    Math.abs(y*z-w*x)*t.stoneLength
+}
+
 // Record where a loose stone splits a column. The lower part continues
 // supporting the stone. Its cap must not push it up through the deposit.
 function foundation(r:Road,i:number) {
@@ -95,9 +103,7 @@ function foundation(r:Road,i:number) {
   const base = h
   let id
   for (const a of r.loose) if (Math.abs(q.z-a.z)<0.6 && Math.abs(q.x-a.x)<0.6 && footprint(a)(q)) {
-    const {x,y,z,w} = a.rotation
-    const top = a.y + Math.abs(x*y+w*z)*t.stoneWidth + Math.abs(0.5-x*x-z*z)*t.stoneHeight +
-      Math.abs(y*z-w*x)*t.stoneLength
+    const top = stoneTop(a)
     if (top>h) { h=top; id=a.id }
   }
   if (id!==undefined && h>base && !s.supports.has(i)) {
@@ -107,12 +113,21 @@ function foundation(r:Road,i:number) {
   return s.depth[i] ? s.base[i] : h
 }
 
-export function releaseCap(r:Road,id:number) {
-  for(const [i,a] of r.soil.supports) if (a.id===id) {
-    r.soil.supports.delete(i)
-    r.soil.base[i]=ground(r,points[i])
-    r.soil.active.add(i)
-    touch(r,i)
+// A settling or rolling stone can move out from below a deposit. Drop
+// the soil at the same horizontal position and restart just that slope.
+export function refreshCaps(r:Road) {
+  const s=r.soil
+  for(const [i,cap] of s.supports) {
+    const q=points[i]
+    const stone=r.loose.find(a=>a.id===cap.id)
+    const held=stone && s.depth[i]>cap.under && footprint(stone)(q)
+    const base=held ? stoneTop(stone)-cap.under : ground(r,q)
+    if (!held) s.supports.delete(i)
+    if (s.depth[i] && Math.abs(s.base[i]-base)>t.slumpEpsilon) {
+      s.base[i]=base
+      s.active.add(i)
+      touch(r,i)
+    }
   }
 }
 
@@ -183,8 +198,6 @@ export function settle(r:Road) {
   for (const id of dirty) r.physics.soilChanged(id)
 }
 
-// Remove only the loose layer where it exists. A single stroke must not
-// keep going through a cleaned patch into an already compacted bed.
 export function vergeStone(r:Road,p:Point) {
   return !inside(p) && Math.abs(p.x)<=extent && p.z>=0 && p.z<=t.length &&
     r.loose.some(a=>Math.abs(a.z-p.z)<0.6 && footprint(a)(p))
@@ -196,11 +209,13 @@ export function buriedLoose(r:Road,id:number) {
   const covers = footprint(a)
   let visible=false
   visit(a,0.55,(i,q)=>{
-    if (covers(q) && (!r.soil.depth[i] || r.soil.supports.get(i)?.id!==id)) visible=true
+    const cap=r.soil.supports.get(i)
+    if (covers(q) && (cap?.id!==id || r.soil.depth[i]<=cap.under)) visible=true
   })
   return !visible
 }
 
+// Never dig the verge itself. The sole exception is a deposit on a stone.
 export function skim(r:Road,p:Point,from:Point,seed:number) {
   const bite = wedge(p,from,seed)
   const s = r.soil

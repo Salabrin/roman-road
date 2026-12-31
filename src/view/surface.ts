@@ -6,6 +6,8 @@ import { Vector2 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import { cells, rows, step, stride } from '../rules/bed.ts'
 import type { Road } from '../rules/road.ts'
+import { pavedAt } from '../rules/paving.ts'
+import { columns, extent, ground, soilIndex } from '../rules/soil.ts'
 import { tuning as t } from '../tuning.ts'
 
 // A uniform cubic B-spline across cache boundaries. Use the same basis
@@ -24,7 +26,11 @@ function height(road: Road, col: number, row: number, wx: number[], wz: number[]
 }
 
 export function surfaceHeight(road: Road, x: number, z: number) {
-  if (Math.abs(x)>t.width/2 || z<0 || z>t.length) return 0
+  if (Math.abs(x)>extent || z<0 || z>t.length) return 0
+  const i=soilIndex({x,z})
+  if (road.soil.depth[i]) return road.soil.base[i]+road.soil.depth[i]
+  if (Math.abs(x)>t.width/2) return 0
+  if (pavedAt(road,{x,z})) return 0.04
   const u = (x+t.width/2)/step, v = z/step
   const a = Math.floor(u), b = Math.floor(v)
   return height(road,a,b,weights(u-a),weights(v-b))
@@ -90,22 +96,99 @@ const fragmentSource = `
     vec3 grit=noiseAt(p,blend,1.31);
     vec3 broad=noiseAt(p,blend,.047);
     float layer=clamp((.032*(1.-compact)-h)/floorDepth+.04*broad.x+.023*crumbs.y,0.,1.);
+    bool thrown=field.a<0.;
+    if(thrown) layer=0.18;
     float rock=smoothstep(.37,.65,field.g+.17*crumbs.x+.23*broad.z);
     float pale=max(rock,steep*smoothstep(.84,1.,layer)*.65);
     vec3 earth=mix(vec3(.405,.218,.132),vec3(.77,.48,.264),layer);
-    earth+=steep*(.048*sin(41.*h+1.7*broad.y)+.045*smoothstep(.57,.61,layer));
+    if(thrown) earth+=.115*broad.z+.055*crumbs.y;
+    else earth+=steep*(.048*sin(41.*h+1.7*broad.y)+.045*smoothstep(.57,.61,layer));
     vec3 base=mix(earth,vec3(.975,.845,.625),pale);
     float sand=.16*crumbs.x+.085*grit.x+.09*broad.y-.12*smoothstep(.23,.46,crumbs.y);
     float mineral=.14*grit.y+.07*broad.x-.22*smoothstep(.24,.47,grit.z);
     float textureLight=mix(sand,mineral,pale)*(1.-.78*compact);
     float diffuse=dot(normal,normalize(vec3(-.62,.78,-.43)));
     float light=.56+.55*diffuse;
-    float valley=clamp((field.a+h)/.06,0.,1.);
+    float valley=thrown ? 0.85 : clamp((field.a+h)/.06,0.,1.);
     light*=mix(.89+.20*valley,.87,compact);
     float printEdge=1.-smoothstep(.033,.09,field.a);
     light-=.055*printEdge*compact;
     gl_FragColor=vec4(base*(light+textureLight),1.);
   }`
+
+// Use the same spline and procedural grain for a sparse second surface.
+// Empty samples tuck underneath the exposed bed, paving or grass.
+function deposits(scene:Scene,road:Road,grain:RawTexture) {
+  const layer=road.soil
+  const data=new Float32Array(layer.depth.length*4)
+  const image=RawTexture.CreateRGBATexture(data,columns,t.along+1,scene,false,false,
+    Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
+  image.wrapU=image.wrapV=Constants.TEXTURE_CLAMP_ADDRESSMODE
+  const mat=new ShaderMaterial('deposits',scene,{vertexSource,fragmentSource},{
+    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth'], samplers:['soil','grain']
+  })
+  mat.setTexture('soil',image).setTexture('grain',grain).setVector2('size',new Vector2(columns,t.along+1))
+    .setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
+  const half=weights(0.5)
+  const wide=2*columns-1
+  const strips=Array.from(layer.revisions,(_,id)=>{
+    const mesh=new Mesh('spoil',scene)
+    mesh.metadata={kind:'ground',index:id}
+    mesh.material=mat
+    mesh.setEnabled(false)
+    const xyz=new Float32Array(wide*(rows*2+1)*3)
+    const line=new Float32Array(columns)
+    let version=0,bedVersion=0
+    return () => {
+      if (!layer.revisions[id] || (version===layer.revisions[id] && bedVersion===road.bed.revisions[id])) return false
+      const offset=id*rows
+      const faces:number[]=[]
+      for(let row=Math.max(0,offset-2);row<=Math.min(t.along,offset+rows+2);row++) {
+        for(let c=0;c<columns;c++) {
+          const i=row*columns+c, depth=layer.depth[i]
+          const x=c*step-extent
+          data[i*4]=depth ? layer.base[i]+depth+0.009 :
+            Math.abs(x)>t.width/2 ? -0.018 : ground(road,{x,z:row*step})-0.018
+          data[i*4+3]=-1
+        }
+      }
+      for(let r=0;r<=rows*2;r++){
+        const row=offset+Math.floor(r/2)
+        const wz=r%2 ? half : basis[0]
+        line.fill(0)
+        for(let k=0;k<4;k++){
+          const start=bound(row+k-1,t.along)*columns
+          for(let c=0;c<columns;c++)line[c]+=wz[k]*data[(start+c)*4]
+        }
+        for(let c=0;c<wide;c++){
+          const j=r*wide+c, a=Math.floor(c/2), w=c%2?half:basis[0]
+          if(!version){
+            xyz[3*j]=c*step/2-extent
+            xyz[3*j+2]=(offset+r/2)*step
+          }
+          xyz[3*j+1]=w[0]*line[Math.max(0,a-1)]+w[1]*line[a]+
+            w[2]*line[Math.min(columns-1,a+1)]+w[3]*line[Math.min(columns-1,a+2)]
+          if(c===wide-1 || r===rows*2) continue
+          const i=row*columns+a
+          if(layer.depth[i] || layer.depth[i+1] || layer.depth[i+columns] || layer.depth[i+columns+1])
+            faces.push(j,j+1,j+wide,j+1,j+wide+1,j+wide)
+        }
+      }
+      if(!version) mesh.setVerticesData('position',xyz,true)
+      else mesh.updateVerticesData('position',xyz,true)
+      mesh.setEnabled(faces.length>0)
+      if(faces.length) mesh.setIndices(faces)
+      version=layer.revisions[id]
+      bedVersion=road.bed.revisions[id]
+      return true
+    }
+  })
+  return ()=>{
+    let dirty=false
+    for(const refresh of strips) if(refresh()) dirty=true
+    if(dirty) image.update(data)
+  }
+}
 
 const subdivisions = 3
 const basis = Array.from({length:subdivisions},(_,i)=>weights(i/subdivisions))
@@ -134,6 +217,7 @@ export function surface(scene: Scene, road: Road) {
   material.setTexture('soil',soil).setTexture('grain',grain)
     .setVector2('size',new Vector2(stride,t.along+1)).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
 
+  const overlay=deposits(scene,road,grain)
   const {bed} = road
   const strips = Array.from(bed.revisions,(_,id)=>{
     const mesh = new Mesh('bed',scene)
@@ -183,5 +267,6 @@ export function surface(scene: Scene, road: Road) {
     let dirty = false
     for (const refresh of strips) if (refresh()) dirty = true
     if (dirty) soil.update(data)
+    overlay()
   }
 }

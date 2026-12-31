@@ -13,14 +13,15 @@ import { advance, apply, greenHit, plantAt, stoneAt, start } from './rules/road.
 import type { Order } from './rules/road.ts'
 import { tuning as t } from './tuning.ts'
 import { surface } from './view/surface.ts'
-import { fit, walkingSpeed } from './rules/paving.ts'
-import { sample, heapIndex, inside, span } from './rules/bed.ts'
+import { fit, walkingSpeed, covered, pavedAt } from './rules/paving.ts'
+import { sample, inside, span } from './rules/bed.ts'
 import type { Point } from './rules/bed.ts'
 import { earth } from './view/work.ts'
 import { drawGround, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
-import { cues, sound, unlockSound } from './view/feedback.ts'
+import { cover, vergeStone, buriedLoose } from './rules/soil.ts'
+import { cues } from './view/feedback.ts'
 import { hud } from './view/hud.ts'
 import './style.css'
 
@@ -48,7 +49,6 @@ const pose = hands(camera, material)
 
 const effects = earth(material, camera, road)
 const feedback = cues(material, road)
-road.heaps.forEach((volume,i) => { if (volume) effects.finishHeap(i,volume) })
 function refresh(z?: number) {
   if (z === undefined) return
   const i = Math.floor(z/span)
@@ -72,7 +72,7 @@ const charge = new Charge()
 let jolt = -Infinity
 let readyPose = 0
 type Stroke = {
-  from?: Point, glance?: boolean, obstacle?: ReturnType<typeof drawLoose>, holdMs: number, hard: boolean, contact?: Vector3,
+  from?: Point, velocity?: Point, glance?: boolean, obstacle?: ReturnType<typeof drawLoose>, holdMs: number, hard: boolean, contact?: Vector3,
   tool: 'spade' | 'rammer' | 'pick', start: number, landed: boolean, first?: number, point: Point, distance: number
 }
 let stroke: Stroke | undefined
@@ -93,6 +93,16 @@ function aim() {
   let target: Target | undefined = hit?.pickedMesh?.metadata ?? undefined
   const position = hit?.pickedPoint
   const point = position ? { x: position.x, y: position.y, z: position.z } : undefined
+  if (target && point) {
+    if (target.kind==='paved') {
+      const slab=pavedAt(road,point)
+      if(slab && covered(road,slab)) {
+        if(tool==='hands') target=undefined
+        if(tool==='spade') target={kind:'ground',index:0}
+      }
+    } else if (target.kind==='loose' && tool==='hands' && buriedLoose(road,target.index)) target=undefined
+    else if (target.kind==='ground' && !inside(point) && !(tool==='spade' && vergeStone(road,point))) target={kind:'open',index:0}
+  }
   const distance = hit?.distance ?? Infinity
   const nearFeet = !!point && point.y < t.eye && distance <= t.reach &&
     Math.hypot(point.x - camera.position.x, point.z - camera.position.z) <= t.placeRadius
@@ -125,7 +135,6 @@ function work(order: Order) {
   if (order.tool === 'hands' && order.target === 'pave') {
     const p = road.paving.at(-1)!
     refresh(p.z)
-    sound('pave')
     effects.dust(lastSwing, new Vector3(p.x,0.05,p.z),false)
   } else refresh(order.tool === 'billhook' ? road.plants[order.clump].z : removed?.z)
   return true
@@ -140,14 +149,15 @@ function begin(now: number, hit: ReturnType<typeof aim>, holdMs = 0) {
     return
   }
   if (tool !== 'spade' && tool !== 'rammer') return
-  if (now < road.ready[tool] || !inside(point) || target.kind === 'paved') return
+  const dirt = tool==='spade' && cover(road,point)>0
+  if (now < road.ready[tool] || (!inside(point) && !(dirt && vergeStone(road,point))) || target.kind === 'paved') return
   const root = target.kind === 'clump' ? target.index : plantAt(road, point)
-  const stone = target.kind === 'loose' || target.kind === 'exposed' ? target.index : stoneAt(road,point)?.id
+  const stone = dirt ? undefined : target.kind === 'loose' || target.kind === 'exposed' ? target.index : stoneAt(road,point)?.id
   const obstacle = root >= 0 ? ground.flat().find(m => m.metadata.kind === 'clump' && m.metadata.index === root)
     : stone === undefined ? undefined : loose.get(stone) ??
       ground.flat().find(m => m.metadata.kind === 'exposed' && m.metadata.index === stone)
   stroke = { tool, holdMs, hard: tool === 'rammer' && greenHit(road, holdMs), start: now,
-    distance, landed: false, point, from: {x:camera.position.x,z:camera.position.z}, glance: !!obstacle, obstacle }
+    distance, landed: false, point, velocity:{...velocity}, from: {x:camera.position.x,z:camera.position.z}, glance: !!obstacle, obstacle }
 }
 
 function land(action: Stroke, now: number) {
@@ -155,36 +165,28 @@ function land(action: Stroke, now: number) {
   action.landed = true
   if (tool === 'pick') {
     if (work({ tool, first: action.first!, timeMs: start })) {
-      sound('chip')
       effects.dust(now, action.contact!, false, true)
     }
     return
   }
   if (action.obstacle) {
     feedback.knock(action.obstacle, now)
-    if (action.obstacle.metadata.kind !== 'clump') sound('knock')
     return
   }
-  const i = sample(point), heap = heapIndex(point.z)
-  const before = road.heaps[heap]
-  const hard = tool === 'spade' ? road.bed.depth[i] >= t.firmDepth : road.bed.firmness[i] === 1
+  const i = sample(point)
+  const hard = tool==='rammer' ? road.bed.firmness[i]===1 :
+    !cover(road,point) && !pavedAt(road,point) && road.bed.depth[i]>=t.firmDepth
   const moved = tool === 'spade'
-    ? work({ tool, point, timeMs: start, from: action.from! })
+    ? work({ tool, point, timeMs: start, from: action.from!, velocity:action.velocity })
     : work({ tool, point, timeMs: start, holdMs: action.holdMs })
   if (hard || !moved) {
     action.glance = true
-    sound(tool === 'spade' ? 'chip' : 'knock')
   }
   if (tool === 'spade') {
-    const volume = road.heaps[heap]
-    if (volume > before) {
-      effects.toss(start, heap, volume, volume - before)
-      effects.scatter(now,point,road.biteSeed)
-    }
+    if (moved) effects.scatter(now,point,road.biteSeed)
   } else if (!action.glance) {
     effects.dust(now, new Vector3(point.x, road.bed.heights[i], point.z), action.hard)
     if (action.hard) jolt = now
-    sound(action.hard ? 'hard' : 'ordinary')
   }
 }
 
@@ -241,7 +243,6 @@ canvas.addEventListener('pointerdown', async e => {
     return
   }
   if (e.button !== 0) return
-  unlockSound()
   if (!locked() && !fallback) {
     try { await canvas.requestPointerLock() }
     catch { fallback = true }
@@ -284,18 +285,23 @@ window.addEventListener('pointerup', e => {
   }
 })
 
+const velocity = { x:0, z:0 }
 let speed: number = t.speed
 function walk(seconds: number) {
   speed = walkingSpeed(road,camera.position,speed,seconds*1000)
   const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'))
   const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA'))
-  if (!forward && !side) return
+  velocity.x = velocity.z = 0
+  if ((!forward && !side) || !seconds) return
   const distance = speed * seconds / Math.hypot(forward, side)
   const cos = Math.cos(camera.rotation.y), sin = Math.sin(camera.rotation.y)
   const p = camera.position
+  const { x,z }=p
   p.x = clamp(p.x + distance * (side * cos + forward * sin), -t.walkX, t.walkX)
   p.z = clamp(p.z + distance * (forward * cos - side * sin), t.walkStart, t.length + t.walkPast)
   outsideRocks(p, road.boulders)
+  velocity.x=(p.x-x)/seconds
+  velocity.z=(p.z-z)/seconds
   feedback.step(p,camera.rotation.y)
 }
 

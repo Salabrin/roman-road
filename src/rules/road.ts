@@ -4,8 +4,7 @@ import { tuning as t } from '../tuning.ts'
 import { brush, cells, digRadius, ramRadius, slump, span, exposure, inside, makeGround, rockFace, sample } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
 import { fit, footprint, pavedAt, covered, pressFlat } from './paving.ts'
-
-import { soil, launch, settle, cover, skim, releaseCap, vergeStone, buriedLoose } from './soil.ts'
+import { soil, launch, settle, cover, skim, refreshCaps, vergeStone, buriedLoose } from './soil.ts'
 
 export function scatter(random: () => number, count: number, margin: number, gap: number, from: number, prior: Point[]) {
   const spots: Point[] = []
@@ -101,10 +100,12 @@ export function advance(road: Road, elapsedMs: number) {
   road.remainder += elapsedMs
   let ticks = Math.floor(road.remainder / t.stepMs)
   road.remainder -= ticks * t.stepMs
-  while (ticks && (road.bed.active.size || road.soil.active.size || road.soil.flights.length)) {
+  while (ticks && (road.bed.active.size || road.soil.active.size || road.soil.flights.length ||
+      (road.soil.supports.size && road.loose.some(a=>!a.sleeping)))) {
     settle(road)
     if (road.bed.active.size) settleBed(road)
     road.physics.advance(road,t.stepMs)
+    if (road.soil.supports.size) refreshCaps(road)
     ticks--
   }
   if (ticks) road.physics.advance(road,ticks*t.stepMs)
@@ -114,7 +115,7 @@ function settleBed(road: Road) {
   // Covered columns behave as solid boundaries. Work in the same
   // fixed steps as loose bodies, including in a long browser frame.
   const loose = road.loose.filter(s => Math.abs(s.x) < t.width/2 + t.stoneLength).map(footprint)
-  slump(road.bed, p => plantAt(road,p) >= 0 || !!pavedAt(road,p) ||
+  slump(road.bed, p => cover(road,p)>0 || plantAt(road,p) >= 0 || !!pavedAt(road,p) ||
     road.buried.some(s => rockFace(s,p)) || loose.some(covers => covers(p)))
   const dirty = new Set<number>()
   for (const i of road.bed.active) dirty.add(Math.floor(cells[i].z/span))
@@ -143,7 +144,7 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
     const [p] = road.paving.splice(i, 1)
     road.physics.changed(p.z, t.paverLength / 2)
   } else if (buriedLoose(road,order.id) || !road.physics.take(order.id)) return false
-  releaseCap(road,order.id)
+  refreshCaps(road)
   road.held = order.id
   return true
 }
@@ -178,8 +179,9 @@ export function apply(road: Road, order: Order): boolean {
   if (ramming && (!Number.isFinite(order.holdMs) || order.holdMs < 0)) return false
   if (!ramming && (!Number.isFinite(order.from.x) || !Number.isFinite(order.from.z))) return false
   if (!ramming && order.velocity && !(Math.hypot(order.velocity.x,order.velocity.z)<=t.speed*(1+t.pavingBoost)+1e-6)) return false
-  const dirt = !ramming && cover(road,point)>0
-  if (!dirt && (pavedAt(road,point) || stoneAt(road,point))) return false
+  const slab=pavedAt(road,point)
+  const dirt = !ramming && (cover(road,point)>0 || (slab && covered(road,slab)))
+  if (!dirt && (slab || stoneAt(road,point))) return false
   const hard = ramming && greenHit(road, order.holdMs)
   const radius = ramming ? ramRadius : digRadius
   const nearby = (p: Point) => Math.abs(p.z - point.z) < radius + t.paverLength / 2

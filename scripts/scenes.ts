@@ -1,6 +1,8 @@
 import { advance, apply } from '../src/rules/road.ts'
 import type { Road } from '../src/rules/road.ts'
-import { sample } from '../src/rules/bed.ts'
+import { cover, soilIndex } from '../src/rules/soil.ts'
+import { covered } from '../src/rules/paving.ts'
+import { sample, patch } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
 import { player, trace } from './player.ts'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
@@ -11,6 +13,38 @@ export function prepare(r: Road, camera: FreeCamera) {
   const kind = location.hash.slice(1)
   if (!kind) return
   const bot = player(r)
+  if(kind==='glance'){
+    bot.prepare(0,3.6)
+    const a=r.loose[0]
+    const point={x:1.3,z:1.5}
+    if(!apply(r,{tool:'hands',target:'loose',id:a.id}) ||
+       !apply(r,{tool:'hands',target:'toss',from:point,point:{...point,y:-t.firmDepth}})) throw Error('Missing stone')
+    advance(r,2000)
+  }
+  if(kind==='bump' || kind==='hollow'){
+    bot.prepare(0,5.4)
+    bot.clear(10)
+    const x=kind==='bump'?0.66:0, z=kind==='bump'?5.17:5.83
+    if(!apply(r,{tool:'spade',point:{x,z},from:{x,z:z+1},timeMs:r.ready.spade})) throw Error('No cut')
+    advance(r,1000)
+    if(kind==='bump') {
+      if(!apply(r,{tool:'hands',target:'loose',id:r.loose[0].id})) throw Error('No stone')
+    }
+    camera.position.set(0,t.eye,1.46)
+    camera.rotation.x=kind==='bump'?0.31:1.05
+  }
+  if(kind==='mound') {
+    bot.clear(8)
+    let casts=0
+    for(let i=0;i<15 && casts<10;i++) {
+      const x=0.25+0.36*(i%5),z=4.8+0.55*Math.floor(i/5)
+      if(apply(r,{tool:'spade',point:{x,z},from:{x:x-1,z},timeMs:r.ready.spade})) casts++
+      advance(r,850)
+    }
+    if(casts!==10) throw Error('Wanted ten throws, got '+casts)
+    camera.position.set(1.4,t.eye,3.35)
+    camera.rotation.set(0.49,1.02,0)
+  }
   if (kind === 'dig-speed') {
     bot.clear(t.length)
     camera.position.z = -0.45
@@ -84,7 +118,15 @@ export function observe(r: Road, camera: FreeCamera, scene: Scene, aim: () => an
       const p = trace(r,0,3.6,ram)
       if (p) return {...p,y:r.bed.heights[sample(p)]}
     }
-    return { x,z, volume:r.heaps[0], point,target,offer,inReach, held:r.held, green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<(location.hash ? 15 : 5.4)),
+    let dirty: {x:number,z:number,y:number,depth:number} | undefined
+    let bump=0
+    if(location.hash==='#bump') patch(r.paving[0]??offer??{x:0,z:2.7},0.8,0.9,(_,q)=>{bump=Math.max(bump,cover(r,q))})
+    const soiled = r.paving.filter(p=>covered(r,p))
+    for (const a of soiled) patch(a,t.paverWidth/2,t.paverLength/2,(_,q)=>{
+      const depth=cover(r,q)
+      if (depth && (!dirty || depth>dirty.depth)) dirty={...q,y:r.soil.base[soilIndex(q)]+depth,depth}
+    })
+    return { x,z, bump, volume:r.soil.landed, dirty, soiled:soiled.length, flights:r.soil.flights, point,target,offer,inReach, held:r.held, green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<(location.hash ? 15 : 5.4)),
       buried:r.buried.filter(s=>s.z<14), loose:r.loose, b:r.boulders[0], count:r.paving.length,
       dig:location.hash ? undefined : next(false),ram:location.hash ? undefined : next(true) }
   }, bounds() {

@@ -108,11 +108,13 @@ export function player(road: Road, timed = false) {
         // instead of building a pile in the narrow gap beside the bed.
         let sign=point.x<0 ? -1:1
         const rock=road.boulders.find(b=>sign*b.x>0 && Math.abs(b.z-point.z)<2.2)
-        if(rock && Math.abs(point.x)<0.35) sign=-sign
+        if(rock && Math.abs(point.x)<0.19) sign=-sign
         const tilt=rock && sign*rock.x>0 ? (point.z<rock.z?-1:1) * Math.min(1,Math.abs(point.x)*0.64) : 0
         const reach=Math.min(1.5,Math.abs(point.x)+0.06)
         approach({x:point.x-sign*reach,z:point.z-tilt*reach},0)
         send({tool:'spade',point,from:{...feet},timeMs:ms})
+        if (road.soil.flights.slice(-t.throwCount).some(inside))
+          throw Error('Missed verge at '+JSON.stringify(point))
         strokes++
         spend('digging',t.strokeMs)
         collect()

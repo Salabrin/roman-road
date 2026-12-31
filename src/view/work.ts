@@ -2,61 +2,45 @@ import type { Road } from '../rules/road.ts'
 import type { Point } from '../rules/bed.ts'
 import { surfaceHeight } from './surface.ts'
 import { pavedAt } from '../rules/paving.ts'
-import { heapScale, heapZ } from '../rules/bed.ts'
+import type { Flight } from '../rules/soil.ts'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
-import { box, crumb, shape, taper } from './shapes.ts'
+import { crumb, shape, taper } from './shapes.ts'
 
 const fraction = (x: number) => Math.min(1, Math.max(0, x))
-const smooth = (x: number) => x * x * (3 - 2 * x)
 
 export function earth(material: StandardMaterial, camera: FreeCamera, road: Road) {
   // All the little clods of each colour share one geometry buffer.
   const crumbs = ['#9a5733','#814329'].map(color => shape(material,crumb(color)))
   for (const mesh of crumbs) mesh.setEnabled(false)
-  const heaps = new Map<number, Mesh>()
   const flights: { start: number, duration: number, bits: Mesh[], update: (p: number) => void }[] = []
-  function heap(index: number) {
-    let mesh = heaps.get(index)
-    if (!mesh) {
-      const w = t.heapWidth, h = t.heapHeight
-      mesh = shape(material,
-        taper('#99502c', 0, h * 0.23, 0, w, w * 0.64, h * 0.46),
-        taper('#b26336', -0.04, h * 0.63, 0, w * 0.68, w * 0.24, h * 0.4),
-        taper('#c47a45', -0.06, h * 0.88, 0.04, w * 0.3, w * 0.11, h * 0.2),
-        taper('#a7552b', w * 0.21, h * 0.21, w * 0.19, w * 0.51, w * 0.19, h * 0.42))
-      mesh.position.set(t.heapX, 0, heapZ(index))
-      mesh.scaling.setAll(0)
-      heaps.set(index, mesh)
+  const airborne = new Map<Flight, { mesh:Mesh, from:Vector3, arc:number }>()
+  function throwing() {
+    for(const [f,a] of airborne) if (!road.soil.flights.includes(f)) {
+      a.mesh.dispose()
+      airborne.delete(f)
     }
-    return mesh
-  }
-  function toss(start: number, index: number, volume: number, amount: number) {
-    const pile = heap(index)
-    const capacity = t.digWidth * t.digLength * t.bite
-    const scale = heapScale(volume)
-    let from: Vector3 | undefined
-    const size = t.clodSize * Math.min(1, Math.cbrt(amount / capacity))
-    const bits = Array.from({ length: t.clods }, (_, i) =>
-      shape(material, box(i % 2 ? '#82412a' : '#b56632', 0, 0, 0, size, size, size)))
-    flights.push({ start: start + t.castMs, duration: t.throwMs, bits, update(p) {
-      if (p > 0) from ??= Vector3.TransformCoordinates(new Vector3(-0.32, 0.55, 1.45), camera.getWorldMatrix())
-      const origin = from ?? camera.position
-      bits.forEach((bit, i) => {
-        const u = fraction(p * (1 + 0.18 * i / bits.length))
-        const z = pile.position.z + t.heapWidth * scale * 0.09 * Math.sin(i * 5)
-        bit.setEnabled(p > 0)
-        bit.position.set(origin.x + (t.heapX - origin.x) * u,
-          origin.y * (1 - u) + t.heapHeight * scale * u + 4 * u * (1 - u) * t.throwHeight * (1 + i * 0.04),
-          origin.z + (z - origin.z) * u)
-        bit.rotation.set(i + 5 * u, 6 * u, i)
-        bit.scaling.setAll((i === 0 ? 1.65 : 0.79) * (1 - smooth(fraction((u - 0.96) / 0.04))))
-      })
-      if (p === 1) pile.scaling.setAll(Math.max(scale, pile.scaling.y))
-    } })
+    for(const f of road.soil.flights) {
+      if (f.age<0) continue
+      let a=airborne.get(f)
+      if (!a) {
+        const mesh=crumbs[airborne.size%2].clone('throw')
+        mesh.setEnabled(true)
+        mesh.isPickable=false
+        const from=Vector3.TransformCoordinates(new Vector3(-0.36,0.53,1.53),camera.getWorldMatrix())
+        a={mesh,from,arc:t.throwHeight*(0.53+0.34*(airborne.size%t.throwCount))}
+        airborne.set(f,a)
+      }
+      const {mesh,from}=a
+      const u=f.age/f.duration
+      const end=surfaceHeight(road,f.x,f.z)
+      mesh.position.set(from.x+(f.x-from.x)*u,from.y+(end-from.y)*u+4*u*(1-u)*a.arc,from.z+(f.z-from.z)*u)
+      mesh.rotation.set(6*u,f.z,3*u)
+      mesh.scaling.setAll(Math.cbrt(f.volume)*0.78)
+    }
   }
   // Cosmetic debris reuses a bounded set of meshes. Each lump follows
   // an arc, rolls along the drawn soil, and remembers its resting height.
@@ -106,6 +90,7 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
     } })
   }
   function animate(now: number) {
+    throwing()
     for (let i=clods.length-1;i>=0;i--) if (!clods[i].move(now-clods[i].start)) {
       clods[i].mesh.dispose()
       clods.splice(i,1)
@@ -119,8 +104,5 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
       flights.splice(i, 1)
     }
   }
-  function finishHeap(index: number, volume: number) {
-    heap(index).scaling.setAll(heapScale(volume))
-  }
-  return { scatter, toss, dust, animate, finishHeap }
+  return { scatter, dust, animate }
 }

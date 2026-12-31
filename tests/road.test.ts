@@ -5,7 +5,7 @@ import type { Order, Road } from '../src/rules/road.ts'
 import { area, cells, sample, patch, step, stride, wedge, slump, makeGround } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
 import { outsideRocks, rockScale } from '../src/rules/supply.ts'
-import { fit, finished, pavedLength, walkingSpeed } from '../src/rules/paving.ts'
+import { fit, finished, pavedLength, walkingSpeed, covered } from '../src/rules/paving.ts'
 import { cover, soilIndex, extent } from '../src/rules/soil.ts'
 import { player } from '../scripts/player.ts'
 
@@ -316,6 +316,7 @@ for (const seed of seeds) {
     expect(new Set(road.paving.map(s => s.id)).size).toBe(60)
     expect(pavedLength(road)).toBeCloseTo(t.length)
     expect(finished(road)).toBe(true)
+    expect(road.paving.some(p=>covered(road,p))).toBe(false)
     const s = road.paving[31]
     play(road, [{ tool: 'hands', target: 'paved', id: s.id }])
     expect(finished(road)).toBe(false)
@@ -764,4 +765,22 @@ test('dirt buries a loose stone, and only the cap over a verge stone can be dug'
     if(x>3) expect(cover(r,outside)).toBe(old)
     play(r,[take(500)])
   }
+})
+
+test('a moving stone cannot leave suspended dirt behind and replays over uneven frames',()=>{
+  function run(split:boolean) {
+    const r=blank()
+    play(r,[sideways(-2,5)])
+    advance(r,510)
+    const p={x:0.85,z:5}
+    r.physics.toss(500,p,{...p,y:0})
+    if (split) for(let n=0;n<100;n++) {advance(r,17);advance(r,23)}
+    else advance(r,4000)
+    for(const [i,c] of r.soil.supports) {
+      expect(c.id).toBe(500)
+      expect(r.soil.base[i]).toBeLessThanOrEqual(r.loose[0].y+0.55)
+    }
+    return {soil:r.soil,loose:r.loose}
+  }
+  expect(run(false)).toEqual(run(true))
 })
