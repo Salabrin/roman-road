@@ -2,7 +2,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { box, shape, rockColor } from './shapes.ts'
+import { box, shape, taper, rockColor } from './shapes.ts'
 import { tuning as t } from '../tuning.ts'
 import type { Tool } from '../content.ts'
 
@@ -35,6 +35,13 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     box(iron, 0, 0, -0.065, t.ramWidth + 0.04, t.ramWidth + 0.04, 0.13),
     box('#c88445', 0, 0, -t.ramHeight, t.ramWidth, t.ramWidth, 0.04),
     box('#573629', 0, 0, -t.ramHeight - 0.02, 0.14, 0.14, 0.07))
+  const pick = shape(material,
+    box(wood, 0, 0, -0.18, 0.083, 0.085, 0.35),
+    box(iron, 0, 0, -0.11, 0.2, 0.16, 0.17),
+    taper(iron, -0.17, -0.026, -0.1, 0.155, 0.108, 0.24, 1.83),
+    taper(edge, -0.36, -0.122, -0.1, 0.115, 0.009, 0.26, 2.22),
+    taper(iron, 0.18, -0.025, -0.1, 0.15, 0.105, 0.23, -1.83),
+    box(edge, 0.32, -0.085, -0.1, 0.13, 0.062, 0.145, -0.52))
   const blade = shape(material,
     box(iron, 0, 0, -t.spadeHeight / 2, t.spadeWidth, 0.075, t.spadeHeight),
     box(edge, 0, 0, -0.032, t.spadeWidth, 0.083, 0.064),
@@ -51,7 +58,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     box('#ddaa55', 0, 0, 0.415, 0.138, 0.137, 0.048)))
   const stones = Array.from({ length: t.slots }, (_, i) =>
     shape(material, box(rockColor(i), 0, -0.368, 0.72, 0.53, 0.16, 0.32)))
-  for (const mesh of [left, right, billhook, pole, blade, rammer, ...sleeves, ...grips, ...stones]) {
+  for (const mesh of [left, right, billhook, pole, blade, pick, rammer, ...sleeves, ...grips, ...stones]) {
     mesh.parent = grip
     mesh.renderingGroupId = 1
   }
@@ -62,10 +69,13 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     mesh.rotation.set(-Math.asin(v.y / mesh.scaling.z), Math.atan2(v.x, v.z), 0)
   }
   const ease = (x: number) => x * x * (3 - 2 * x)
-  return (tool: Tool, held: number | null, swing: number, action?: { age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
+  return (tool: Tool, held: number | null, ready: number, swing: number, action?: { age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
     const bare = tool === 'hands'
     const digging = tool === 'spade'
-    const long = digging || tool === 'rammer'
+    const mining = tool === 'pick'
+    const low = (1 - ready) * t.lowPose
+    const long = digging || mining || tool === 'rammer'
+    pick.setEnabled(mining)
     billhook.setEnabled(tool === 'billhook')
     pole.setEnabled(long)
     blade.setEnabled(digging)
@@ -76,8 +86,8 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     for (const part of [...sleeves, ...grips]) part.setEnabled(long)
     stones.forEach((stone, i) => stone.setEnabled(bare && held !== null && held % t.slots === i))
     if (long) {
-      grip.position.setAll(0)
-      const head = digging ? blade : rammer
+      grip.position.set(0, -low, 0)
+      const head = digging ? blade : mining ? pick : rammer
       const rest = new Vector3(0.75, -0.25, 1.84)
       const tip = rest.clone()
       const handle = new Vector3(0.46, -0.31, 0.72)
@@ -89,7 +99,14 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       } else if (action) {
         const { age, distance } = action
         const contact = new Vector3(0, 0, distance)
-        if (digging) {
+        if (mining) {
+          const p = age / t.pickContactMs
+          const high = new Vector3(0.59, 0.68, 1.36)
+          if (p < 0.55) tip.copyFrom(Vector3.Lerp(rest, high, ease(p / 0.55)))
+          else if (p <= 1) tip.copyFrom(Vector3.Lerp(high, contact, ((p - 0.55) / 0.45) ** 2))
+          else tip.copyFrom(Vector3.Lerp(contact, rest, ease((age - t.pickContactMs) / (t.pickMs - t.pickContactMs))))
+          handle.y += 0.44 * (tip.y - rest.y)
+        } else if (digging) {
           // Drive along the sight line. Pivot the shaft around the buried
           // blade, then lift the loaded blade and flick the soil clear.
           const lever = new Vector3(0.05, 0.07, distance - 0.12)
@@ -145,7 +162,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       billhook.scaling.setAll(0.86)
       billhook.rotation.set(0.41 + swing * 1.15, -0.2, 0.035 + swing * 0.8)
     }
-    grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06, 0)
+    grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06 - low * 0.47, 0)
   }
 }
 

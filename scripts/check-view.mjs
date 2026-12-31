@@ -43,7 +43,7 @@ try {
   })
   page.setDefaultTimeout(5000)
   const wait = ms => page.waitForTimeout(ms)
-  const folder = speed ? 'artifacts/fix5/speed/' : 'artifacts/fix5/screens/'
+  const folder = speed ? 'artifacts/fix6/speed/' : 'artifacts/fix6/screens/'
   await mkdir(folder, { recursive: true })
   const shot = name => page.screenshot({ path: folder + name + '.png' })
   const mouse = page.mouse
@@ -74,7 +74,7 @@ try {
   const frame = page.frameLocator('iframe')
   await frame.locator('#look').getByText(/Hold right/).waitFor()
   await frame.locator('canvas').hover()
-  await frame.locator('#hint').filter({ hasText: 'Step closer' }).waitFor()
+  await frame.locator('small').filter({ hasText: 'Stage 1 · 08' }).waitFor()
   await mouse.click(640, 360)
   await wait(450)
   await mouse.down({ button: 'right' })
@@ -98,9 +98,9 @@ try {
   const active = page.locator('#aim.active')
   const count = page.locator('#count')
   const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
-  await hint.filter({ hasText: 'Step closer' }).waitFor()
+  await page.locator('small').filter({ hasText: 'Stage 1 · 08' }).waitFor()
   assert.equal(await page.title(), 'Roman Road · One tile at a time')
-  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 07 · ' + commit)
+  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 08 · ' + commit)
   await wait(450)
   await page.clock.pauseAt(new Date(epoch.getTime() + 30000))
   await pair('start')
@@ -157,7 +157,7 @@ try {
       const data = ctx.getImageData(460, 160, 530, 360).data
       let green = 0
       for (let i = 0; i < data.length; i += 4) {
-        // The crosshair has a dark teal outline. Exclude its 20px box.
+        // Exclude the center of the crosshair.
         const x = 460 + i / 4 % 530, y = 160 + Math.floor(i / 4 / 530)
         if (Math.abs(x - 640) <= 10 && Math.abs(y - 360) <= 10) continue
         if (data[i + 1] > data[i] + 5 && data[i + 1] > data[i + 2]) green++
@@ -180,8 +180,52 @@ try {
     assert.match(await page.locator('#notice').innerText(), text)
     await pair('finish-' + step)
   }
-  let zone
-  async function tile(id) {
+  let zone, mined = 0
+  async function toolsOnBed(stage) {
+    for (let i = 1; i <= 5; i++) {
+      await key('Digit' + i)
+      await advance(240)
+      await pair(stage + '-' + i)
+    }
+  }
+
+  async function roadside(b, name) {
+    const side = Math.sign(b.x)
+    await stand(b.x - side * 2.6, b.z)
+    await look(side * 1.20, 0.44)
+    await advance(240)
+    await pair(name)
+  }
+  async function mine(b, count, capture = false) {
+    const sign = Math.sign(b.x)
+    await key('Digit5')
+    if (capture) {
+      await stand(b.x - sign * 4.6, b.z)
+      await aim(b.x, b.z, 0.65, false)
+      assert.equal(await active.count(), 0)
+      await advance(240)
+      await pair('pick-low')
+      await roadside(b, 'whole')
+    }
+    await stand(sign * 4.99, b.z)
+    await aim(b.x, b.z, 0.3)
+    await check('mine')
+    if (capture) await pair('pick-ready')
+    const before = await page.evaluate(() => window.tones.length)
+    await mouse.down()
+    for (let i = 0; i < count * tuning.chipsPerStone; i++) {
+      await advance(tuning.pickContactMs)
+      if (capture && i === 0) await pair('chips')
+      if (capture && i === 1) await pair('crack')
+      if (i === count * tuning.chipsPerStone - 1) await mouse.up()
+      await advance(tuning.pickMs - tuning.pickContactMs - (capture && i < 2 ? 40 : 0))
+    }
+    await advance(1900)
+    assert.equal(await page.evaluate(() => window.tones.length), before + count * tuning.chipsPerStone)
+    if (capture) await roadside(b, 'mined')
+    await key('Digit4')
+  }
+  async function tile(id, clearOnly = false) {
     const base = id * tuning.length
     const { plants, stones } = layout.tiles[id]
     console.log('Tile', id + 1)
@@ -196,6 +240,8 @@ try {
       }
     }
     if (!id) await notice(1, /Cleared.*dig/)
+    if (id) assert.equal(await page.locator('#notice').isVisible(), false)
+    if (clearOnly) return
     console.log('Cleared')
     await mouse.wheel(0, 100)
     await wait(60)
@@ -210,10 +256,12 @@ try {
       const limit = Math.sqrt(tuning.reach ** 2 - tuning.eye ** 2)
       await stand(0, 0)
       await aim(0, limit + 0.12, 0, false)
-      await check('Step closer')
+      assert.equal(await hint.isVisible(), false)
       assert.equal(await active.count(), 0)
+      await advance(250)
       await pair('outside')
       await aim(0, limit - 0.12)
+      await advance(250)
       await pair('inside')
       await check('hold to dig')
       console.log('Corners and reach passed')
@@ -308,7 +356,21 @@ try {
       await advance(1550)
     }
     console.log('Piles built')
+    await stand(0, base - 0.65)
+    await look(0, 0.78)
+    if (!id) await toolsOnBed('dug')
+    else {
+      await tile(2, true)
+      await advance(550)
+      await stand(-4.98, 6.95)
+      await look(Math.PI / 2, 0.52)
+      await pair('four-looks')
+      await stand(0, -1.65)
+      await look(0, 0.47)
+      await pair('four-looks-road')
+    }
     if (!id) {
+      await key('Digit4')
       await stand(1.18, base + 1.8)
       await look(Math.PI / 2, 0.51)
       await pair('stones')
@@ -342,18 +404,17 @@ try {
         assert.notEqual(current, zone)
         zone = current
         if (monitor && !blow) {
-          await advance(tuning.meterMs + 400)
-          await advance(600)
-          assert.equal(await page.locator('#meter b').evaluate(el => el.style.left), '100%')
-          assert.equal(await page.evaluate(() => window.tones.filter(t => t.type === 'triangle').length), 0)
-          await pair('held-end')
+          await advance(tuning.meterMs - 40)
+          assert.equal(await page.locator('#meter').isVisible(), false)
+          assert.equal(await page.evaluate(() => window.tones.length), 2)
+          await shot('auto-release')
         }
         if (green) {
           const center = Math.round((zone + tuning.zoneWidth / 2) * tuning.meterMs)
           await advance(center - (!id && i === 1 ? 60 : 40))
           if (!id && i === 1) await pair('green')
         }
-        await mouse.up()
+        if (!monitor || blow) await mouse.up()
         if (monitor) {
           for (let j = 0; j < 14; j++) {
             await advance(40)
@@ -362,7 +423,15 @@ try {
           }
           const red = await bedFrame('after-' + blow)
           assert.equal(await page.evaluate(() => window.tones.filter(t => t.type === 'triangle').length), blow + 1)
-          if (!blow) partial = red
+          if (!blow) {
+            partial = red
+            await advance(2000)
+            assert.equal(await page.evaluate(() => window.tones.length), 3)
+            assert.equal(await page.locator('#meter').isVisible(), false)
+            await mouse.up()
+            await advance(600)
+            assert.equal(await page.evaluate(() => window.tones.length), 3)
+          }
           else assert.ok(red < partial && partial < initial)
         } else {
           await advance(green ? tuning.fastStrikeMs : tuning.strikeMs)
@@ -379,6 +448,8 @@ try {
         await stand(0, base - 0.6)
         await look(0, 0.82)
         await pair('ram')
+        await toolsOnBed('partial')
+        await key('Digit3')
       }
     }
     console.log('Rammed')
@@ -387,9 +458,20 @@ try {
   async function pave(id, positions, total = id + 1) {
     const base = id * tuning.length
     await key('Digit4')
-    for (const [i, { px, pz, layer }] of positions.entries()) {
-      await stand(px, pz - 0.91)
-      await aim(px, pz, (layer + 1) * tuning.stoneHeight - 0.04)
+    for (let i = 0; i < tuning.slots; i++) {
+      if (i >= positions.length) {
+        const b = layout.boulders[0]
+        const n = ++mined
+        await mine(b, 1, n === 1)
+        const rockZ = b.z + [-0.94, 1.12, -1.04, 0.73][n - 1]
+        const rockX = b.x + tuning.boulderRadius
+        await stand(rockX, rockZ - 0.85)
+        await aim(rockX, rockZ, 0.27)
+      } else {
+        const { px, pz, layer } = positions[i]
+        await stand(px, pz - 0.91)
+        await aim(px, pz, (layer + 1) * tuning.stoneHeight - 0.04)
+      }
       await check('lift')
       await click()
       assert.equal(await carried.count(), 1)
@@ -406,28 +488,29 @@ try {
       await notice(4, /Paved.*Clear/)
       const tones = await page.evaluate(() => window.tones)
       assert.ok(tones.every(t => t.state === 'running'))
-      assert.equal(tones.filter(t => t.type === 'sine').length, 4)
-      assert.equal(tones.filter(t => t.type === 'triangle').length, 6)
-      console.log('Four completion sounds, six blows')
+      assert.equal(tones.filter(t => t.type === 'sine').length, 8)
+      assert.equal(tones.filter(t => t.type === 'triangle').length, 12 + 2 * tuning.chipsPerStone)
+      console.log('Completion, ram and pick sounds passed')
     }
+    if (id) assert.equal(await page.locator('#notice').isVisible(), false)
     assert.equal(await count.innerText(), total + ' / 40 tiles')
     console.log('Paved', id + 1)
   }
   try {
     await click()
-    await check('Step closer')
+    assert.equal(await hint.isVisible(), false)
     await pair('reach')
     if (speed) {
-      // Each finished tile keeps its six original stones loose on the
-      // shoulder. Pave with the stones from its next-door neighbour.
-      for (let i = 0; i < 10; i++) {
-        await tile(i * 2)
-        await pave(i * 2, await tile(i * 2 + 1), i + 1)
+      let total = 0
+      for (const b of layout.boulders) {
+        await mine(b, b.capacity)
+        total += b.capacity
       }
-      assert.equal(await count.innerText(), '10 / 40 tiles')
+      assert.equal(await page.evaluate(() => window.tones.length), total * tuning.chipsPerStone)
+      console.log('Mined every boulder', layout.boulders.length, total)
       await stand(1.6, -1.6)
       await look(0.16, 0.26)
-      await shot('sixty')
+      await shot('all-mined')
       await page.clock.resume()
       await keyboard.down('KeyW')
       const started = performance.now()
@@ -447,19 +530,19 @@ try {
       console.log('300 distinct frames in wall ms', Math.round(performance.now() - started))
       await keyboard.up('KeyW')
       const sorted = timings.toSorted((a, b) => a - b)
-      console.log('60 loose, 1280x720, 300 frames, median/p95/max ms', sorted[149], sorted[284], sorted[299])
+      console.log(total, 'loose, 1280x720, 300 frames, median/p95/max ms', sorted[149], sorted[284], sorted[299])
     } else {
-      await pave(0, await tile(0))
+      const first = await tile(0)
       const second = await tile(1)
-      const third = await tile(2)
-      // Swap the last pickup on tile two with the first on tile three.
-      // This leaves the stone on tile two exposed when we come back for it.
-      const swap = second[5]
-      second[5] = third[0]
-      third[0] = swap
+      const swap = first[0]
+      first[0] = second[0]
+      second[0] = swap
+      await pave(0, first)
       await pave(1, second)
-      await pave(2, third)
       console.log('Cross-tile paving passed')
+      const b = layout.boulders[0]
+      await mine(b, b.capacity - mined)
+      await roadside(b, 'gone')
       await stand(0, -2.65)
       await look(0, 0.31)
       await pair('road')

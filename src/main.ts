@@ -6,6 +6,7 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { PickWithRay } from '@babylonjs/core/Culling/ray'
+import { Charge } from './rules/charge.ts'
 import { sequence, tools } from './content.ts'
 import { advance, apply, finished, greenHit, next, start } from './rules/road.ts'
 import type { Order } from './rules/road.ts'
@@ -14,7 +15,7 @@ import { sample } from './rules/bed.ts'
 import type { Point } from './rules/bed.ts'
 import { earth } from './view/work.ts'
 import { updateSurface } from './view/surface.ts'
-import { drawTile, drawLoose, moveLoose, landscape } from './view/land.ts'
+import { drawTile, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
 import { cues, sound, unlockSound } from './view/feedback.ts'
@@ -38,6 +39,7 @@ material.specularColor = Color3.Black()
 const road = start(t.seed)
 landscape(material)
 const tiles = road.tiles.map((_, i) => drawTile(material, road, i))
+const rocks = new Map(road.boulders.map(b => [b.first, drawRock(material, b)]))
 const pose = hands(camera, material)
 
 const effects = earth(material, camera)
@@ -65,10 +67,12 @@ let fallback = window !== window.top && (window.origin === 'null' ||
   (frame instanceof HTMLIFrameElement && frame.hasAttribute('sandbox') && !frame.sandbox.contains('allow-pointer-lock')))
 let drag: { x: number, y: number } | undefined
 let pressing = false
-let raisedAt: number | undefined
+const charge = new Charge()
+let jolt = -Infinity
+let readyPose = 0
 type Stroke = {
-  holdMs: number, hard: boolean,
-  tool: 'spade' | 'rammer', start: number, landed: boolean, tile: number, point: Point, distance: number
+  holdMs: number, hard: boolean, contact?: Vector3,
+  tool: 'spade' | 'rammer' | 'pick', start: number, landed: boolean, tile: number, point: Point, distance: number
 }
 let stroke: Stroke | undefined
 let lastSwing = -Infinity
@@ -89,13 +93,22 @@ function aim() {
 }
 
 function work(order: Order) {
+  const count = road.loose.length
   if (!apply(road, order)) return false
-  if (order.tool === 'billhook' || order.tool === 'hands') lastSwing = performance.now()
-  if (order.tool === 'hands' && order.target === 'toss') {
+  if (road.loose.length > count) {
     const stone = road.loose.at(-1)!
     loose.set(stone.id, drawLoose(material, stone))
+  }
+  if (order.tool === 'pick') {
+    const id = order.first
+    rocks.get(id)?.dispose()
+    rocks.delete(id)
+    const b = road.boulders.find(b => b.first === id)
+    if (b) rocks.set(id, drawRock(material, b))
     return true
   }
+  if (order.tool === 'billhook' || order.tool === 'hands') lastSwing = performance.now()
+  if (order.tool === 'hands' && order.target === 'toss') return true
   if (order.tool === 'hands' && order.target === 'loose') {
     loose.get(order.id)?.dispose()
     loose.delete(order.id)
@@ -116,7 +129,13 @@ function work(order: Order) {
 
 function begin(now: number, hit: ReturnType<typeof aim>, holdMs = 0) {
   const { target, inReach, point, distance } = hit
-  if (stroke || !target || !point || !inReach || (tool !== 'spade' && tool !== 'rammer')) return
+  if (stroke || !target || !point || !inReach) return
+  if (tool === 'pick' && target.kind === 'boulder' && now >= road.ready.pick) {
+    stroke = { tool, tile: target.index, start: now, distance, point, contact: hit.position!,
+      landed: false, hard: false, holdMs: 0 }
+    return
+  }
+  if (tool !== 'spade' && tool !== 'rammer') return
   if (now < road.ready[tool] || (target.kind !== 'ground' && !(tool === 'spade' && target.kind === 'exposed'))) return
   const tile = target.tile
   if (next(road.tiles[tile]) !== (tool === 'spade' ? 'dig' : 'ram')) return
@@ -129,6 +148,13 @@ function begin(now: number, hit: ReturnType<typeof aim>, holdMs = 0) {
 function land(action: Stroke, now: number) {
   const { tile, point, tool, start } = action
   action.landed = true
+  if (tool === 'pick') {
+    if (work({ tool, first: tile, timeMs: start })) {
+      sound('chip')
+      effects.dust(now, action.contact!, false, true)
+    }
+    return
+  }
   const bed = road.tiles[tile].bed
   const before = bed.removed
   const at = new Vector3(point.x, bed.heights[sample(point)], point.z + tile * t.length)
@@ -137,13 +163,14 @@ function land(action: Stroke, now: number) {
   else {
     at.y = bed.heights[sample(point)]
     effects.dust(now, at, action.hard)
+    if (action.hard) jolt = now
     sound(action.hard ? 'hard' : 'ordinary')
   }
 }
 
 function release() {
   pressing = false
-  raisedAt = undefined
+  charge.cancel()
   drag = undefined
   stroke = undefined
 }
@@ -168,7 +195,7 @@ window.addEventListener('keydown', e => {
     if (locked()) document.exitPointerLock()
   }
   keys.add(e.code)
-  if (/^Digit[1-4]$/.test(e.code)) select(Number(e.code.at(-1)) - 1)
+  if (/^Digit[1-5]$/.test(e.code)) select(Number(e.code.at(-1)) - 1)
 })
 window.addEventListener('keyup', e => keys.delete(e.code))
 canvas.addEventListener('wheel', e => {
@@ -204,12 +231,12 @@ canvas.addEventListener('pointerdown', async e => {
   const hit = aim()
   const now = performance.now()
   const { target, point, inReach } = hit
-  if (tool === 'spade') {
+  if (tool === 'spade' || tool === 'pick') {
     pressing = true
     begin(now, hit)
   }
   if (tool === 'rammer' && !stroke && inReach && target?.kind === 'ground' &&
-      next(road.tiles[target.tile]) === 'ram' && now >= road.ready.rammer) raisedAt = now
+      next(road.tiles[target.tile]) === 'ram' && now >= road.ready.rammer) charge.press(now)
   if (tool === 'hands' && road.held !== null &&
       !(target?.kind === 'slot' && inReach && next(road.tiles[target.tile]) === 'lay')) {
     const ray = camera.getForwardRay(camera.maxZ)
@@ -229,12 +256,9 @@ window.addEventListener('pointerup', e => {
   if (e.button === 2) drag = undefined
   if (e.button === 0) {
     pressing = false
-    // At the far end the marker stays put. Only releasing commits a blow.
-    if (raisedAt !== undefined) {
-      const now = performance.now()
-      begin(now, aim(), now - raisedAt)
-      raisedAt = undefined
-    }
+    const now = performance.now()
+    const held = charge.release(now, true)
+    if (held !== undefined) begin(now, aim(), held)
   }
 })
 
@@ -258,20 +282,26 @@ engine.runRenderLoop(() => {
   previous = now
   for (const stone of road.loose) moveLoose(loose.get(stone.id)!, stone)
   walk(dt / 1000)
+  const auto = charge.release(now)
+  if (auto !== undefined) begin(now, aim(), auto)
   if (stroke) {
     const age = now - stroke.start
-    const dig = stroke.tool === 'spade'
-    if (!stroke.landed && age >= (dig ? t.digContactMs : stroke.hard ? t.fastStrikeMs : t.strikeMs)) land(stroke, now)
-    if (age >= (dig ? t.strokeMs : stroke.hard ? t.fastBeatMs : t.ramBeatMs)) stroke = undefined
+    const dig = stroke.tool === 'spade', pick = stroke.tool === 'pick'
+    if (!stroke.landed && age >= (dig ? t.digContactMs : pick ? t.pickContactMs : stroke.hard ? t.fastStrikeMs : t.strikeMs)) land(stroke, now)
+    if (age >= (dig ? t.strokeMs : pick ? t.pickMs : stroke.hard ? t.fastBeatMs : t.ramBeatMs)) stroke = undefined
   }
   const hit = aim()
   if (pressing && !stroke) begin(now, hit)
-  const holding = raisedAt === undefined ? undefined : now - raisedAt
-  pose(tool, road.held, swingAt(now - lastSwing), stroke && { ...stroke, age: now - stroke.start }, holding)
+  const holding = charge.age(now)
   effects.animate(now)
   announce(now)
   const cue = hud(road, tool, hit.target, hit.inReach, locked(), fallback, now, holding, hit.nearFeet)
   feedback.update(now, cue.highlight ? hit.mesh as ReturnType<typeof drawLoose> : undefined,
     cue.mark ? hit.position ?? undefined : undefined)
+  const ready = cue.ready || !!stroke || holding !== undefined ? 1 : 0
+  readyPose += clamp(ready - readyPose, -dt / t.poseMs, dt / t.poseMs)
+  pose(tool, road.held, readyPose, swingAt(now - lastSwing), stroke && { ...stroke, age: now - stroke.start }, holding)
+  const impact = Math.min(1, (now - jolt) / t.joltMs)
+  camera.position.y = t.eye - t.jolt * Math.sin(impact * Math.PI * 2) * (1 - impact)
   scene.render()
 })

@@ -1,3 +1,5 @@
+import { rockScale } from '../rules/supply.ts'
+import type { Boulder } from '../rules/supply.ts'
 import { Quaternion } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
@@ -10,7 +12,7 @@ import { box, shape, taper, rockColor } from './shapes.ts'
 
 export type Target = {
   tile: number
-  kind: 'ground' | 'clump' | 'exposed' | 'slot' | 'loose' | 'open'
+  kind: 'boulder' | 'ground' | 'clump' | 'exposed' | 'slot' | 'loose' | 'open'
   index: number
 }
 
@@ -127,9 +129,36 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
       const index = tile.slots[i]
       const slab = index !== null
         ? box(rockColor(index), 0, -t.firmDepth / 2 + 0.02, 0, w - 0.05, t.firmDepth + 0.04, d - 0.05)
-        : box('#9b826e', 0, -t.firmDepth + 0.01, 0, w - 0.14, 0.02, d - 0.14)
+        : box('#614235', 0, -t.firmDepth + 0.01, 0, w - 0.14, 0.02, d - 0.14)
       add(shape(material, slab), index !== null ? 'ground' : 'slot', i, x, z)
     }
   }
   return meshes
+}
+
+export function drawRock(material: StandardMaterial, b: Boulder) {
+  const r = t.boulderRadius, h = t.boulderHeight
+  const parts = [
+    taper('#777982', 0, h * 0.15, 0, r * 1.96, r * 2, h * 0.3),
+    taper('#95949b', 0, h * 0.5, 0, r * 2, r * 1.76, h * 0.43),
+    taper('#b6b2ab', 0.025, h * 0.8, 0, r * 1.8, r * 1.32, h * 0.24),
+    taper('#cbc5b7', 0.03, h * 0.95, 0, r * 1.32, r * 0.99, h * 0.1),
+  ]
+  // Deepen a jagged fissure across the top and down both faces.
+  if (b.hits) {
+    const width = 0.035 * b.hits
+    parts.push(box('#443835', 0, h * 0.91, 0, width, 0.2 * h, 1.18 * r, 0.3))
+    for (const side of [-1, 1]) {
+      parts.push(box('#514544', side * 0.68 * r, h * 0.82, 0.04, r * 0.37, h * 0.25, width, 0.22))
+      parts.push(box('#514544', 0.02, h * 0.82, side * 0.68 * r, width, h * 0.25, r * 0.37, -0.47))
+      if (b.hits > 1) parts.push(box('#463b34', 0, h * 0.62, side * 0.84 * r, width, h * 0.28, r * 0.2, 0.39))
+    }
+  }
+  const mesh = shape(material, ...parts)
+  mesh.scaling.setAll(rockScale(b))
+  mesh.position.set(b.x, 0, b.z)
+  mesh.metadata = { kind: 'boulder', tile: -1, index: b.first } satisfies Target
+  mesh.isPickable = true
+  mesh.computeWorldMatrix(true)
+  return mesh
 }

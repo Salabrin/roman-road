@@ -51,15 +51,16 @@ export function earth(material: StandardMaterial, camera: FreeCamera) {
       if (p === 1) pile.scaling.setAll(Math.max(scale, pile.scaling.y))
     } })
   }
-  function dust(start: number, at: Vector3, hard: boolean) {
-    const strength = hard ? 1.45 : 1
+  function dust(start: number, at: Vector3, hard: boolean, mining = false) {
+    const strength = hard ? 1.65 : 0.66
     const bits = Array.from({ length: Math.round(t.dustCount * strength) }, (_, i) =>
-      shape(material, taper(i % 2 ? '#d99c62' : '#efc28b', 0, 0, 0, t.dustSize, t.dustSize * 0.63, t.dustSize)))
+      shape(material, taper(mining ? (i % 2 ? '#6b6870' : '#dedad2') : (i % 2 ? '#d99c62' : '#efc28b'), 0, 0, 0, t.dustSize, t.dustSize * 0.63, t.dustSize)))
     flights.push({ start, duration: t.dustMs, bits, update(p) {
       bits.forEach((bit, i) => {
         const angle = 2 * Math.PI * i / bits.length
-        const r = t.ramWidth * 0.7 + t.dustRadius * strength * p * (0.75 + 0.22 * Math.sin(i * 5))
-        bit.position.set(at.x + r * Math.cos(angle), at.y + t.dustSize + p * t.dustHeight * strength, at.z + r * Math.sin(angle))
+        const r = (hard ? t.ramWidth * 0.8 : 0.16) + t.dustRadius * strength * p * (0.75 + 0.22 * Math.sin(i * 5))
+        const y = mining && i % 2 ? 1.2 * p - 1.7 * p * p : t.dustSize + p * t.dustHeight * strength
+        bit.position.set(at.x + r * Math.cos(angle), at.y + y, at.z + r * Math.sin(angle))
         bit.rotation.z = i + p
         bit.scaling.setAll((1 - p) * (1 + 0.35 * Math.cos(i)))
       })

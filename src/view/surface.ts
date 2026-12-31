@@ -50,19 +50,28 @@ export function updateSurface(mesh: Mesh, bed: Bed) {
     const sample = wall ? (j < stride * 2 ? 0 : stride * t.along) + Math.floor(j / 2) % stride : i
     const height = bed.heights[sample]
     xyz[3 * i + 1] = wall && j % 2 ? -t.firmDepth : height
-    // High soil is ochre, dug soil is rust and compacted soil is dark umber.
     const depth = Math.min(1, -height / t.depth)
     const packed = bed.firmness[sample]
-    // Darken the hollows of the actual loose relief, fading to an even
-    // shade as the same vertices are compressed into the firm plane.
-    const hollow = Math.max(0, -height - t.depth) / t.looseRelief
-    const loose = (1 - packed) * (1 - 0.38 * hollow)
-    colors[4 * i] = wall ? 0.5 : (0.94 - depth * 0.25) * loose + 0.32 * packed
-    colors[4 * i + 1] = wall ? 0.29 : (0.73 - depth * 0.34) * loose + 0.205 * packed
-    colors[4 * i + 2] = wall ? 0.19 : (0.42 - depth * 0.21) * loose + 0.15 * packed
+    // Compaction lowers the surface too. Undo that part before shading
+    // hollows, so depth and firmness do not both darken unfinished soil.
+    const original = packed < 1 ? (height + packed * t.firmDepth) / (1 - packed) : 0
+    const hollow = Math.max(0, Math.min(1, (-original - t.depth) / t.looseRelief))
+    // Keep unfinished rims distinct right up to the last fraction of work.
+    const loose = packed < 1 ? 1 - 0.42 * packed : 0
+    const grain = 0.06 * Math.sin(bed.phase + sample * 37.5 + sample ** 2 * 0.19)
+    const shade = 1 - 0.45 * hollow - depth * (0.045 + grain)
+    colors[4 * i] = wall ? 0.44 : (0.76 + depth * 0.27) * shade * loose + 0.245 * (1 - loose)
+    colors[4 * i + 1] = wall ? 0.23 : (0.43 + depth * 0.36) * shade * loose + 0.145 * (1 - loose)
+    colors[4 * i + 2] = wall ? 0.12 : (0.21 + depth * 0.26) * shade * loose + 0.095 * (1 - loose)
     colors[4 * i + 3] = 1
   }
   VertexData.ComputeNormals(xyz, indices, normals)
+  // Raking light on the actual slopes makes small ridges legible even
+  // when looking straight down. A flat, rammed surface stays uniform.
+  for (let i = 0; i < surfaceCount; i++) {
+    const light = Math.min(1.24, Math.max(0.68, 1 + 0.85 * normals[3 * i] - 0.54 * normals[3 * i + 2]))
+    for (let c = 0; c < 3; c++) colors[4 * i + c] *= light
+  }
   mesh.updateVerticesData('position', xyz, true)
   mesh.updateVerticesData('normal', normals)
   mesh.updateVerticesData('color', colors)
