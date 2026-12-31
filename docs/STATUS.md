@@ -4,20 +4,20 @@ Updated 2026-12-31 by the planner.
 
 ## What exists
 
-- Stage 1 is built on `stage/1-one-tile` in the private `Salabrin/roman-road` repository, with fix rounds 1 to 11. The road is one 36 m strip with no tiles: clear, dig to a pale floor in spade-sized bites, ram in round prints, and lay paving stones anywhere they fit; stone comes from digging and from two outcrops. Build stamp **Stage 1 · 12 · ffaf85c**. Director acceptance is pending. `main` still holds the documents.
+- Stage 1 is built on `stage/1-one-tile` in the private `Salabrin/roman-road` repository, with fix rounds 1 to 12. The road is one 36 m strip with no tiles: clear, dig to a pale floor in spade-sized bites, ram in round prints, and lay paving stones anywhere they fit; stone comes from digging and from two outcrops. Dug dirt is thrown and lands as real soil. There is no sound for now. Build stamp **Stage 1 · 13 · 1edad43**. Director acceptance is pending. `main` still holds the documents.
 
 ## Play link
 
-https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 12 · ffaf85c**. It is a private Claude page, republished at the same address for every build (DECISIONS A4).
+https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 13 · 1edad43**. It is a private Claude page, republished at the same address for every build (DECISIONS A4).
 
 ## Next
 
-- [Fix round 12](stages/1/FIX-12.md) goes to the builder: thrown dirt that lands as real soil, forgiving paving, a later green zone, slower digging, no sound (D46, D47). Then the planner reviews and republishes.
+- The director plays the build and gives the stage 1 verdict. Latest review: [fix round 12](stages/1/REVIEW-FIX-12.md).
 - Stage 2 is now "A contract and a line" (D39); its note is written after the stage 1 verdict.
 
 ## Waiting on the director
 
-1. Give the fix round 12 prompt to the builder. After the new build, play the road and judge whether the ground now feels dug, whether the jobs feel different and whether the work stays satisfying.
+1. Play the road and judge whether the ground now feels dug, whether the jobs feel different and whether the work stays satisfying.
 2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
 
 Open design questions, none blocking stage 1:
@@ -30,4 +30,4 @@ Open design questions, none blocking stage 1:
 
 ## Known wrong
 
-The rammer's head is 1.2 m across and the spade is very fast, both to hit the 20 minute road. Hands, rocks and boot marks are still plain shapes. The planner has not seen or heard this build running. See the [review](stages/1/REVIEW-FIX-11.md).
+The automated player needs 31 minutes for the road, a third of it walking to manage dirt and stones. Tall dirt banks look pointed. The rammer's head is 1.2 m across. The planner has not seen this build running. See the [review](stages/1/REVIEW-FIX-12.md).
