@@ -93,7 +93,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
           const p = age / t.strikeMs
           if (p < t.riseFraction) tip.copyFrom(Vector3.Lerp(rest, raised, ease(p / t.riseFraction)))
           else if (p <= 1) tip.copyFrom(Vector3.Lerp(raised, contact, ((p - t.riseFraction) / (1 - t.riseFraction)) ** 2))
-          else tip.copyFrom(Vector3.Lerp(contact, rest, ease((age - t.strikeMs) / t.recoveryMs)))
+          else tip.copyFrom(Vector3.Lerp(contact, rest, ease((age - t.strikeMs) / (t.ramBeatMs - t.strikeMs))))
         }
         handle.x -= 0.07 * (1 - tip.x / rest.x)
         handle.y += 0.34 * (tip.y - rest.y)

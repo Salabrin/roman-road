@@ -1,7 +1,8 @@
+import { Quaternion } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
-import { sample } from '../rules/bed.ts'
+import { firm, sample } from '../rules/bed.ts'
 import { surface } from './surface.ts'
 import { next } from '../rules/road.ts'
 import type { Road } from '../rules/road.ts'
@@ -54,13 +55,22 @@ export function landscape(material: StandardMaterial) {
 }
 
 export function drawLoose(material: StandardMaterial, stone: Road['loose'][number]) {
-  const mesh = shape(material, box(rockColor(stone.id), 0, t.stoneHeight / 2, 0,
+  const mesh = shape(material, box(rockColor(stone.id), 0, 0, 0,
     t.stoneWidth, t.stoneHeight, t.stoneLength))
-  mesh.position.set(stone.x, 0, stone.z)
-  mesh.computeWorldMatrix(true)
+  mesh.rotationQuaternion = Quaternion.Identity()
+  moveLoose(mesh, stone)
   mesh.metadata = { tile: -1, kind: 'loose', index: stone.id } satisfies Target
   mesh.isPickable = true
   return mesh
+}
+
+export function moveLoose(mesh: Mesh, stone: Road['loose'][number]) {
+  const { x, y, z, w } = stone.rotation
+  if (stone.sleeping && mesh.position.equalsToFloats(stone.x, stone.y, stone.z) &&
+      mesh.rotationQuaternion!.equalsToFloats(x, y, z, w)) return
+  mesh.position.set(stone.x, stone.y, stone.z)
+  mesh.rotationQuaternion!.set(x, y, z, w)
+  mesh.computeWorldMatrix(true)
 }
 
 export function drawTile(material: StandardMaterial, road: Road, id: number) {
@@ -95,7 +105,7 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
     return meshes
   }
 
-  const paving = job === 'lay' || job === 'done'
+  const paving = firm(tile.bed)
   if (paving) {
     add(shape(material, box('#463229', 0, -t.firmDepth - 0.1, 0, t.width, 0.2, t.length)), 'ground')
   } else add(surface(material, tile.bed), 'ground')
@@ -105,10 +115,9 @@ export function drawTile(material: StandardMaterial, road: Road, id: number) {
   tile.stones.forEach(stone => {
     if (stone.place === 'exposed') {
       const y = tile.bed.heights[sample(stone)]
-      const rock = add(shape(material,
+      add(shape(material,
         box(rockColor(stone.id), 0, y + 0.055, 0, t.stoneWidth, t.stoneHeight, t.stoneLength)
       ), 'exposed', stone.id, stone.x, stone.z - t.length / 2)
-      rock.rotation.y = Math.sin(stone.z * 4) * 0.22
     }
   })
   if (paving) {

@@ -7,14 +7,14 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { PickWithRay } from '@babylonjs/core/Culling/ray'
 import { tools } from './content.ts'
-import { apply, next, start } from './rules/road.ts'
+import { advance, apply, next, start } from './rules/road.ts'
 import type { Order } from './rules/road.ts'
 import { tuning as t } from './tuning.ts'
 import { sample } from './rules/bed.ts'
 import type { Point } from './rules/bed.ts'
 import { earth } from './view/work.ts'
 import { updateSurface } from './view/surface.ts'
-import { drawTile, drawLoose, landscape } from './view/land.ts'
+import { drawTile, drawLoose, moveLoose, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
 import { hud } from './view/hud.ts'
@@ -63,7 +63,7 @@ function aim() {
   const hit = PickWithRay(scene, camera.getForwardRay(camera.maxZ))
   const target: Target | undefined = hit?.pickedMesh?.metadata ?? undefined
   const position = hit?.pickedPoint
-  const point = position ? { x: position.x, z: position.z } : undefined
+  const point = position ? { x: position.x, y: position.y, z: position.z } : undefined
   const distance = hit?.distance ?? Infinity
   return { target, point, distance, inReach: distance <= t.reach }
 }
@@ -85,12 +85,6 @@ function work(order: Order) {
   if (order.tool === 'rammer' && next(tile) === 'ram') {
     updateSurface(tiles[order.tile][0], tile.bed)
     return true
-  }
-  if (order.tool === 'billhook' && next(tile) === 'dig') {
-    for (const stone of tile.stones) {
-      loose.get(stone.id)?.dispose()
-      loose.delete(stone.id)
-    }
   }
   for (const mesh of tiles[order.tile]) mesh.dispose()
   tiles[order.tile] = drawTile(material, road, order.tile)
@@ -115,11 +109,10 @@ function land(action: Stroke, now: number) {
   const { tile, point, tool, start } = action
   action.landed = true
   const bed = road.tiles[tile].bed
-  const removed = bed.removed
-  const before = removed.left + removed.right
+  const before = bed.removed
   const at = new Vector3(point.x, bed.heights[sample(point)], point.z + tile * t.length)
   if (!work({ tool, tile, point, timeMs: start })) return
-  if (tool === 'spade') effects.toss(now, at, tile, removed, removed.left + removed.right - before)
+  if (tool === 'spade') effects.toss(now, at, tile, bed.removed, bed.removed - before)
   else {
     at.y = bed.heights[sample(point)]
     effects.dust(now, at)
@@ -185,17 +178,20 @@ canvas.addEventListener('pointerdown', async e => {
   }
 
   const hit = aim()
-  if (tool === 'spade') pressing = true
+  if (tool === 'spade' || tool === 'rammer') pressing = true
   begin(performance.now(), hit)
   const { target, point, inReach } = hit
   if (!target || !inReach || !point) return
   const { tile, kind, index } = target
   if (tool === 'billhook' && kind === 'clump') work({ tile, tool, clump: index })
   if (tool !== 'hands') return
+  if (road.held !== null && kind !== 'slot') {
+    work({ tool, target: 'drop', point })
+    return
+  }
   if (kind === 'loose') work({ tool, target: kind, id: index })
   if (kind === 'exposed') work({ tool, target: kind, tile, id: index })
   if (kind === 'slot') work({ tool, target: kind, tile, index })
-  if (kind === 'open' || kind === 'ground') work({ tool, target: 'drop', point })
 })
 window.addEventListener('pointerup', e => {
   if (e.button === 2) drag = undefined
@@ -218,18 +214,20 @@ let previous = performance.now()
 engine.runRenderLoop(() => {
   const now = performance.now()
   const dt = Math.min(t.maxFrameMs, now - previous)
+  advance(road, now - previous)
   previous = now
+  for (const stone of road.loose) moveLoose(loose.get(stone.id)!, stone)
   walk(dt / 1000)
   if (stroke) {
     const age = now - stroke.start
     const dig = stroke.tool === 'spade'
     if (!stroke.landed && age >= (dig ? t.digContactMs : t.strikeMs)) land(stroke, now)
-    if (age >= (dig ? t.strokeMs : t.strikeMs + t.recoveryMs)) stroke = undefined
+    if (age >= (dig ? t.strokeMs : t.ramBeatMs)) stroke = undefined
   }
   const hit = aim()
   if (pressing && !stroke) begin(now, hit)
   pose(tool, road.held, swingAt(now - lastSwing), stroke && { age: now - stroke.start, distance: stroke.distance })
   effects.animate(now)
-  hud(road, tool, hit.target, hit.inReach, locked(), fallback, hit.point)
+  hud(road, tool, hit.target, hit.inReach, locked(), fallback)
   scene.render()
 })

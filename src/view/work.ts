@@ -3,53 +3,47 @@ import type { StandardMaterial } from '@babylonjs/core/Materials/standardMateria
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
 import { box, shape, taper } from './shapes.ts'
-import type { Bed } from '../rules/bed.ts'
 
 const fraction = (x: number) => Math.min(1, Math.max(0, x))
 const smooth = (x: number) => x * x * (3 - 2 * x)
-const bankX = t.width / 2 + t.bankOffset
 
 export function earth(material: StandardMaterial) {
-  const banks = new Map<number, Mesh>()
+  const heaps = new Map<number, Mesh>()
   const flights: { start: number, duration: number, bits: Mesh[], update: (p: number) => void }[] = []
-  function bank(tile: number, sign: number) {
-    const key = (tile + 1) * sign
-    let mesh = banks.get(key)
+  function heap(tile: number) {
+    let mesh = heaps.get(tile)
     if (!mesh) {
-      const step = (t.length - t.bankWidth) / (t.bankSegments - 1)
-      const humps = Array.from({ length: t.bankSegments }, (_, i) => {
-        const height = t.bankHeight * (0.85 + 0.14 * Math.sin(13 * tile + 1.1 * i))
-        return taper(i % 3 ? '#9d542c' : '#a45a31', 0, height / 2, t.bankWidth / 2 + i * step,
-          t.bankWidth, t.bankWidth * 0.45, height)
-      })
-      mesh = shape(material, ...humps)
-      mesh.position.set(sign * bankX, 0, tile * t.length)
-      mesh.scaling.y = 0
-      banks.set(key, mesh)
+      const w = t.heapWidth, h = t.heapHeight
+      mesh = shape(material,
+        taper('#99502c', 0, h * 0.23, 0, w, w * 0.64, h * 0.46),
+        taper('#b26336', -0.04, h * 0.63, 0, w * 0.68, w * 0.24, h * 0.4),
+        taper('#c47a45', -0.06, h * 0.88, 0.04, w * 0.3, w * 0.11, h * 0.2),
+        taper('#a7552b', w * 0.21, h * 0.21, w * 0.19, w * 0.51, w * 0.19, h * 0.42))
+      mesh.position.set(t.heapX, 0, (tile + 0.5) * t.length)
+      mesh.scaling.setAll(0)
+      heaps.set(tile, mesh)
     }
     return mesh
   }
-  function toss(start: number, from: Vector3, tile: number, removed: Bed['removed'], amount: number) {
-    const sign = from.x < 0 ? -1 : 1
-    const pile = bank(tile, sign)
-    const volume = removed[sign < 0 ? 'left' : 'right']
+  function toss(start: number, from: Vector3, tile: number, volume: number, amount: number) {
+    const pile = heap(tile)
     const capacity = t.width * t.length * (t.depth + t.looseRelief)
-    const scale = Math.sqrt(volume / capacity)
+    const scale = Math.cbrt(volume / capacity)
     const size = t.clodSize * Math.min(1, Math.cbrt(amount / (capacity / t.slots)))
     const bits = Array.from({ length: t.clods }, (_, i) =>
       shape(material, box(i % 2 ? '#82412a' : '#b56632', 0, 0, 0, size, size, size)))
     flights.push({ start: start + t.throwDelayMs, duration: t.throwMs, bits, update(p) {
       bits.forEach((bit, i) => {
         const u = fraction(p * (1 + 0.18 * i / bits.length))
-        const z = Math.max(0.1, Math.min(t.length - 0.1, from.z - tile * t.length + 0.48 * Math.sin(i * 5)))
+        const z = pile.position.z + t.heapWidth * scale * 0.09 * Math.sin(i * 5)
         bit.setEnabled(p > 0)
-        bit.position.set(from.x + (sign * bankX - from.x) * u,
-          from.y * (1 - u) + t.bankHeight * scale * u + 4 * u * (1 - u) * t.throwHeight * (1 + i * 0.04),
-          from.z + (tile * t.length + z - from.z) * u)
+        bit.position.set(from.x + (t.heapX - from.x) * u,
+          from.y * (1 - u) + t.heapHeight * scale * u + 4 * u * (1 - u) * t.throwHeight * (1 + i * 0.04),
+          from.z + (z - from.z) * u)
         bit.rotation.set(i + 5 * u, 6 * u, i)
         bit.scaling.setAll(1 - smooth(fraction((u - 0.85) / 0.15)))
       })
-      if (p === 1) pile.scaling.y = Math.max(scale, pile.scaling.y)
+      if (p === 1) pile.scaling.setAll(Math.max(scale, pile.scaling.y))
     } })
   }
   function dust(start: number, at: Vector3) {

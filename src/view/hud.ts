@@ -1,7 +1,7 @@
 import { jobs, tools } from '../content.ts'
 import type { Tool } from '../content.ts'
 import { dug } from '../rules/bed.ts'
-import { next, finished, openGround } from '../rules/road.ts'
+import { next, finished } from '../rules/road.ts'
 import type { Road } from '../rules/road.ts'
 import { words } from '../words.ts'
 import type { Target } from './land.ts'
@@ -19,7 +19,7 @@ function label(node: HTMLElement, value: string) {
 }
 
 export function hud(road: Road, tool: Tool, target: Target | undefined, inReach: boolean,
-  locked: boolean, fallback: boolean, point?: { x: number, z: number }) {
+  locked: boolean, fallback: boolean) {
   const total = finished(road)
   const held = road.held !== null
   label(toolKey, String(tools.indexOf(tool) + 1))
@@ -33,10 +33,10 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   const kind = target?.kind
   const stone = kind === 'exposed' || kind === 'loose'
   const carrying = tool === 'hands' && held
-  const canDrop = carrying && (kind === 'ground' || kind === 'open') && point && openGround(road, point)
+  const canDrop = carrying && !!kind && kind !== 'slot'
   const canLift = !held && stone && tool === 'hands'
   const needed = tools.find(key => jobs[key] === job)
-  const wantsLift = job === 'dig' && tile && tile.stones.some(s => s.place === 'exposed') &&
+  const wantsLift = job === 'dig' && tile && (tile.blocked || tile.stones.some(s => s.place === 'exposed')) &&
     (tool === 'hands' || kind === 'exposed' || (dug(tile.bed) && !tile.stones.some(s => s.place === 'buried')))
   const usable = job === 'clear' ? kind === 'clump' : job === 'lay' ? held && kind === 'slot'
     : kind === 'ground' && !wantsLift
@@ -44,7 +44,7 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   let line: string
   if (total === road.tiles.length) line = words.complete
   else if (target && !inReach && (tile || stone || carrying)) line = words.closer
-  else if (carrying) line = job === 'lay' ? words.slot : words.drop
+  else if (carrying) line = kind === 'slot' && job === 'lay' ? words.slot : words.drop
   else if (canLift) line = words.lift
   else if (kind === 'loose') line = words.toHands
   else if (!job) line = words.aim

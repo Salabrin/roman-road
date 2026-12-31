@@ -28,17 +28,24 @@ const host = 'http://127.0.0.1:' + server.address().port
 const errors = []
 const browser = await chromium.launch({ channel: process.env.BROWSER || 'chrome' })
 try {
+  const speed = process.argv.includes('--speed')
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   page.on('console', item => {
     console.log(item.type(), item.text())
     if (['error', 'warning'].includes(item.type())) errors.push(item.text())
   })
   page.on('pageerror', e => { console.log(e.stack); errors.push(e.message) })
-  page.on('request', req => { if (!req.url().startsWith(host + '/')) errors.push(req.url()) })
+  page.on('request', req => {
+    if (!req.url().startsWith(host + '/') || /\.wasm(?:[?#]|$)/i.test(req.url())) errors.push(req.url())
+  })
+  page.on('response', res => {
+    if (/application\/wasm/i.test(res.headers()['content-type'])) errors.push(res.url())
+  })
   page.setDefaultTimeout(5000)
   const wait = ms => page.waitForTimeout(ms)
-  await mkdir('artifacts/fix3/screens', { recursive: true })
-  const shot = name => page.screenshot({ path: 'artifacts/fix3/screens/' + name + '.png' })
+  const folder = speed ? 'artifacts/fix4/speed/' : 'artifacts/fix4/screens/'
+  await mkdir(folder, { recursive: true })
+  const shot = name => page.screenshot({ path: folder + name + '.png' })
   const mouse = page.mouse
   const keyboard = page.keyboard
   const key = code => keyboard.press(code)
@@ -83,7 +90,7 @@ try {
   const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
   await hint.filter({ hasText: 'Move closer' }).waitFor()
   assert.equal(await page.title(), 'Roman Road · One tile at a time')
-  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 05 · ' + commit)
+  assert.equal(await page.locator('small').innerText(), 'Stage 1 · 06 · ' + commit)
   await wait(450)
   await page.clock.pauseAt(new Date(epoch.getTime() + 30000))
   await pair('start')
@@ -147,6 +154,12 @@ try {
     assert.equal(pixels.green, 0, name + ' green pixels in bed')
     return pixels.red
   }
+  async function heapShot(stage) {
+    await advance(600)
+    await stand(-1.65, 1.8)
+    await look(-Math.PI / 2, 0.51)
+    await pair('heap-' + stage)
+  }
   const carried = page.locator('#tool').filter({ hasText: 'Hands · Stone' })
   async function tile(id) {
     const base = id * tuning.length
@@ -200,9 +213,11 @@ try {
         await stand(0, base - 0.6)
         await look(0, 0.83)
         await pair('trench')
+        await heapShot('part')
       }
     }
     console.log('Swept')
+    if (!id) await heapShot('full')
     await key('Digit4')
     const positions = []
     for (const [i, stone] of stones.entries()) {
@@ -212,47 +227,73 @@ try {
       await check('lift')
       await click()
       assert.equal(await carried.count(), 1)
-      await click()
-      assert.equal(await carried.count(), 1, 'cannot put down inside trench')
-      const px = [-3.12, 3.24, -3.48, 2.97, -3.18, 3.53][i]
-      const pz = base + [0.53, 0.63, 1.48, 1.89, 2.85, 2.93][i]
-      positions.push({ px, pz })
-      await stand(px, pz - 1)
-      await aim(px, pz)
+      if (!id && !i) {
+        await aim(0, 1, -0.36)
+        await click()
+        await advance(1800)
+        await aim(0, 1, -0.12)
+        await check('lift')
+        await click()
+        assert.equal(await carried.count(), 1)
+      }
+      const px = 3.22, pz = base + (i < 3 ? 0.93 : 2.54)
+      const layer = i % 3
+      positions.unshift({ px, pz, layer })
+      await stand(px, pz - 1.1)
+      await aim(px, pz, layer * tuning.stoneHeight)
       if (!id && !i) await pair('carry')
       await click()
       assert.equal(await carried.count(), 0)
+      if (!id && i === 1) {
+        await advance(100)
+        await shot('fall')
+      }
+      await advance(1550)
     }
-    console.log('Free drops')
+    console.log('Piles built')
     if (!id) {
-      await stand(1.1, base + 1.8)
-      await look(Math.PI / 2, 0.62)
+      await stand(1.18, base + 1.8)
+      await look(Math.PI / 2, 0.51)
       await pair('stones')
+      await stand(3.22, -0.46)
+      await aim(3.22, 0.93 - tuning.stoneLength / 2, 0.54)
+      await check('lift')
+      await click()
+      assert.equal(await carried.count(), 1)
+      await advance(1500)
+      await aim(3.22, 0.93, 0.72)
+      await shot('middle-removed')
+      await click()
+      await advance(1600)
     }
     await key('Digit3')
     const areas = [0.9, 2.7].flatMap(row => [-1.2, 1.2].map(px => ({ px, pz: row + base })))
     for (const [i, p] of areas.entries()) {
       await stand(p.px, p.pz - 0.63)
       await aim(p.px, p.pz, -0.37)
-      await check('blow')
-      let initial, partial
-      for (let hit = 0; hit < tuning.blows; hit++) {
-        await mouse.down()
-        if (!id && !i) {
-          for (let j = 0; j < 14; j++) {
-            await advance(40)
-            const red = await bedFrame('blow-' + hit + '-' + j)
-            if (!hit && !j) initial = red
-            if (!hit && j === 13) partial = red
-            if (hit && j === 13) assert.ok(red < partial && partial < initial)
-            if (j === 8 && !hit) await pair('impact')
-          }
-          if (!hit) {
-            await advance(900)
-            assert.equal(await bedFrame('held'), partial, 'Holding must not strike twice')
-          }
-        } else await advance(tuning.strikeMs + tuning.recoveryMs + 30)
+      await check('hold')
+      await mouse.down()
+      if (!id && !i) {
+        let initial, partial
+        for (let j = 0; j < 26; j++) {
+          await advance(40)
+          const red = await bedFrame('held-' + j)
+          if (!j) initial = red
+          if (j === 8) await pair('impact')
+          if (j === 14) partial = red
+          if (j === 25) assert.ok(red < partial && partial < initial)
+        }
         await mouse.up()
+      } else if (!id && i === 1) {
+        await mouse.up()
+        await advance(tuning.ramBeatMs + 20)
+        await click()
+        await advance(tuning.ramBeatMs + 20)
+      } else {
+        await advance(tuning.strikeMs)
+        await advance(tuning.ramBeatMs - tuning.strikeMs)
+        await mouse.up()
+        await advance(tuning.ramBeatMs)
       }
       if (!id && i === 1) {
         await stand(0, base - 0.6)
@@ -266,14 +307,13 @@ try {
   async function pave(id, positions) {
     const base = id * tuning.length
     await key('Digit4')
-    for (const [i, { px, pz }] of positions.entries()) {
+    for (const [i, { px, pz, layer }] of positions.entries()) {
       await stand(px, pz - 0.91)
-      await aim(px, pz, 0.2)
+      await aim(px, pz, (layer + 1) * tuning.stoneHeight - 0.04)
       await check('lift')
       await click()
       assert.equal(await carried.count(), 1)
-      await aim(px, pz, 0.2)
-      await check('open ground')
+      await check('put down')
       const sx = (i % 3 - 1) * 1.6, sz = base + (i < 3 ? 0.9 : 2.7)
       await stand(sx, sz - 0.88)
       await aim(sx, sz, -0.4)
@@ -289,21 +329,50 @@ try {
     await click()
     await check('Move closer')
     await pair('reach')
-    await pave(0, await tile(0))
-    const second = await tile(1)
-    const third = await tile(2)
-    // Carry one stone in each direction across the boundary.
-    const swap = second[0]
-    second[0] = third[0]
-    third[0] = swap
-    await pave(1, second)
-    await pave(2, third)
-    console.log('Cross-tile paving passed')
-    await stand(0, -2.65)
-    await look(0, 0.31)
-    await pair('road')
+    if (speed) {
+      // The ten tiles are ready for paving. All 60 stones are still loose.
+      for (let i = 0; i < 10; i++) await tile(i)
+      await stand(1.6, -1.6)
+      await look(0.16, 0.26)
+      await shot('sixty')
+      await page.clock.resume()
+      await keyboard.down('KeyW')
+      const started = performance.now()
+      const timings = await page.evaluate(async () => {
+        // Use the document's rendering timeline, independent of the input clock.
+        const frame = () => new Promise(resolve =>
+          requestAnimationFrame(() => resolve(document.timeline.currentTime)))
+        const times = []
+        let prev = await frame()
+        while (times.length < 300) {
+          const now = await frame()
+          if (now > prev) times.push(now - prev)
+          prev = now
+        }
+        return times
+      })
+      console.log('300 distinct frames in wall ms', Math.round(performance.now() - started))
+      await keyboard.up('KeyW')
+      const sorted = timings.toSorted((a, b) => a - b)
+      console.log('60 loose, 1280x720, 300 frames, median/p95/max ms', sorted[149], sorted[284], sorted[299])
+    } else {
+      await pave(0, await tile(0))
+      const second = await tile(1)
+      const third = await tile(2)
+      // Swap the last pickup on tile two with the first on tile three.
+      // This leaves the stone on tile two exposed when we come back for it.
+      const swap = second[5]
+      second[5] = third[0]
+      third[0] = swap
+      await pave(1, second)
+      await pave(2, third)
+      console.log('Cross-tile paving passed')
+      await stand(0, -2.65)
+      await look(0, 0.31)
+      await pair('road')
+    }
     await key('Escape')
-    await advance(50)
+    await wait(60)
     assert.equal(await page.evaluate(() => !!document.pointerLockElement), false)
     assert.deepEqual(errors, [])
     console.log('Escape passed, no console warnings, errors or external requests')

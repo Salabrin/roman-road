@@ -16,6 +16,7 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            { name: 'physics', test: /cannon-es/, priority: 4 },
             { name: 'math', test: /[\\/]Maths[\\/]/, priority: 3 },
             { name: 'engine', test: /[\\/]Engines[\\/]/, priority: 2 },
             { name: 'scene', test: /[\\/]scene\.pure\.js$/, priority: 1 },
