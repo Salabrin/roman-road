@@ -8,6 +8,7 @@ The director played or looked at **Stage 1 · 02** and said, on 2026-12-31:
 
 - "Doesn't make sense to me to flatten the ground before digging", then, to the order clear, dig, ram, lay stone: "That's fine, just needs to make logical sense and match the known history" ([D14](../../DECISIONS.md)).
 - "make the work a bit less regular (i.e. random placement of plants to remove, ground deformation that isn't node based, etc.)" (D15).
+- He chose "Dig up stones, lay them as found" for where stone comes from (D16).
 
 The stage's fun question is unchanged: are ten tiles by hand satisfying, and do the four jobs feel different?
 

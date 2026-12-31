@@ -21,6 +21,7 @@ What the director decided, in his words, and what the planner only assumed. A pr
 | D13 | 2026-12-31 | Roles | "You plan and review. You do not build stages unless I say so." "Do not start other agents, chats or models." | |
 | D14 | 2026-12-31 | Job order | "Doesn't make sense to me to flatten the ground before digging" and, to the proposed order clear, dig, ram, lay stone: "That's fine, just needs to make logical sense and match the known history" | The order is clear, dig, ram, lay stone. "Level" becomes "ram": compacting the dug bed. Sources in [ROAD-CONSTRUCTION](reference/ROAD-CONSTRUCTION.md). The game's order of work must make sense and match known history. |
 | D15 | 2026-12-31 | Irregular work | "make the work a bit less regular (i.e. random placement of plants to remove, ground deformation that isn't node based, etc.)" | Plants are placed irregularly. Digging and ramming shape the ground where the player works, not at fixed spots. |
+| D16 | 2026-12-31 | Where stone comes from | Chose "Dig up stones, lay them as found" on the planner's card, after asking whether "you collect the stones - as you're digging, you encounter stones and need to remove them, and then cut them into tiles" | Digging uncovers stones; the player lifts them out and lays them. No cutting job in v1. Cutting stays an open idea for after v1. |
 
 ## Assumed
 
