@@ -13,7 +13,7 @@ The director played **Stage 1 · 04 · d32947c** on 2026-12-31 and wrote the fol
 
 | Point | Kind | Next |
 |---|---|---|
-| Spade: unclear, and possibly against convention | Question to the planner | Recommendation put to the director the same day; waits for his pick. |
+| Spade: unclear, and possibly against convention | Decided the same day: "Agree" (D21, D22) | Fix round 3. |
 | Hands and spade detach from the view | Defect | Fix round 3. |
 | Reach is far too long | Defect. Reach is 6.5 in tuning against an eye height of 1.75. | Fix round 3. |
 | Stones snap to fixed pile spots | Change wanted: a stone stays where it is put down | Fix round 3. |

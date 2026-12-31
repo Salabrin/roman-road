@@ -26,6 +26,10 @@ What the director decided, in his words, and what the planner only assumed. A pr
 | D18 | 2026-12-31 | The dirt | "I'm also wondering if we want the dirt we're removing to be automatically gone instead of needing to fling it off the side where it piles (because that adds more actions to later automate)". Then "Go ahead" to the planner's recommendation. | The heave throws the dirt aside into a low bank by the road. The bank is only seen; no job ever handles it in v1. |
 | D19 | 2026-12-31 | Lifting stones | "I don't like that the stones I'm removing from the ground automatically appear off to the side, we should carry them and drop them off" | The player picks up each uncovered stone, carries it and drops it at the tile's pile. |
 | D20 | 2026-12-31 | The rammer | "I want to see the rammer hitting the ground and the ground reacting where it's hit, currently you just move it around in your hand" | The rammer visibly strikes the aimed spot and the ground reacts there. |
+| D21 | 2026-12-31 | The spade, again | "it's really not evident what you should be doing when... isn't it usually just hold LMB to dig? I'm wondering if we're going against convention." Then "Agree" to the planner's recommendation. | Hold the left button to dig; the spade works on its own rhythm where you aim. No timing. This replaces D17. Controls follow genre convention unless there is a reason not to. |
+| D22 | 2026-12-31 | The rammer's input | "Agree" to the planner's recommendation. | One click per blow, with a short recovery, so it does not feel like the spade. D20 still holds. |
+| D23 | 2026-12-31 | Putting stones down | "It seems like every stone has a dedicated spot in the pile instead of dropping where you put it, feels odd". Then "Agree". | A stone stays where it is put down, on the ground beside the trench. Stones no longer belong to a tile; any stone can go in any slot. |
+| D24 | 2026-12-31 | Reach | "You can interact with thing way too far away from the model." | The player works at about arm's length plus the tool and walks up to the work. |
 
 ## Assumed
 
