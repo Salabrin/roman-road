@@ -1,46 +1,82 @@
 import { apply, finished, start } from '../src/rules/road.ts'
 import type { Order } from '../src/rules/road.ts'
+import type { Point } from '../src/rules/bed.ts'
 import { tuning as t } from '../src/tuning.ts'
 
-// Keep the original estimates for aiming, turning, tool changes and walking.
-const pace = { aim: 900, turn: 1400, change: 750, move: 2000 }
+const pace = { aim: 900, turn: 1400, change: 750 }
 const road = start(t.seed)
 let orders = 0
 let elapsed = 0
-function send(order: Order, ms: number) {
+const feet = { x: 0, z: -2.7 }
+
+// Walk just far enough to reach the target. Account for the depth of the
+// bed, even on partly dug ground. Travel includes moving to the next tile.
+function approach(p: Point, depth: number, aim: number, sweeping = false) {
+  const dx = p.x - feet.x, dz = p.z - feet.z
+  const d = Math.hypot(dx, dz)
+  const radius = Math.sqrt(t.reach ** 2 - (t.eye + depth) ** 2)
+  const walk = Math.max(0, d - radius)
+  if (walk) {
+    feet.x += dx * walk / d
+    feet.z += dz * walk / d
+  }
+  // Budget travel separately except while sweeping between held strokes.
+  const travel = walk / t.speed * 1000
+  elapsed += sweeping ? Math.max(aim, travel) : aim + travel
+}
+function send(order: Order) {
   if (!apply(road, order)) throw new Error(JSON.stringify(order))
   orders++
-  elapsed += ms
 }
 
-// The bot sweeps two rows. There are no prescribed dig or ram points in the rules.
-const sweep = [0.9, 2.7].flatMap(z => [-1.6, 0, 1.6].map(x => ({ x, z })))
-const ramPoints = [0.9, 2.7].flatMap(z => [-1.2, 1.2].map(x => ({ x, z })))
+const sweep = [0.9, 2.7].flatMap((z, i) => (i ? [1.6, 0, -1.6] : [-1.6, 0, 1.6]).map(x => ({ x, z })))
+const ramPoints = [0.9, 2.7].flatMap((z, i) => (i ? [1.2, -1.2] : [-1.2, 1.2]).map(x => ({ x, z })))
 for (let tile = 0; tile < 10; tile++) {
   const { plants, stones } = road.tiles[tile]
+  const world = (p: Point) => ({ x: p.x, z: p.z + tile * t.length })
   for (const [clump, plant] of plants.entries())
-    while (plant.cuts > 0) send({ tile, tool: 'billhook', clump }, pace.aim)
+    while (plant.cuts > 0) {
+      approach(world(plant), 0, pace.aim)
+      send({ tile, tool: 'billhook', clump })
+    }
   elapsed += pace.change
-  for (const point of sweep) {
-    // Aim at the next spot while the previous heave finishes.
-    const elapsedMs = t.driveMs + 100
-    send({ tile, tool: 'spade', point, elapsedMs }, Math.max(pace.aim, t.heaveMs) + elapsedMs)
+  for (const [i, point] of sweep.entries()) {
+    // After aiming the first stroke the bot holds and sweeps.
+    approach(world(point), t.firmDepth, i ? t.strokeMs : pace.aim, i > 0)
+    send({ tile, tool: 'spade', point, timeMs: elapsed })
+  }
+  elapsed += t.strokeMs
+  elapsed += pace.change
+  // Choose a nearby verge for each stone. These points are bot strategy only.
+  const counts = [0, 0]
+  const carried = stones.slice().sort((a, b) => a.x - b.x).map(stone => {
+    const side = stone.x < 0 ? -1 : 1
+    const n = counts[side < 0 ? 0 : 1]++
+    const point = world({ x: side * (3 + Math.floor(n / 4) * 0.8), z: 0.48 + (n % 4) * 0.85 })
+    approach(world(stone), t.firmDepth, pace.turn)
+    send({ tool: 'hands', target: 'exposed', tile, id: stone.id })
+    approach(point, 0, pace.turn)
+    send({ tool: 'hands', target: 'drop', point })
+    return { point, id: stone.id }
+  })
+  elapsed += pace.change
+  for (const point of ramPoints) {
+    approach(world(point), t.firmDepth, pace.aim)
+    for (let hit = 0; hit < t.blows; hit++) {
+      send({ tile, tool: 'rammer', point, timeMs: elapsed })
+      elapsed += t.strikeMs + t.recoveryMs
+    }
   }
   elapsed += pace.change
-  for (const index of stones.keys()) {
-    send({ tile, tool: 'hands', target: 'exposed', index }, pace.turn)
-    send({ tile, tool: 'hands', target: 'drop', index }, pace.turn)
+  const slots = [0, 3, 1, 4, 2, 5]
+  for (const [i, stone] of carried.entries()) {
+    approach(stone.point, 0, pace.turn)
+    send({ tool: 'hands', target: 'loose', id: stone.id })
+    const index = slots[i]
+    approach(world({ x: (index % 3 - 1) * 1.6, z: index < 3 ? 0.9 : 2.7 }), t.firmDepth, pace.turn)
+    send({ tile, tool: 'hands', target: 'slot', index })
   }
   elapsed += pace.change
-  for (const point of ramPoints)
-    for (let hit = 0; hit < t.blows; hit++)
-      send({ tile, tool: 'rammer', point }, (hit ? 0 : pace.aim) + t.beatMs)
-  elapsed += pace.change
-  for (const index of stones.keys()) {
-    send({ tile, tool: 'hands', target: 'pile', index }, pace.turn)
-    send({ tile, tool: 'hands', target: 'slot', index }, pace.turn)
-  }
-  elapsed += pace.change + pace.move
 }
 if (finished(road) !== 10) throw new Error('Incomplete road')
-console.log(`${orders} orders sent, ${elapsed / 10000} simulated seconds per tile, ${finished(road)} tiles finished`)
+console.log(`${orders} orders sent, ${Number((elapsed / 10000).toFixed(2))} simulated seconds per tile, ${finished(road)} tiles finished`)

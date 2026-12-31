@@ -43,15 +43,7 @@ function brush(p: Point, core: number, radius: number, visit: (i: number, w: num
   return changed
 }
 
-export function spadePhase(elapsedMs: number) {
-  if (!(elapsedMs >= 0 && elapsedMs < t.driveMs + t.seatedMs)) return 'expired'
-  return elapsedMs < t.driveMs ? 'driving' : 'seated'
-}
-
-export function scoop(bed: Bed, p: Point, elapsedMs: number) {
-  const phase = spadePhase(elapsedMs)
-  if (phase === 'expired') return false
-  const bite = phase === 'seated' ? 1 : t.smallBite
+export function scoop(bed: Bed, p: Point) {
   const area = t.width * t.length / (t.across * t.along)
   const side = p.x < 0 ? 'left' : 'right'
   return brush(p, t.digCore, t.digRadius, (i, w) => {
@@ -61,7 +53,7 @@ export function scoop(bed: Bed, p: Point, elapsedMs: number) {
       0.22 * Math.cos(8 * z - 4 * x - bed.phase)
     const floor = -t.depth - t.looseRelief * relief
     const before = bed.heights[i]
-    bed.heights[i] = Math.max(floor, before - bite * w * (t.depth + t.looseRelief))
+    bed.heights[i] = Math.max(floor, before - w * (t.depth + t.looseRelief))
     const border = (Math.abs(x) === t.width / 2 ? 0.5 : 1) * (z === 0 || z === t.length ? 0.5 : 1)
     bed.removed[side] += (before - bed.heights[i]) * area * border
     if (before > -t.depth && bed.heights[i] <= -t.depth) bed.dug++
