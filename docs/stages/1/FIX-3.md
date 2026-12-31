@@ -58,4 +58,41 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+Built for planner review. Merged main `234c056` into the stage branch and verified STATUS matches main. Rules, tests and bot first (`72637df`), then the view and browser checks. The build played and captured was **Stage 1 · 05 · cc9a96a**. A rebuild after the results commit will pick up its short hash.
+
+### Builder choices
+
+- A held spade starts a stroke every 550 ms. Each stroke samples the aim at its start, digs at 245 ms and completes even after button release. A rammer click lands at 360 ms with 190 ms recovery. The rules enforce both intervals across tiles using timestamps on orders. The hands, sleeves, shaft and head now move together in camera space.
+- Reach is 2.5 from the eye. Stones keep unique IDs. Lifting the last exposed stone clears the stone requirement immediately. A drop uses the clicked world point. If another stone would overlap, search outward in 0.08 steps up to 1.12. When no nearby space is free the stone stays in hand. Open grass counts as ground. If cleared later, a stone left there stays at that spot and must be lifted from the new trench.
+- Removed the pad and tile ownership. Any held stone can fill any empty ready slot. Dirt still banks on the nearer side. No new jobs or tutorial.
+
+### Green flash
+
+The confirmed source of green in the bed was the firm material. In the previous build's saved rammer sequence one bed pixel at (827, 386) went from RGB (155, 88, 47) through (102, 80, 63) to (76, 89, 86) on the second blow, while the rest of the tile was unfinished. It stayed green-grey. Partial blows already updated the existing mesh in place. I could not reproduce a separate one-frame disappearance or prove what happened on the hosted page.
+
+Changed packed soil to dark brown, warmed the slot base and replaced the green backing below the bed with earth. Checked two blows and an extended hold, 29 frames in all. No frame showed green ground. The browser check scans a 530 × 360 interior region, excluding the crosshair. A sample at (811, 305) went from (129, 73, 40) to (97, 58, 36), stayed there while held, then reached (79, 50, 37) on the next click.
+
+### Checks and failures
+
+- `npm test` passed 15/15. Covered cadence, recovery, reach geometry, replay, exact and nudged drops, forbidden drops, pickup, borrowed stones, buried and exposed blockers, and all 240 tiles across six seeds. Each road ended with all 240 distinct stones in slots. The first run passed 13/14 because an old test expected pickup before ramming to fail. The revised test requires pickup to work and early paving to fail.
+- `npm run bot` started fresh and used orders alone. In order, the lines below are the merged baseline, fully separate walking and aiming for every stroke, two estimates overlapping travel with all or half the aim time, the chosen walking model before tuning, and final tuning.
+
+  ```text
+  431 orders sent, 58.94 simulated seconds per tile, 10 tiles finished
+  431 orders sent, 66.67 simulated seconds per tile, 10 tiles finished
+  431 orders sent, 55.72 simulated seconds per tile, 10 tiles finished
+  431 orders sent, 56.11 simulated seconds per tile, 10 tiles finished
+  431 orders sent, 61.28 simulated seconds per tile, 10 tiles finished
+  431 orders sent, 59.7 simulated seconds per tile, 10 tiles finished
+  ```
+
+  Replaced the flat travel allowance with walking to within reach using speed and depth. Kept the old aim, turn and switch costs. Only held sweeps overlap movement with the stroke. Trimmed stroke duration from 720 to 550 ms, strike from 380 to 360 ms and recovery from 240 to 190 ms.
+- `npm run build` passed after restoring four tool dimensions removed with the old animation tuning (TS2339). Served the static folder at a nested path. `node scripts/check-view.mjs` passed in Chrome. Used Playwright keyboard, mouse, wheel, pointer lock and Escape with a controlled browser clock for repeatable walking and captures. Finished three tiles, swapping one stone each way between the last two. Checked the four corners and both sides of the reach limit. The geometry test checks that a stance 0.4 toward the tile centre works even at full bed depth.
+- Early Chrome runs caught a stale aim immediately after cutting and an unreliable fixed walk during frame startup. Recomputed replacement mesh transforms before picking and walked until the reticle became active. The first colour scan caught six teal pixels on the reticle outline. Excluded its box and used one canvas read per frame to remove a readback warning. Final run had zero console warnings, errors, page exceptions or outside requests.
+- Separately played a full tile in real time through Playwright in a local opaque frame using right drag, WASD, number keys and clicks chosen from live screenshots. Walked up to the plants, swept the bed twice, set three stones on each side, held the rammer for 1.5 seconds for just one blow and clicked for the next. Retrieved and laid all six. Inspection pauses make this unsuitable for human timing.
+- Inspected 11 views at both 1280×720 and 1920×1080, including all tools working, partial jobs, free drops, the distance hint and three paved tiles. Hands stayed on the tools. Local logs and captures are in `artifacts/fix3/`, with paired views and blow frames in `screens/` and the separate playthrough in `live/`.
+- `node scripts/check-docs.mjs` passed with these results in place.
+
+### Limits
+
+No blocking fault observed. Stone stand-ins still grow to fit a slot. Pace is near the upper target. Did not check other browsers, the hosted page, the 40th-tile line in Chrome or sustained human ten-tile pace and satisfaction. Planner review and director play remain pending.
