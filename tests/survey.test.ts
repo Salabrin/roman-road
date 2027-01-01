@@ -75,3 +75,27 @@ test('new and recovered bundles continue from the last stake, edges test the ful
     expect(r.line.nodes).toHaveLength(2)
   }
 })
+
+test('four taut or nearly taut spans reach the gate and a repair respects both cords',()=>{
+  const r=take()
+  for(const z of [0,10,20,30,t.gateDistance])expect(set(r,0,z)).toBe(true)
+  expect(r.line.closed).toBe(true)
+  expect(r.line.stretches).toHaveLength(4)
+  expect(apply(r,{tool:'hands',target:'leave',point:{x:-1,z:20}})).toBe(true)
+  expect(apply(r,{tool:'hands',target:'unplant',id:2})).toBe(true)
+  const v=preview(r,{x:4,z:20})
+  expect(v.b).toEqual({x:0,z:20})
+  expect(set(r,4,20)).toBe(true)
+  expect(r.line.closed).toBe(true)
+  expect(r.line.stretches.every(s=>s.length<=t.maxStretch)).toBe(true)
+})
+
+test('a nearby aim cannot stretch a cord to a gate just beyond ten metres',()=>{
+  const r=take()
+  for(const z of [0,10,20,29])expect(set(r,0,z)).toBe(true)
+  const v=preview(r,{x:0,z:t.gateDistance})
+  expect(v.snap).toBe(false)
+  expect(v.b.z).toBeCloseTo(39)
+  expect(set(r,0,t.gateDistance)).toBe(true)
+  expect(r.line.closed).toBe(false)
+})

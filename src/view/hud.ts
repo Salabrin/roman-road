@@ -16,8 +16,6 @@ const meter = element('#meter'), green = element('#meter i'), marker = element('
 const teach = element('#teach')
 const taught=new Set<string>()
 let timer=0
-teach.textContent = words.teach
-window.addEventListener('pointerdown', () => { teach.hidden = true }, { once: true })
 element('#wider').textContent = words.wider
 
 declare const __COMMIT__: string
@@ -46,7 +44,14 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   label(look, fallback ? words.drag : words.look)
   look.hidden = locked
 
-  if (road.held!==null) {
+  teach.classList.toggle('surveying',!!l.poles)
+  if(!l.accepted){
+    label(teach,words.teach)
+    teach.hidden=false
+  } else if(l.missing<0 && !l.stretches.length && !held && !road.armful.length){
+    label(teach,!l.poles?words.supply:!l.nodes.length?words.first:words.next)
+    teach.hidden=false
+  } else if (road.held!==null) {
     const line=road.slabs.has(road.held)?words.turn:words.split
     if(!taught.has(line)){
       taught.add(line)

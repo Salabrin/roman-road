@@ -1,3 +1,4 @@
+import {Matrix,Vector3} from '@babylonjs/core/Maths/math.vector'
 import {DynamicTexture} from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import {StandardMaterial} from '@babylonjs/core/Materials/standardMaterial'
 import {Color3} from '@babylonjs/core/Maths/math.color'
@@ -6,7 +7,9 @@ import type {Mesh} from '@babylonjs/core/Meshes/mesh'
 import type {FreeCamera} from '@babylonjs/core/Cameras/freeCamera'
 import {box,shape,taper} from './shapes.ts'
 import {cartAt,preview} from '../rules/line.ts'
-import {mag,sub,turn,unit,shift} from '../rules/polygon.ts'
+import {heightAt} from '../rules/walking.ts'
+import {spanView} from './cord.ts'
+import {mag,sub} from '../rules/polygon.ts'
 import type {Road} from '../rules/road.ts'
 import type {Point} from '../rules/bed.ts'
 import {tuning as t} from '../tuning.ts'
@@ -81,16 +84,30 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
   const gold='#ffd260',wood='#73452b'
   const stretch=document.querySelector<HTMLElement>('#stretch')!
   function post(p:Point,gate:boolean,index:number){
-    const h=gate?2.9:1.65
-    const mesh=shape(mat,box(wood,0,h/2,0,.09,h,.09),box('#ffedd0',0,h-.23,0,.106,.41,.106),
-      box('#a33024',0,h-.23,0,.11,.115,.11),box(gold,0,h,0,.12,.1,.12),
-      ...(gate?[box('#a93825',.4,h-.24,0,.75,.47,.05),box(gold,.76,h-.24,0,.07,.47,.06)]:[]))
+    const destination=gate&&index===1
+    const h=destination?7.4:gate?3.1:2.9
+    const red='#c13021',ivory='#ffedd0'
+    const flag=destination?[
+      box(wood,0,h,0,2.6,.105,.105),
+      box(gold,0,h-1.46,0,2.15,2.87,.09),
+      box(red,0,h-1.42,0,1.96,2.65,.11),
+      box(gold,0,h-1.4,0,1.06,1.06,.13,Math.PI/4),
+      box(red,0,h-1.4,0,.68,.68,.15,Math.PI/4),
+      box(gold,0,h-1.4,0,.32,.32,.17,Math.PI/4),
+      box(gold,1.05,h-1.46,.59,.075,2.87,1.25),box(red,1.05,h-1.42,.59,.09,2.65,1.08)
+    ]:gate?[]:[
+      box(red,.4,h-.215,0,.8,.43,.055),
+      box(gold,.76,h-.215,0,.08,.43,.06),
+      box(ivory,.26,h-.215,0,.18,.18,.063,Math.PI/4)]
+    const mesh=shape(mat,box(wood,0,h/2,0,gate ? .15 : .085,h,gate ? .15 : .085),
+      ...[0,1,2].flatMap(i=>[box(ivory,0,.68+i*.52,0,.17,.46,.17),box(red,0,.69+i*.52,0,.18,.23,.18)]),
+      box(gold,0,h+.06,0,.19,.13,.19),...flag)
     mesh.position.set(p.x,0,p.z)
     mesh.isPickable=true
     mesh.metadata={kind:gate?'gate':'pole',index}
     return mesh
   }
-  const gates=[post(l.nodes[0],true,0),post({x:0,z:l.end},true,1)]
+  const gates=[post({x:0,z:0},true,0),post({x:0,z:l.end},true,1)]
   function pile(p:Point,index:number,count:number){
     const mesh=shape(mat,...Array.from({length:count},(_,i)=>{
       const y=.052+.083*Math.floor(i/4),z=(i%4-1.5)*.09
@@ -104,11 +121,12 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
   }
   pile({x:-1.42,z:-1.15},-1,t.bundle)
   const furrows:Mesh[]=[],stakes:Mesh[]=[]
-  const cord=[true,false].map(ok=>Array.from({length:6},(_,i)=>{
-    const m=shape(mat,box(ok?(i%3?gold:'#fff7dd'):'#fc4931',0,0,0,i%3?.057:.026,.024,1))
-    m.renderingGroupId=1
-    return m
-  }))
+  const spans=[spanView(mat,r),spanView(mat,r)]
+  const marker=shape(mat,box('#54291c',0,0,0,.37,.37,.37,Math.PI/4),
+    box(gold,0,0,0,.31,.31,.40,Math.PI/4),box('#fffcdf',0,0,0,.16,.16,.42,Math.PI/4))
+  marker.position.y=1.51
+  marker.renderingGroupId=1
+  marker.setEnabled(false)
   function align(m:Mesh,a:Point,b:Point,h:number){
     m.position.set((a.x+b.x)/2,h,(a.z+b.z)/2)
     m.rotation.y=Math.atan2(b.x-a.x,b.z-a.z)
@@ -116,7 +134,29 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
   }
   let revision=-1,bundles=-1
   const piles:Mesh[]=[]
-  function draw(point:Point|undefined,inReach:boolean){
+  function caption(p:Point,text:string,invalid:boolean){
+    const view=camera.viewport.toGlobal(innerWidth,innerHeight)
+    const pos=Vector3.Project(new Vector3(p.x,.74,p.z),Matrix.IdentityReadOnly,scene.getTransformMatrix(),view)
+    if(stretch.textContent!==text)stretch.textContent=text
+    stretch.classList.toggle('invalid',invalid)
+    stretch.hidden=false
+    const x=pos.z>1?innerWidth/2:pos.x,y=pos.z>1?innerHeight*.78:pos.y
+    stretch.style.left=Math.min(innerWidth-102,Math.max(102,x))+'px'
+    stretch.style.top=Math.min(innerHeight*.8,Math.max(innerHeight*.24,y-46))+'px'
+  }
+  let cueUntil=0
+  function wrongStart(){cueUntil=performance.now()+t.gateCueMs}
+  function target(point?:Point){
+    if(!point || !l.poles || l.closed)return
+    const v=preview(r,point)
+    // Test the cord end, not the distant ray hit. The gate post can
+    // be touched at eye height, a stake in open ground starts at the feet.
+    const eye=camera.position
+    const toEnd=mag(sub(eye,v.b))
+    const near=toEnd<=t.reach && (v.snap||Math.hypot(toEnd,eye.y-heightAt(r,v.b))<=t.reach)
+    return {...v,near}
+  }
+  function draw(v:ReturnType<typeof target>){
     sign()
     if(bundles!==l.bundles.length){
       bundles=l.bundles.length
@@ -127,7 +167,13 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
       revision=l.revision
       for(const m of [...furrows.splice(0),...stakes.splice(0)])m.dispose()
       l.nodes.forEach((p,i)=>{
-        if(i&&i!==l.missing&&(!l.closed||i<l.nodes.length-1))stakes.push(post(p,false,i))
+        if(i===l.missing)return
+        const pole=post(p,false,i)
+        if(!i||p.z===l.end&&p.x===0){
+          pole.position.x+=.2
+          pole.isPickable=!!i
+        }
+        stakes.push(pole)
       })
       gates[1].metadata={kind:l.closed?'pole':'gate',index:l.nodes.length-1}
       for(const s of l.stretches)for(const [a,b] of [[s.poly[0],s.poly[3]],[s.poly[1],s.poly[2]]]){
@@ -137,34 +183,45 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
         furrows.push(m)
       }
     }
-    for(const m of cord.flat())m.setEnabled(false)
+    marker.setEnabled(false)
+    for(const span of spans)span.hide()
     stretch.hidden=true
-    if(!point||!l.poles||l.closed)return
-    const v=preview(r,point)
-    const ok=v.legal&&inReach
-    const lines=cord[ok?0:1]
-    stretch.textContent=words.preview(v.length)
-    stretch.classList.toggle('invalid',!ok)
-    stretch.hidden=false
-    function span(a:Point,b:Point,i:number){
-      if(mag(sub(a,b))<.001)return
-      const n=turn(unit(sub(b,a)))
-      for(const [j,k] of [0,-1,1].entries()){
-        const m=lines[i+j]
-        m.setEnabled(true)
-        const poly=v.stretches[i?v.i:v.i-1]?.poly
-        if(poly&&k)align(m,poly[k<0?1:0],poly[k<0?2:3],.048)
-        else align(m,shift(a,n,t.width/2*k),shift(b,n,t.width/2*k),k?.048:.43)
+
+    // Show how the existing furrows will meet the new edge at the mitre.
+    l.stretches.forEach((s,k)=>{
+      const poly=v?.legal?v.stretches[s.id].poly:s.poly
+      align(furrows[k*2],poly[0],poly[3],.01)
+      align(furrows[k*2+1],poly[1],poly[2],.01)
+    })
+    if(l.poles&&!l.nodes.length){
+      const atPost=!!v?.legal && v.near
+      marker.setEnabled(atPost)
+      if(atPost)cueUntil=0
+      if(performance.now()<cueUntil){
+        stretch.hidden=false
+        stretch.textContent=v?.legal?words.closer:words.reason.start
+        stretch.classList.add('invalid')
+        stretch.style.left='50%'
+        stretch.style.top='55%'
       }
+      return
     }
-    span(v.a,v.b,0)
-    if(v.nodes[v.i+1])span(v.b,v.nodes[v.i+1],3)
+    cueUntil=0
+    if(!v)return
+    const ok=v.legal&&v.near
+    const next=v.nodes[v.i+1]
+    spans[0].draw(v.a,v.b,v.stretches[v.i-1]?.poly,ok)
+    if(next)spans[1].draw(v.b,next,v.stretches[v.i]?.poly,ok)
+    const length=words.preview(v.length)
+    const reason=v.reason?words.reason[v.reason]:!v.near?words.closer:''
+    caption(v.b,reason?length+' · '+reason:length,!ok)
   }
   function end(){
     const p=drive(r)
     document.body.classList.add('delivered')
     scene.getTransformNodeByName('foreground')!.setEnabled(false)
-    for(const mesh of [...gates,...stakes,...cord.flat()])mesh.setEnabled(false)
+    for(const mesh of [...gates,...stakes,marker])mesh.setEnabled(false)
+    spans.forEach(span=>span.hide())
     camera.position.set(p.x-3.6*Math.sin(p.yaw),3.6,p.z-3.6*Math.cos(p.yaw))
     camera.rotation.set(.6,p.yaw,0)
     if(l.phase!=='summary')return
@@ -188,5 +245,5 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
     }
     summary.hidden=false
   }
-  return {draw,end}
+  return {target,wrongStart,draw,end}
 }

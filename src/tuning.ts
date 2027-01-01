@@ -4,6 +4,7 @@ export const tuning = {
   fee: 480,
   minStretch: 3,
   maxStretch: 10,
+  gateCueMs: 1600,
   maxBend: Math.PI/4,
   overhang: 0.15,
   bundle: 12,

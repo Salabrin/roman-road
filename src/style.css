@@ -35,6 +35,7 @@ small { right: 14px; bottom: 12px; font-size: 12px; font-weight: 500; padding: 4
   #wider { display: grid; inset: 0; background: #14272b; place-items: center; z-index: 3 }
 }
 
+#teach.surveying { top:auto; bottom:9% }
 #stretch { top:55%;left:50%;transform:translateX(-50%);padding:.25em .75em;background:#14272be8;border-radius:4px;color:#ffe998 }
 #stretch.invalid { background:#952918;color:#fff }
 .delivered > div { display:none }

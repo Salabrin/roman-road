@@ -1,6 +1,6 @@
 export const words = {
   title: 'Roman Road',
-  stamp: 'Stage 2 · 01',
+  stamp: 'Stage 2 · 02',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   contract: 'ROAD CONTRACT',
   route:'South Gate  →  North Gate',
@@ -12,6 +12,11 @@ export const words = {
   survey:'Hands · Poles',
   remove:'Pull up pole',
   locked:'Set in worked ground',
+  reason:{start:'start at the gate',short:'too short',sharp:'too sharp',cross:'crosses the line',site:'off the site'},
+  closer:'move closer',
+  first:'Plant the first pole at the striped gate post.',
+  next:'Walk 3–10 m, then plant the next pole towards the banner.',
+  supply:'Take poles from the bundle beside the tablet.',
   preview:(n:number)=>n.toFixed(1)+' m',
   distance:(n:number)=>Number(n.toFixed(1))+' m',
   duration:(s:number)=>Math.floor(s/60)+' min '+s%60+' s',
@@ -40,7 +45,7 @@ export const words = {
   block: 'Hands · Mason’s block',
   split: 'Set a stone on the mason’s block by the outcrop, then hold to split.',
   turn: 'Turn a slab with Q and E or the wheel. Split it again for a smaller piece.',
-  teach: 'Brown means dig, rough means ram, flat means pave.',
+  teach: 'Click the tablet to take the contract.',
   wider: 'Make the window wider.',
   complete: 'The road is finished.',
 }

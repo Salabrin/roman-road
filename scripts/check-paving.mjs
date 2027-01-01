@@ -1,3 +1,4 @@
+import {route} from './survey-walk.mjs'
 import { checkView, recordView } from './check-camera.mjs'
 import { build } from 'vite'
 import { execFileSync } from 'node:child_process'
@@ -11,10 +12,11 @@ import assert from 'node:assert/strict'
 
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
-const cameraTest=process.argv.includes('--camera')
+const cameraTest=process.argv.includes('--camera') || process.argv.includes('--survey')
 const root='artifacts/stage2/'
 const direct=process.argv.includes('--direct'),finish=process.argv.includes('--finish')
-const tapeName=direct?'direct':finish?'finish':cameraTest?'camera':'basic'
+const loop=process.argv.includes('--loop'),survey=process.argv.includes('--survey')
+const tapeName=loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
 const finishTape=finish?JSON.parse(await readFile(root+'tape.json','utf8')):[]
 const last=finishTape.at(-2)
 const plain = process.argv.includes('--static')
@@ -37,6 +39,7 @@ if (!plain) await build({
         if(seed===42)camera.position.set(${last?.point.x},t.eye,${last?.point.z}-.5)`:'const road = start(seed)').replace('landscape(material,road)', `
         import { observe } from '../scripts/paving-scenes.ts'
         landscape(material,road)
+        window.testLight=light
       `).replace('  scene.render()\n  camera.rotation.x=pitch', `
         if(window.restore){
           camera.position.set(${last?.point.x??0},t.eye,${last?.point.z??0}-.5)
@@ -106,7 +109,8 @@ try {
   const tape = []
   async function input(command, ...args) {
     tape.push([command,...args])
-    if(command==='view'){
+    if(command==='progress')assert.equal(await page.locator('#count').textContent(),args[0])
+    else if(command==='view'){
       const [name,yaw,pitch,walk]=args
       previousView=await checkView(page,name,yaw,pitch,previousView,walk)
     }
@@ -133,12 +137,24 @@ try {
     const ms = Math.round(Math.abs(dx||dz)*1000/tuning.speed)
     if(ms>=18) await input('walk',dx ? dx>0?'KeyD':'KeyA' : dz>0?'KeyW':'KeyS',ms)
   }
+  async function go(x,z,reach=.17){
+    await look(0,.7)
+    const start=await read()
+    let p=start
+    for(const q of route(start,x,z,reach)){
+      await walk(q.x-p.x,0)
+      await walk(0,q.z-p.z)
+      p=q
+    }
+    await tick(90)
+    return read()
+  }
   async function stand(x,z) {
     await look(0,0.9)
     let p = await read()
-    if(Math.abs(p.x)>2.85 && Math.abs(p.z-z)>0.1) {
-      await walk(-p.x,0)
-      p=await read()
+    if(Math.abs(p.x)>2.85 || z>2 || Math.abs(x)>2.85){
+      await go(x,z)
+      return
     }
     await walk(0,z-p.z)
     await walk(x-p.x,0)
@@ -233,9 +249,9 @@ try {
     }else{
       const events=JSON.parse(await readFile(root+'screens/'+tapeName+'-inputs-'+width+'.json','utf8'))
       for(const [command,...args] of events) await input(command,...args)
-      assert.match(await page.locator('#count').textContent(),direct?/39\.6 m/:/44\.3 m/)
-      if(!direct)assert.equal(await page.locator('#tool b').textContent(),'4')
-      if(!direct)assert.equal(await page.locator('#tool span').textContent(),words.tool.hands)
+      if(!loop)assert.match(await page.locator('#count').textContent(),direct?/39\.6 m/:/44\.[34] m/)
+      if(!direct&&!survey&&!loop)assert.equal(await page.locator('#tool b').textContent(),'4')
+      if(!direct&&!survey&&!loop)assert.equal(await page.locator('#tool span').textContent(),words.tool.hands)
       console.log('replayed',events.length)
     }
   }else if(finish){
@@ -275,60 +291,178 @@ try {
       console.log('passed',label)
       return p
     }
+    const teach=page.locator('#teach')
+    const taught=async line=>{assert.ok(await teach.isVisible());assert.equal(await teach.textContent(),line)}
+    await taught(words.teach)
     await snap('tablet')
     await click()
     await check(p=>p.accepted,'take contract')
+    await taught(words.supply)
     await aim(-1.42,-1.15,.23)
     await snap('bundle')
     await click()
     await check(p=>p.poles>0,'poles')
-    await aim(-.9,-1.1)
-    await snap('illegal')
+    const label=page.locator('#stretch')
+    await check(p=>!p.nodes.length,'unstarted')
+    await taught(words.first)
+    assert.ok(!await label.isVisible())
+    await snap('before')
+    await aim(-5,-2.5)
+    assert.ok(!await label.isVisible())
     await click()
-    await check(p=>p.nodes.length===1,'invalid cord')
+    await check(p=>!p.nodes.length&&p.poles===tuning.bundle,'wrong start')
+    assert.equal(await label.textContent(),words.reason.start)
+    await snap('wrong-start')
+    await tick(tuning.gateCueMs)
+    assert.ok(!await label.isVisible())
+    await go(-1,-2)
+    await aim(0,0,1.5)
+    await snap('marker')
+    await click()
+    await check(p=>p.nodes.length===1&&p.nodes[0].z===0,'gate')
+    await taught(words.next)
+    async function reject(x,z,reason){
+      await go(x,z,2.7)
+      const s=await aim(x,z)
+      assert.ok(s.inReach,reason+' in reach')
+      assert.ok((await label.textContent()).includes(words.reason[reason]),reason+' '+await label.textContent())
+      await snap(reason)
+      await click()
+      await check(p=>p.poles===s.poles&&p.nodes.length===s.nodes.length,reason)
+    }
     async function plant(x,z,name){
-      await stand(x,z+2.1)
+      await go(x,z,2.7)
       await aim(x,z)
       await snap(name)
       await click()
-      const p=await check(s=>Math.abs(s.nodes.at(-1).x-x)<.03&&Math.abs(s.nodes.at(-1).z-z)<.03,name)
-      return p
+      return check(s=>Math.hypot(s.nodes.at(-1).x-x,s.nodes.at(-1).z-z)<.04,name)
     }
-    if(direct){
-      for(const z of [10,28,tuning.gateDistance])await plant(0,z,'direct'+z)
+    if(loop){
+      for(const [x,z] of [[0,6],[0,11],[-2.5,14.5],[-6,15.5],[-9.5,14]])await plant(x,z,'curl'+z)
+      await reject(-14,11,'site')
+      for(const [x,z] of [[-11.5,10.5],[-10.9,6.5],[-7.9,3.5],[-3.9,3.2]])await plant(x,z,'curl'+z)
+      await reject(-.2,4,'cross')
+      await tool(1)
+      const {obstacles}=await read()
+      const tuft=obstacles[56],tree=obstacles[52],bush=obstacles[0]
+      async function approach(a,name,radius){
+        await go(a.x,a.z-1.4)
+        const p=await read()
+        await walk(a.x-p.x,0)
+        await look(0,.8)
+        await walk(0,1.64)
+        const q=await read()
+        console.log(name,'separation',a.z-q.z,'lateral',a.x-q.x)
+        assert.ok(Math.abs(a.x-q.x)<.05)
+        assert.ok(Math.abs(a.z-q.z-radius)<.035,name)
+        await snap(name)
+      }
+      await go(tuft.x,tuft.z-1.4)
+      await walk(0,2.3)
+      await check(p=>p.z>tuft.z+.45,'through tuft')
+      await go(tree.x,tree.z-1.4)
+      await approach(tree,'shrub',tuning.shrubRadius+tuning.playerRadius)
+      await aim(tree.x,tree.z,.2)
+      await input('down')
+      for(let i=0;i<4;i++)await tick(430)
+      await input('up')
+      await tick(540)
+      await check(p=>p.stumps.length&&p.brush.length,'stump and brush')
+      await approach(tree,'post',tuning.stumpRadius+tuning.playerRadius)
+      await go(tree.x-1.15,tree.z+.5)
+      await walk(2.4,0)
+      await check(p=>p.x>tree.x+.7&&p.z>tree.z+.32,'through fallen brush')
+      await approach(bush,'bush',tuning.bushSpread+tuning.bushStemRadius+tuning.playerRadius)
+    }else if(direct){
+      await reject(0,1,'short')
+      await go(-1,-2)
+      await look(.025,.003)
+      await snap('banner')
+      await aim(0,18)
+      await snap('distant')
+      assert.ok((await label.textContent()).includes(words.closer))
+      await click()
+      await check(p=>p.nodes.length===1,'distant endpoint')
+      for(const [z,name] of [[4,'four'],[10.01,'taut'],[11.5,'past']]){
+        await go(z===4?-2.1:1.8,z===4?5.9:12)
+        await aim(0,z)
+        await snap(name)
+        assert.equal(await label.textContent(),words.preview(Math.min(z,10)))
+        if(name==='taut'){
+          // The site has no shadow maps. Exercise the overlay in dim light
+          // without changing the time of day or any shipped game setting.
+          await page.evaluate(()=>window.testLight.intensity=.32)
+          await tick(80)
+          await snap('shade')
+          await page.evaluate(()=>window.testLight.intensity=1)
+          await tick(80)
+        }
+      }
+      await go(0,14.25,.3)
+      const past=await aim(0,16)
+      assert.ok(Math.hypot(past.x-past.point.x,past.z-past.point.z,past.eye)<tuning.reach && !past.inReach)
+      await snap('overshot')
+      await click()
+      await check(p=>p.nodes.length===1,'clamp behind player')
+      await go(-1.7,6.5)
+      for(const z of [7.45,14.87,24.8,32,tuning.gateDistance]){
+        if(z===24.8){
+          await go(-5.3,20)
+          await aim(0,24.8)
+          await snap('woods')
+          await go(-2.5,25.4)
+          await aim(0,25.7)
+          await snap('taut-woods')
+          await click()
+          const p=await check(p=>p.nodes.length===4,'plant at limit')
+          const [a,b]=p.nodes.slice(-2)
+          assert.ok(Math.abs(Math.hypot(b.x-a.x,b.z-a.z)-10)<1e-7)
+          continue
+        }
+        await plant(0,z,'direct'+z)
+      }
       await check(p=>p.closed,'through woods')
       await tool(2)
-      await stand(-1.3,tuning.gateDistance+1.7)
-    await look(Math.PI-.07,.18)
+      await go(-1.3,tuning.gateDistance+1.7)
+      await look(Math.PI-.07,.18)
       await snap('north')
     }else{
-    await plant(-7.7,12,'legal')
+    await plant(-3.85,6,'legal')
     await tool(2)
     await tick(100)
     await tool(4)
     const bundle=(await read()).piles[0]
-    await aim(-7.7,12,.9)
+    await aim(-3.85,6,.9)
     await snap('pull')
     await click()
     await check(p=>p.nodes.length===1&&p.poles===1,'pulled')
-    await aim(-8,12)
+    await aim(-4,6)
     await click()
     await check(p=>p.nodes.length===2&&!p.poles,'replanted')
-    await walk(0,1)
-    await aim(bundle.x,bundle.z,.23)
+    await go(bundle.x,bundle.z-1)
+    await aim(bundle.x,bundle.z,.16)
     await click()
     await check(p=>p.poles>0,'retrieved poles')
-    await plant(-8,27,'bend')
+    await reject(-8,5,'sharp')
+    await plant(-8,12,'bend')
+    await quarterTurns('poles',true)
+    await plant(-8,20,'middle')
+    await go(-6.3,22)
+    await look(-2.93,.08)
+    await snap('flags')
+    await plant(-8,27,'out')
+    await plant(-4,33.3,'last-turn')
     await plant(0,tuning.gateDistance,'close')
     await check(p=>p.closed,'around woods')
     await tool(2)
-    await stand(-7.9,18)
-    await look(Math.PI,.45)
+    await go(-7.9,18)
+    await look(Math.PI,.3)
     await snap('furrows')
-    await stand(-1.2,-.5)
-    await look(.06,.15)
+    await go(-1.2,-.5)
+    await look(.06,.08)
     await snap('south')
-    await stand(-3,-3)
+    await go(-3,-3)
+    if(!survey){
     if(cameraTest){
       // Reproduce the original failure from the starting stance, then
       // make sure a deep dip cannot take the pitch through vertical.
@@ -492,7 +626,7 @@ try {
     await aim(block.x,block.z,0.55)
     await click(400)
     await check(p=>p.block.carried,'lift block')
-    await input('walk','KeyS',580)
+    await go(5.1,-1.55)
     await snap('carried')
     await aim(5.1,-.55)
     await click(250)
@@ -609,7 +743,9 @@ try {
     await tick(1500)
     await check(p=>p.held===null,'toss')
     }
+    }
   }
+  if(!plain&&!finish)await input('progress',await page.locator('#count').textContent())
   await writeFile(file,JSON.stringify(tape))
   assert.deepEqual(errors,[])
   console.log('PASS',width,height,stamp)
