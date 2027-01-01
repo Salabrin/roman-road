@@ -27,9 +27,18 @@ export function landscape(material:StandardMaterial,road:Road){
   shape(material,...parts).isPickable=true
 }
 
-export function drawLoose(material: StandardMaterial, stone: Road['loose'][number], road:Road) {
-  const mesh=stoneMesh(material,stoneFace(road,stone.id))
-  mesh.rotationQuaternion = Quaternion.Identity()
+export function drawEmbedded(material:StandardMaterial,s:Road['buried'][number],road:Road){
+  const mesh=stoneMesh(material,stoneFace(road,s.id))
+  mesh.rotationQuaternion=Quaternion.RotationAxis(Vector3.Forward(),s.tilt)
+  mesh.position.set(s.x,s.y,s.z)
+  mesh.metadata={kind:'exposed',index:s.id} satisfies Target
+  mesh.isPickable=true
+  return mesh
+}
+
+export function drawLoose(material: StandardMaterial, stone: Road['loose'][number], road:Road, embedded?:Mesh) {
+  const mesh=embedded??stoneMesh(material,stoneFace(road,stone.id))
+  mesh.rotationQuaternion ??= Quaternion.Identity()
   moveLoose(mesh, stone)
   mesh.metadata = { kind: 'loose', index: stone.id } satisfies Target
   mesh.isPickable = true
@@ -102,11 +111,6 @@ export function drawGround(material: StandardMaterial, road: Road, id: number) {
       if(a.flat) plant.scaling.y*=0.18
     }
   })
-  for (const s of road.buried) if (here(s)) {
-    const rock = add(stoneMesh(material, stoneFace(road,s.id)), 'exposed', s.id, s.x, s.z)
-    rock.position.y = s.y
-    rock.rotation.z = s.tilt
-  }
   for (const s of road.paving) if (here(s)) {
     const mesh=add(stoneMesh(material,stoneFace(road,s.id)), 'paved', s.id, s.x, s.z)
     mesh.rotation.y=-s.angle

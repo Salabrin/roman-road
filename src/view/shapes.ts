@@ -46,12 +46,15 @@ export function crumb(hex: string) {
 
 // The same rings are used in the hand, on the ground and on the road.
 export function block(id:number,vertices:{x:number,z:number}[],height:number,raw=false) {
-  const rings=[0,1,2,3].map(layer=>vertices.map(({x,z},i)=>{
-    const flaw=Math.sin(17*i+6.5*id+4*layer)
-    const r=raw?[0.82,1,0.92+0.05*flaw,0.65][layer]:[0.96,1,1,0.971+0.017*flaw][layer]
-    const y=raw?[-1,-0.62+0.19*flaw,0.56+0.23*flaw,0.95+0.05*flaw][layer]:[-1,-0.83,0.82,1][layer]
-    return [x*r,y*height/2,z*r]
-  }))
+  // The parent prism shares both caps with the physics shape. Only
+  // split slabs have a decorative bevel.
+  const rings=raw?[-1,1].map(sign=>vertices.map(p=>[p.x,sign*height/2,p.z])):
+    [0,1,2,3].map(layer=>vertices.map(({x,z},i)=>{
+      const flaw=Math.sin(17*i+6.5*id+4*layer)
+      const r=[0.96,1,1,0.971+0.017*flaw][layer]
+      const y=[-1,-0.83,0.82,1][layer]
+      return [x*r,y*height/2,z*r]
+    }))
   const positions:number[]=[], indices:number[]=[],colors:number[]=[]
   const tone=Color3.FromHexString(raw?rockColor(id):['#aaa59d','#99968f','#bdb6a6','#8d8981','#a49f97','#b1aba1','#958f88'][id%7])
   function face(a:number[],b:number[],c:number[],value:number) {
@@ -62,14 +65,14 @@ export function block(id:number,vertices:{x:number,z:number}[],height:number,raw
   }
   for(let i=0;i<vertices.length;i++){
     const j=(i+1)%vertices.length
-    for(let k=0;k<3;k++){
+    for(let k=0;k<rings.length-1;k++){
       const lo=rings[k], hi=rings[k+1]
       const value=raw?1:k===2?0.76:0.66
       face(lo[i],lo[j],hi[j],value)
       face(lo[i],hi[j],hi[i],value)
     }
     face([0,-height/2,0],rings[0][j],rings[0][i],0.7)
-    face([0,height/2,0],rings[3][i],rings[3][j],1)
+    face([0,height/2,0],rings.at(-1)![i],rings.at(-1)![j],1)
   }
   const data=new VertexData()
   data.positions=positions

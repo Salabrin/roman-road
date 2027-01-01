@@ -98,9 +98,11 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     const poles=road.line.poles
     const held=poles?-1000-poles:bundle?-1-bundle:road.block.carried?-1:road.held
     const slab=held!==null && road.slabs.get(held)
+    const blockHeight=held===null?0:road.raw.get(held)?.height??0
+    const longBlock=blockHeight>t.layersMax*t.bedRise
     const bearing=slab?angle+camera.rotation.y:0
     const n=bundle||poles?1:road.stack.length
-    const depth=slab ? 1.20+0.30*(n-1) : held===-1?1.73:1.5
+    const depth=slab ? 1.20+0.30*(n-1) : held===-1?1.73:longBlock?1.68:1.5
     const bottom=slab?-0.375-(n-1)*0.157:-0.48
     if(last!==held){
       last=held
@@ -127,6 +129,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       const tilt=Quaternion.RotationAxis(Vector3.Right(),-0.32)
       load.forEach((mesh,i)=>{
         mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Up(),i===n-1?-bearing:i*0.15))
+        if(longBlock)mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Forward(),Math.PI/2))
         const rise=i*t.bedRise
         mesh.position.set(0,held===-1?-0.98:bottom+rise*Math.cos(0.32),depth-rise*Math.sin(0.32))
       })
@@ -236,7 +239,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     }
     const base=road.slabs.get(road.stack[0])
     const rotation=n===1?bearing:0
-    const dx = bundle?0.17:held===-1?0.45:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
+    const dx = longBlock?blockHeight*.37:bundle?0.17:held===-1?0.45:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
     const y=held===-1?-0.6:carried?bottom-0.035:-0.36
     const z=held===-1?1.31:carried?depth-0.14:0.80
     left.position.set(-dx,y,z)

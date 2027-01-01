@@ -1,6 +1,5 @@
 import {surveyView} from './view/survey.ts'
 import {planned} from './rules/line.ts'
-import { roughHeight } from './rules/polygon.ts'
 import { Engine } from '@babylonjs/core/Engines/engine'
 import { Scene } from '@babylonjs/core/scene'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
@@ -21,7 +20,7 @@ import { sample, span } from './rules/bed.ts'
 import type { Point } from './rules/bed.ts'
 import { earth } from './view/work.ts'
 import { rockScale } from './rules/supply.ts'
-import { branches, scar, drawGround, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
+import { branches, scar, drawGround, drawRock, drawEmbedded, drawLoose, moveLoose, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
 import { cover, buriedLoose } from './rules/soil.ts'
@@ -74,6 +73,9 @@ function refresh(z?: number) {
     for (const mesh of ground[i]) mesh.computeWorldMatrix(true)
   }
 }
+// Keep embedded meshes independent of ground chunk rebuilds. On the
+// releasing stroke only the picking metadata and physics ownership change.
+const embedded=new Map(road.buried.map(s=>[s.id,drawEmbedded(material,s,road)]))
 const loose = new Map(road.loose.map(s => [s.id, drawLoose(material,s,road)]))
 const keys = new Set<string>()
 let tool = tools[0] as typeof tools[number]
@@ -157,9 +159,9 @@ function work(order: Order) {
   for(const p of puffs) effects.puff(performance.now(),p,order.tool==='spade')
   if(order.tool==='hands' && (order.target==='loose' || removed)) angle=removed?.angle??0
   for (const stone of road.loose) if (!loose.has(stone.id)) {
-    loose.set(stone.id, drawLoose(material,stone,road))
+    loose.set(stone.id, drawLoose(material,stone,road,embedded.get(stone.id)))
+    embedded.delete(stone.id)
     if(order.tool==='hammer') sliding.set(stone.id,performance.now())
-    if (order.tool === 'spade') refresh(stone.z)
   }
   if (order.tool === 'pick' && order.first>=0) {
     const id = order.first
@@ -199,7 +201,7 @@ function begin(now:number,hit:ReturnType<typeof aim>,holdMs=0){
     const ray=camera.getForwardRay()
     if(Vector3.Dot(ray.direction,hammerAim)<0.985) hammerAim=undefined
     else{
-      const h=road.slabs.get(b.load)?.height??roughHeight(road.seed,b.load)-Math.max(0,b.hits-1)*t.bedRise
+      const h=road.slabs.get(b.load)?.height??road.raw.get(b.load)!.height-Math.max(0,b.hits-1)*t.bedRise
       const contact=new Vector3(b.x,b.y+t.blockHeight+h,b.z)
       const distance=Vector3.Distance(camera.position,contact)
       if(distance>t.reach || stroke || now<road.ready.hammer) return

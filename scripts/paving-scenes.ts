@@ -13,7 +13,9 @@ export function observe(r:Road,camera:FreeCamera,aim:()=>any,angle:()=>number){
     const v=offer?.vertices??r.paving.at(-1)?.vertices
     if(v) under(v,i=>{if(r.bed.depth[i]<t.firmDepth-0.08) lumps++})
     const firm=r.bed.firmness.reduce((a,n)=>a+Number(n===1),0)
-    return {buried:r.buried.map(a=>({id:a.id,exposure:a.exposure})),accepted:r.line.accepted,closed:r.line.closed,nodes:r.line.nodes,poles:r.line.poles,piles:r.line.bundles,
+    const find=camera.getScene().meshes.find(m=>['loose','exposed'].includes(m.metadata?.kind)&&m.metadata.index===0)
+    const stone=find&&{mesh:find.uniqueId,kind:find.metadata.kind,y:find.position.y,vertices:find.getTotalVertices()}
+    return {stone,flights:r.soil.flights,landed:r.soil.landed,buried:r.buried.map(a=>({id:a.id,exposure:a.exposure})),accepted:r.line.accepted,closed:r.line.closed,nodes:r.line.nodes,poles:r.line.poles,piles:r.line.bundles,
       obstacles:r.plants,boulders:r.boulders,phase:r.line.phase,coins:r.line.coins,impact:r.impact,brush:r.brush,arm:r.armful.length,stems:r.plants.map(stems),
       stumps:r.plants.filter(a=>a.stump).map(a=>({...a,free:freeRoots(r,a),pull:canPull(r,a)})),
       x,z,eye:camera.position.y,point,target,offer,inReach,green:r.green,lumps,angle:angle(),

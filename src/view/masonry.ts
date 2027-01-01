@@ -3,13 +3,13 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Road } from '../rules/road.ts'
-import { layers, rough, roughHeight } from '../rules/polygon.ts'
 import { tuning as t } from '../tuning.ts'
 import { block, box, shape } from './shapes.ts'
 
 export function stoneFace(r:Road,id:number){
   const slab=r.slabs.get(id)
-  return slab?block(id,slab.vertices,slab.height):block(id,rough(r.seed,id),roughHeight(r.seed,id),true)
+  const stone=slab??r.raw.get(id)!
+  return block(id,stone.vertices,stone.height,!slab)
 }
 
 export function bench(r:Road,working=false){
@@ -29,13 +29,13 @@ export function bench(r:Road,working=false){
     const slab=r.slabs.get(id)
     if(!slab && hits){
       let y=h
-      for(const s of layers(r.seed,id).slice(hits-1).reverse()){
+      for(const s of r.raw.get(id)!.layers.slice(hits-1).reverse()){
         parts.push(block(id,s.vertices,s.height).transform(Matrix.Translation(0,y+s.height/2,0)))
         y+=s.height+0.006
       }
       const level=y-0.003
       for(let j=-3;j<=3;j++) parts.push(box('#352e2b',j*0.064,level,Math.sin(j*5)*0.019,0.082,0.008,0.017))
-    }else parts.push(stoneFace(r,id).transform(Matrix.Translation(0,h+(slab?.height??roughHeight(r.seed,id))/2,0)))
+    }else parts.push(stoneFace(r,id).transform(Matrix.Translation(0,h+(slab?.height??r.raw.get(id)!.height)/2,0)))
   }
   return parts
 }

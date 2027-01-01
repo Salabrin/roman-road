@@ -1,6 +1,6 @@
 export const words = {
   title: 'Roman Road',
-  stamp: 'Stage 2 · 02',
+  stamp: 'Stage 2 · 03',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   contract: 'ROAD CONTRACT',
   route:'South Gate  →  North Gate',
