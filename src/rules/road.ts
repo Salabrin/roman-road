@@ -133,7 +133,7 @@ export function advance(road: Road, elapsedMs: number) {
 function settleBed(road: Road) {
   // Covered columns behave as solid boundaries. Work in the same
   // fixed steps as loose bodies, including in a long browser frame.
-  const loose = road.loose.filter(s => Math.abs(s.x) < t.width/2 + t.stoneLength).map(footprint)
+  const loose = road.loose.map(footprint)
   for(const i of road.bed.active) wakeBank(road,cells[i])
   slump(road.bed, p => cover(road,p)>0 || plantAt(road,p) >= 0 || !!pavedAt(road,p) || sandAt(road,p) || blockAt(road,p) ||
     road.buried.some(s => rockFace(s,p)) || loose.some(covers => covers(p)))

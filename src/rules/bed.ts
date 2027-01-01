@@ -2,13 +2,18 @@ import { tuning as t } from '../tuning.ts'
 
 export type Point = { x: number, z: number }
 export type Embedded = Point & { id: number, y: number, height:number, tilt: number, exposure: number }
-export const stride = t.across + 1
 export const step = t.width / t.across
-export const xAt = (column: number) => column * step - t.width / 2
-export const zAt = (row: number) => row * step
+export const extent = t.width/2+t.verge
+export const stride = 1+Math.round(2*extent/step)
+export const apronRows = Math.round(t.apron/step)
+export const lastRow = t.along+2*apronRows
+export const xAt = (column: number) => (column-(stride-1)/2)*step
+export const zAt = (row: number) => (row-apronRows)*step
 export const inside = (p: Point) => Math.abs(p.x) <= t.width / 2 && p.z >= 0 && p.z <= t.length
-export const sample = (p: Point) => Math.round(p.z / step) * stride + Math.round((p.x + t.width / 2) / step)
-export const cells = Array.from({ length: stride * (t.along + 1) }, (_, i) => ({
+const clamp=(x:number, end:number)=>Math.max(0,Math.min(end,x))
+export const sample = (p: Point) => clamp(Math.round(p.z/step)+apronRows,lastRow)*stride +
+  clamp(Math.round((p.x+extent)/step),stride-1)
+export const cells = Array.from({ length: stride * (lastRow + 1) }, (_, i) => ({
   x: xAt(i % stride), z: zAt(Math.floor(i / stride)),
 }))
 
@@ -17,26 +22,27 @@ export const cells = Array.from({ length: stride * (t.along + 1) }, (_, i) => ({
 export const rows = 32
 export const span = step * rows
 export function makeGround(phase: number) {
-  const relief = Float64Array.from(cells, ({ x, z }) => t.looseRelief *
+  const relief = cells.map(({ x, z }) => t.looseRelief *
     (0.5 + 0.22 * Math.sin(11*x + 5*z + phase + Math.cos(8*z)) +
       0.18 * Math.cos(14*z - 6*x - phase + Math.sin(7*x)) + 0.1 * Math.sin(887*x + 111*z*z)))
   return {
     // Distance to the nearest impression edge, retained where another
     // blow overlaps it. Visual detail only, never tested for firmness.
+    chunks:new Uint32Array(lastRow/rows*(stride-1)/t.across),
     impression: new Float32Array(cells.length).fill(step*2),
     active: new Set<number>(), rim: new Float64Array(cells.length),
     packed:new Uint8Array(cells.length),clods:new Uint8Array(cells.length), skimmed:new Uint8Array(cells.length),
-    relief, heights: Float64Array.from(relief), depth: new Float64Array(cells.length),
-    firmness: new Float64Array(cells.length), revisions: new Uint32Array(t.along / rows),
+    relief:Float64Array.from(relief), heights: new Float64Array(cells.length), depth: new Float64Array(cells.length),
+    firmness: new Float64Array(cells.length), revisions: new Uint32Array(lastRow / rows),
   }
 }
 export type Bed = ReturnType<typeof makeGround>
 
 export function patch(p: Point, w: number, d: number, visit: (i: number, q: Point) => void) {
-  const left = Math.max(0, Math.ceil((p.x + t.width / 2 - w) / step - 1e-8))
-  const right = Math.min(t.across, Math.floor((p.x + t.width / 2 + w) / step + 1e-8))
-  const last = Math.min(t.along, Math.floor((p.z + d) / step + 1e-8))
-  for (let row = Math.max(0, Math.ceil((p.z - d) / step - 1e-8)); row <= last; row++)
+  const left = Math.max(0, Math.ceil((p.x + extent - w) / step - 1e-8))
+  const right = Math.min(stride-1, Math.floor((p.x + extent + w) / step + 1e-8))
+  const last = Math.min(lastRow, apronRows+Math.floor((p.z + d) / step + 1e-8))
+  for (let row = Math.max(0, apronRows+Math.ceil((p.z - d) / step - 1e-8)); row <= last; row++)
     for (let col = left; col <= right; col++) {
       const i = row * stride + col
       visit(i, cells[i])
@@ -79,7 +85,7 @@ export function exposure(bed: Bed, s: Embedded) {
 
 // Grid samples represent half as much ground at a verge or end.
 export function area(i: number) {
-  const edge = i % stride === 0 || i % stride === t.across
+  const edge = i % stride === 0 || i % stride === stride-1
   return step ** 2 * (edge ? 0.5 : 1) * (i < stride || i >= cells.length - stride ? 0.5 : 1)
 }
 
@@ -88,7 +94,10 @@ export function update(bed: Bed, i: number, height?: number) {
   const texture=bed.clods[i]?t.pickClod:0
   bed.heights[i] = height ?? -bed.depth[i]-dent + (1-bed.firmness[i]) *
     ((bed.skimmed[i]?0:bed.relief[i])+texture) + bed.rim[i]
-  const row = Math.floor(i / stride)
+  const row = Math.floor(i / stride), col=i%stride
+  for(let z=Math.max(0,Math.floor((row-3)/rows));z<=Math.min(lastRow/rows-1,Math.floor((row+3)/rows));z++)
+    for(let x=Math.max(0,Math.floor((col-3)/t.across));x<=Math.min((stride-1)/t.across-1,Math.floor((col+3)/t.across));x++)
+      bed.chunks[z*((stride-1)/t.across)+x]++
   for (let j = Math.max(0, Math.floor((row - 2) / rows)); j <= Math.min(bed.revisions.length-1, Math.floor((row+2)/rows)); j++)
     bed.revisions[j]++
 }

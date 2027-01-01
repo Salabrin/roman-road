@@ -46,7 +46,7 @@ const road = start(t.seed)
 landscape(material)
 const updateSurface = surface(scene,road)
 updateSurface()
-const ground = Array.from(road.bed.revisions, (_, i) => drawGround(material, road, i))
+const ground = Array.from(road.bed.revisions, (_, i) => drawGround(material, road, i-Math.round(t.apron/span)))
 const rocks = new Map(road.boulders.map(b => [b.first, drawRock(material, b)]))
 const pose = hands(camera, material)
 const drawBlock=workshop(material,road),drawSand=sand(material,road)
@@ -63,10 +63,10 @@ const effects = earth(material, camera, road)
 const feedback = cues(material, road)
 function refresh(z?: number) {
   if (z === undefined) return
-  const i = Math.floor(z/span)
+  const i = Math.floor(z/span)+Math.round(t.apron/span)
   if (ground[i]) {
     for (const mesh of ground[i]) mesh.dispose()
-    ground[i] = drawGround(material,road,i)
+    ground[i] = drawGround(material,road,i-Math.round(t.apron/span))
     for (const mesh of ground[i]) mesh.computeWorldMatrix(true)
   }
 }

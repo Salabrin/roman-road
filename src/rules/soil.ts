@@ -1,5 +1,5 @@
 import { tuning as t } from '../tuning.ts'
-import { inside, rows, sample, step, wedge, digRadius } from './bed.ts'
+import { stride as columns, extent, apronRows, lastRow as soilRows, cells as points, rows, sample, step, wedge, digRadius } from './bed.ts'
 import type { Point } from './bed.ts'
 import type { Loose } from './stones.ts'
 import type { Road } from './road.ts'
@@ -10,17 +10,9 @@ import { footprint, pavedAt } from './paving.ts'
 
 // Same sample pitch as the bed. This layer owns only material deposited
 // from above. Removing it never reverses the work underneath.
-export const extent = t.width/2+t.verge
-export const columns = 1+Math.round(2*extent/step)
-export const apronRows = Math.round(t.apron/step)
-export const soilRows = t.along+2*apronRows
-const count = columns*(soilRows+1)
-const clamp = (x:number, end:number) => Math.max(0,Math.min(end,x))
-export const soilIndex = (p:Point) => clamp(Math.round(p.z/step)+apronRows,soilRows)*columns +
-  clamp(Math.round((p.x+extent)/step),columns-1)
-export const points = Array.from({length:count},(_,i)=>({
-  x: (i%columns-(columns-1)/2)*step, z: (Math.floor(i/columns)-apronRows)*step
-}))
+export { columns, extent, apronRows, soilRows, points }
+const count = points.length
+export const soilIndex = sample
 export const cover = (r:Road,p:Point) => r.soil.depth[soilIndex(p)]
 export type Flight = Point & { volume:number, age:number, duration:number }
 
@@ -89,7 +81,6 @@ export function launch(r:Road,from:Point,p:Point,volume:number,velocity?:Point) 
 }
 
 export function ground(r:Road,p:Point) {
-  if (!inside(p)) return 0
   const slab=pavedAt(r,p)
   if (slab || sandAt(r,p)) return -t.firmDepth+t.bedRise+(slab?.rise??0)
   return r.bed.heights[sample(p)]

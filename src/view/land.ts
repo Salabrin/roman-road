@@ -17,46 +17,15 @@ export type Target = {
   index: number
 }
 
-const half = t.width / 2
-const end = t.length
-
-export function landscape(material: StandardMaterial) {
-  const parts = [box('#653f2f', 0, -0.7, end / 2, 500, 0.2, 500)]
-  const open = []
-  for (const side of [-1, 1]) {
-    open.push(box('#89ad61', side * (100 + half), -0.31, end / 2, 200, 0.62, 400))
-    open.push(box('#d2b17b', side * (half + 0.15), 0, end / 2, 0.3, 0.02, end))
-    for (const i of [0,1]) {
-      const x = side * (half + 0.14)
-      parts.push(box('#885730', x, 0.22, i * t.length, 0.14, 0.44, 0.14),
-        box('#fff1cc', x, 0.4, i * t.length, 0.15, 0.09, 0.15))
-    }
+export function landscape(material:StandardMaterial){
+  const parts=[box('#87ad60',0,-0.75,t.length/2,500,0.25,500)]
+  for(const dir of [-1,1]) for(const side of [-1,1]) for(let i=0;i<3;i++){
+    const x=side*(4.1+i*3.8),z=(dir>0?t.length:0)+dir*(6+i)
+    const h=3+i%2
+    parts.push(box('#ecc791',x,h/2,z,3.6,h,4),box('#ae5236',x,h+.33,z,4,.66,4.4),
+      box('#684134',x,.96,z-dir*2,1.05,1.92,.06),box('#6b5041',x+side,h*.68,z-dir*2,.6,.75,.08))
   }
-  for (const town of [false, true]) {
-    const z = town ? end : 0
-    const dir = town ? 1 : -1
-    open.push(box('#c8a574', 0, -0.31, z + dir * 60, t.width, 0.62, 120))
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 3; i++) {
-        const x = ((town ? 5.2 : 7.2) + i * 3.75) * side
-        const h = (town ? 6 : 2.7) + i % 2
-        const at = town ? z + 4 + i * 1.6 : 2.6 - i * 2
-        parts.push(box('#ecc791', x, h / 2, at, 3.6, h, 4),
-          box('#ae5236', x, h + 0.35, at, 4, 0.7, 4.4),
-          box('#684134', x - side * 1.81, 0.95, at, 0.05, 1.9, 1.1),
-          box('#6b5041', x, h * 0.64, at - 2, 0.82, 0.95, 0.08))
-      }
-      if (town) parts.push(box('#e3b881', side * 3.7, 5, z + 3, 2.9, 10, 3),
-        box('#b65939', side * 3.7, 10, z + 3, 3.2, 0.65, 3.2))
-    }
-    if (town) parts.push(box('#ecc791', 0, 6, z + 3, 5, 2, 2))
-  }
-  // Exposed sides at open joints show soil, not the green top of the verge.
-  for(const side of [-1,1]) shape(material,box('#735037',side*(half+0.002),-0.12,end/2,0.007,0.24,end))
-  shape(material, ...parts).isPickable = true
-  const terrain = shape(material, ...open)
-  terrain.isPickable = true
-  terrain.metadata = { kind: 'open', index: 0 } satisfies Target
+  shape(material,...parts).isPickable=true
 }
 
 export function drawLoose(material: StandardMaterial, stone: Road['loose'][number], road:Road) {

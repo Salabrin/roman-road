@@ -31,8 +31,8 @@ function bedHeight(road:Road,i:number) {
 function height(road: Road, col: number, row: number, wx: number[], wz: number[]) {
   let h = 0
   for (let j=0;j<4;j++) {
-    const base = bound(row+j-1,t.along)*stride
-    for (let k=0;k<4;k++) h += bedHeight(road,base+bound(col+k-1,t.across)) * wx[k] * wz[j]
+    const base = bound(row+j-1,soilRows)*stride
+    for (let k=0;k<4;k++) h += bedHeight(road,base+bound(col+k-1,stride-1)) * wx[k] * wz[j]
   }
   return h
 }
@@ -41,9 +41,8 @@ export function surfaceHeight(road: Road, x: number, z: number) {
   if (Math.abs(x)>extent || z< -t.apron || z>t.length+t.apron) return 0
   const i=soilIndex({x,z})
   if (road.soil.depth[i]) return road.soil.base[i]+road.soil.depth[i]
-  if (Math.abs(x)>t.width/2 || z<0 || z>t.length) return 0
   if (pavedAt(road,{x,z}) || sandAt(road,{x,z})) return -t.firmDepth+t.bedRise
-  const u = (x+t.width/2)/step, v = z/step
+  const u = (x+extent)/step, v = z/step+apronRows
   const a = Math.floor(u), b = Math.floor(v)
   return height(road,a,b,weights(u-a),weights(v-b))
 }
@@ -68,6 +67,7 @@ const fragmentSource = `
   uniform vec2 size;
   uniform float pitch;
   uniform float rowOffset;
+  uniform float colOffset;
   uniform float floorDepth;
 
   vec4 basis(float x) {
@@ -85,7 +85,9 @@ const fragmentSource = `
          + texture2D(grain,p.xy*scale).rgb*blend.z - .5;
   }
   void main() {
-    vec2 uv = ground/pitch + vec2((size.x-1.)*.5,rowOffset);
+    vec2 uv = ground/pitch + vec2((size.x-1.)*.5+colOffset,rowOffset);
+    vec3 grass=vec3(.49,.65,.32)+texture2D(grain,ground*.04).r*.062+texture2D(grain,ground*.72).r*.03;
+    if(floorDepth<0.){gl_FragColor=vec4(grass,1.);return;}
     vec2 origin = floor(uv)-.5;
     vec2 f = fract(uv);
     vec4 wx=basis(f.x), wz=basis(f.y), dx=slope(f.x), dz=slope(f.y);
@@ -150,7 +152,8 @@ const fragmentSource = `
     float crease=1.-smoothstep(.009,.029,abs(field.a-.066));
     light+=firm*(.108*rim-.078*crease);
     if(!thrown && field.g<0.) light+=compact*(-.135+.14*rim-.12*crease);
-    gl_FragColor=vec4(base*(light+textureLight)*(1.-.49*shade),1.);
+    vec3 colour=base*(light+textureLight)*(1.-.49*shade);
+    gl_FragColor=vec4(mix(colour,grass,smoothstep(.16,.246,field.a)),1.);
   }`
 
 // Use the same spline and procedural grain for a sparse second surface.
@@ -180,14 +183,14 @@ function deposits(scene:Scene,road:Road,grain:RawTexture,clods:RawTexture,presse
     const line=new Float32Array(columns)
     let version=0,bedVersion=0
     return () => {
-      if (!layer.revisions[id] || (version===layer.revisions[id] && bedVersion===(road.bed.revisions[id-apronRows/rows]??0))) return false
+      if (!layer.revisions[id] || (version===layer.revisions[id] && bedVersion===(road.bed.revisions[id]??0))) return false
       const faces:number[]=[]
       for(let row=Math.max(0,offset-2);row<=Math.min(soilRows,offset+rows+2);row++) {
         for(let c=0;c<columns;c++) {
           const i=row*columns+c, depth=layer.depth[i]
           const x=c*step-extent
           data[i*4]=depth ? layer.base[i]+depth+0.009 :
-            Math.abs(x)>t.width/2 ? -0.018 : ground(road,{x,z:(row-apronRows)*step})-0.018
+            ground(road,{x,z:(row-apronRows)*step})-0.018
           data[i*4+1]=layer.churn[i]
           data[i*4+2]=layer.packed[i]
           data[i*4+3]=-1
@@ -224,7 +227,7 @@ function deposits(scene:Scene,road:Road,grain:RawTexture,clods:RawTexture,presse
       mesh.setEnabled(faces.length>0)
       if(faces.length) mesh.setIndices(faces)
       version=layer.revisions[id]
-      bedVersion=(road.bed.revisions[id-apronRows/rows]??0)
+      bedVersion=(road.bed.revisions[id]??0)
       return true
     }
   })
@@ -243,13 +246,6 @@ for (let r=0;r<rows*subdivisions;r++) for (let c=0;c<width-1;c++) {
 }
 
 export function surface(scene: Scene, road: Road) {
-  const material = new ShaderMaterial('soil',scene,{vertexSource,fragmentSource},{
-    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain','clods','packedEarth'],
-  })
-  const data = new Float32Array(cells.length*4)
-  const soil = RawTexture.CreateRGBATexture(data,stride,t.along+1,scene,false,false,
-    Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
-  soil.wrapU = soil.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE
   let seed = road.seed
   const texels = Uint8Array.from({length:256*256*4},()=>{
     seed = (Math.imul(seed,1664525)+1013904223) >>> 0
@@ -263,76 +259,104 @@ export function surface(scene: Scene, road: Road) {
   const inclusions=packedMap(road.seed)
   const pressed=RawTexture.CreateRTexture(inclusions.pixels,inclusions.size,inclusions.size,scene,true,false,Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,Constants.TEXTURETYPE_UNSIGNED_BYTE)
   pressed.wrapU=pressed.wrapV=Constants.TEXTURE_WRAP_ADDRESSMODE
-  material.setTexture('packedEarth',pressed).setTexture('clods',clods).setTexture('soil',soil).setTexture('grain',grain)
-    .setVector2('size',new Vector2(stride,t.along+1)).setFloat('rowOffset',0).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
-
   const overlay=deposits(scene,road,grain,clods,pressed)
   const {bed} = road
-  const strips = Array.from(bed.revisions,(_,id)=>{
-    const mesh = new Mesh('bed',scene)
-    mesh.material = material
-    mesh.metadata = {kind:'ground',index:id}
-    const xyz = new Float32Array(width*(rows*subdivisions+1)*3)
-    const scan = new Float32Array(stride)
-    let drawn = -1
-    return () => {
-      if (drawn === bed.revisions[id]) return false
-      for (let r=0;r<=rows;r++) for (let c=0;c<stride;c++) {
-        const i = (id*rows+r)*stride+c
-        data[i*4] = bedHeight(road,i)
-        data[i*4+1] = bed.depth[i]>=t.firmDepth ? (bed.skimmed[i] && !bed.clods[i]?2:1) : bed.packed[i]?-1:bed.clods[i]?-2:0
-        data[i*4+2] = bed.firmness[i]
-        data[i*4+3] = bed.impression[i]
+  const columnsPerChunk=t.across
+  const cw=columnsPerChunk+7,ch=rows+7
+  function shader(x:number,z:number,soil:RawTexture){
+    const mat=new ShaderMaterial('soil',scene,{vertexSource,fragmentSource},{
+      attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset','colOffset'],
+      samplers:['soil','grain','clods','packedEarth'],
+    })
+    return mat.setTexture('packedEarth',pressed).setTexture('clods',clods).setTexture('grain',grain).setTexture('soil',soil)
+      .setVector2('size',new Vector2(cw,ch)).setFloat('rowOffset',apronRows-z+3).setFloat('colOffset',(stride-cw)/2-x+3)
+      .setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
+  }
+  // One grass draw. Replace only worked rectangles with the full spline,
+  // sharing three samples on every side for slopes and contact shading.
+  const grass=new Mesh('grass',scene)
+  grass.metadata={kind:'ground',index:0}
+  grass.material=shader(0,0,grain).setFloat('floorDepth',-1)
+  const positions:number[]=[], ids:number[]=[]
+  const chunks=new Map<number,()=>void>()
+  function grassIndices(){
+    const faces:number[]=[]
+    ids.forEach((id,k)=>{
+      const i=k*4
+      if(!chunks.has(id)) faces.push(i,i+1,i+2,i+1,i+3,i+2)
+    })
+    grass.setIndices(faces)
+  }
+  for(let z=0;z<soilRows;z+=rows) for(let x=0;x<stride-1;x+=columnsPerChunk){
+    ids.push(ids.length)
+    for(const b of [z,z+rows]) for(const a of [x,x+columnsPerChunk]) positions.push(a*step-extent,0,(b-apronRows)*step)
+  }
+  grass.setVerticesData('position',positions)
+  grassIndices()
+  function create(id:number){
+    const perRow=(stride-1)/columnsPerChunk,x=id%perRow*columnsPerChunk,z=Math.floor(id/perRow)*rows
+    const mesh=new Mesh('bed',scene)
+    mesh.metadata={kind:'ground',index:id}
+    const data=new Float32Array(cw*ch*4)
+    const texture=RawTexture.CreateRGBATexture(data,cw,ch,scene,false,false,
+      Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
+    texture.wrapU=texture.wrapV=Constants.TEXTURE_CLAMP_ADDRESSMODE
+    mesh.material=shader(x,z,texture)
+    const xyz=new Float32Array(width*(rows*subdivisions+1)*3)
+    const scan=new Float32Array(cw)
+    let fresh=true
+    return ()=>{
+      for(let r=0;r<ch;r++)for(let c=0;c<cw;c++){
+        const i=bound(z+r-3,soilRows)*stride+bound(x+c-3,stride-1),j=4*(r*cw+c)
+        data[j]=bedHeight(road,i)
+        data[j+1]=bed.depth[i]>=t.firmDepth?(bed.skimmed[i]&&!bed.clods[i]?2:1):bed.packed[i]?-1:bed.clods[i]?-2:0
+        data[j+2]=bed.firmness[i]*(1+shade[i])
+        data[j+3]=!bed.heights[i]&&!bed.depth[i]&&!bed.firmness[i]?0.25:bed.impression[i]
       }
-      for(let r=0;r<=rows*subdivisions;r++) {
-        const v = id*rows+r/subdivisions
-        // Filter a row once vertically, then resample it horizontally.
-        const wz = basis[r%subdivisions]
+      texture.update(data)
+      for(let r=0;r<=rows*subdivisions;r++){
+        const wz=basis[r%subdivisions]
         scan.fill(0)
-        for (let k=0;k<4;k++) {
-          const start = bound(Math.floor(v)+k-1,t.along)*stride
-          for (let c=0;c<stride;c++) scan[c] += wz[k]*bedHeight(road,start+c)
+        for(let k=0;k<4;k++){
+          const start=(Math.floor(r/subdivisions)+2+k)*cw
+          for(let c=0;c<cw;c++) scan[c]+=wz[k]*data[4*(start+c)]
         }
-        for (let c=0;c<width;c++) {
-          const i = 3*(r*width+c), col = Math.floor(c/subdivisions)
-          const wx = basis[c%subdivisions]
-          if (drawn < 0) {
-            xyz[i] = c*step/subdivisions-t.width/2
-            xyz[i+2] = v*step
+        for(let c=0;c<width;c++){
+          const i=3*(r*width+c),a=Math.floor(c/subdivisions)+2,wx=basis[c%subdivisions]
+          if(fresh){
+            xyz[i]=(x+c/subdivisions)*step-extent
+            xyz[i+2]=(z-apronRows+r/subdivisions)*step
           }
-          xyz[i+1] = wx[0]*scan[Math.max(0,col-1)]+wx[1]*scan[col]+
-            wx[2]*scan[Math.min(t.across,col+1)]+wx[3]*scan[Math.min(t.across,col+2)]
+          xyz[i+1]=wx[0]*scan[a]+wx[1]*scan[a+1]+wx[2]*scan[a+2]+wx[3]*scan[a+3]
         }
       }
-      if (drawn < 0) {
+      if(fresh){
         mesh.setVerticesData('position',xyz,true)
         mesh.setIndices(indices)
-      } else mesh.updateVerticesData('position',xyz,true)
-      drawn = bed.revisions[id]
-      return true
+        fresh=false
+      }else mesh.updateVerticesData('position',xyz,true)
     }
-  })
-  // Contact shade in recesses leaves exposed earth distinct from pale sand.
+  }
   const shade=new Float32Array(cells.length)
+  const versions=bed.chunks.slice().fill(0)
   let revision=0
-  return () => {
-    let dirty = false
-    for (const refresh of strips) if (refresh()) dirty = true
+  return ()=>{
     if(revision!==road.joints.revision){
       revision=road.joints.revision
       shade.fill(0)
-      for(const slab of road.paving){
-        patch(slab,t.slabMax,t.slabMax,(i,p)=>{
-          const d=distance(slab.vertices,p)
-          shade[i]=Math.max(shade[i],1-d/0.22)
-        })
-      }
-      dirty=true
+      for(const slab of road.paving) patch(slab,t.slabMax,t.slabMax,(i,p)=>{
+        shade[i]=Math.max(shade[i],1-distance(slab.vertices,p)/0.22)
+      })
+      for(const id of chunks.keys()) versions[id]=-1
     }
-    if (dirty) {
-      for(let i=0;i<cells.length;i++) data[4*i+2]=bed.firmness[i]+shade[i]*bed.firmness[i]
-      soil.update(data)
+    const size=chunks.size
+    for(const id of ids){
+      if(versions[id]===bed.chunks[id]) continue
+      versions[id]=bed.chunks[id]
+      if(!chunks.has(id)) chunks.set(id,create(id))
+      chunks.get(id)!()
     }
+    if(size!==chunks.size) grassIndices()
     overlay()
   }
 }
