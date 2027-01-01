@@ -13,11 +13,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 03 ·
 
 ## Next
 
-- The director plays build 03 ([review](stages/2/REVIEW-FIX-2.md)): less labour and stones that keep their shape (D58). Layout from build 02 has no verdict yet.
+- [Stage 2 fix round 3](stages/2/FIX-3.md) goes to the builder: pulling poles up while carrying poles. Build 03 ([review](stages/2/REVIEW-FIX-2.md)) has no verdict yet.
 
 ## Waiting on the director
 
-1. Play stage 2 build 03.
+1. Give the fix round 3 prompt to the builder, then play again.
 
 Open design questions, none blocking stage 1:
 
