@@ -4,19 +4,20 @@ Updated 2027-01-01 by the planner.
 
 ## What exists
 
-- **Stage 1 is accepted** (D55) and merged into `main` at build **Stage 1 · 20 · 846d057**. One 36 m strip: cut plants and clear brush, dig 20 cm to a pale floor, ram it flat, mine rough stone, split it into irregular slabs at a movable mason's block, and pack the slabs with sand and packing stones in the joints. Every tool reacts with every material. No sound.
+- **Stage 1 is accepted** (D55) and on `main`: the hand work of clearing, digging, ramming, mining, splitting stone and packing slabs.
+- **Stage 2 is built, not accepted**, on `stage/2-contract-line`, build **Stage 2 · 01 · 9602dd7**: a contract tablet, two settlements 39.6 m apart, a line laid out with poles and furrows, work only inside it, woods on the direct line, a fixed fee paid as the road advances, a cart and a summary.
 
 ## Play link
 
-https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 20 · 846d057**. It is a private Claude page, republished at the same address for every build (DECISIONS A4).
+https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 01 · 9602dd7**. It is a private Claude page, updated at the same address for every build (DECISIONS A4).
 
 ## Next
 
-- The [stage 2 note](stages/2/NOTE.md), "A contract and a line", goes to the builder on a new branch `stage/2-contract-line` (D56). Then the planner reviews and updates the play link.
+- The director plays stage 2 and gives notes or a verdict.
 
 ## Waiting on the director
 
-1. Give the stage 2 prompt to the builder.
+1. Play stage 2: lay out a line, build some of it.
 
 Open design questions, none blocking stage 1:
 
@@ -28,4 +29,4 @@ Open design questions, none blocking stage 1:
 
 ## Known wrong
 
-Carried from stage 1: slabs are sometimes refused at the road's edge and beside others; native verges cannot be dug; whole-road tests and the automated player are suspended and no longer match the game; the planner has never seen a build running. See the [last review](stages/1/REVIEW-FIX-18.md).
+A road takes about 17 slabs a metre, near 700 for the direct line. A casual paving pass leaves gaps that keep the full width from closing. Nobody has built a full-length road. The planner has never seen a build running. See the [review](stages/2/REVIEW.md).
