@@ -52,7 +52,13 @@ function fracture(r:Road){
     let a=points[i-1]
     for(let j=1;j<=8;j++){
       const b=Vector3.Lerp(points[i-1],points[i],j/8)
-      if(j<8)b[s.piece?'x':'y']+=.013*Math.sin(j*32.5+i*8)
+      if(j<8){
+        const offset=.013*Math.sin(j*32.5+i*8)
+        if(s.piece){
+          b.x+=offset*n.x
+          b.z+=offset*n.z
+        }else b.y+=offset
+      }
       const d=b.subtract(a)
       const rot=Quaternion.FromUnitVectorsToRef(Vector3.Forward(),d.normalizeToNew(),Quaternion.Identity())
       parts.push(box('#30282a',0,0,0,.018,.014,d.length()+.006).transform(Matrix.Compose(Vector3.One(),rot,Vector3.Lerp(a,b,.5))))

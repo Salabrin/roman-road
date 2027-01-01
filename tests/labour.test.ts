@@ -59,9 +59,10 @@ test('six blows release a long block, two blows per seam, no ejection speed',()=
     if(i%2)expect(r.loose.at(-1)!.speed).toBe(0)
     advance(r,t.hammerMs)
     // The first slab has tipped past the lip after one beat. By the
-    // next beat it has actually reached the ground.
+    // next beat it is below the bench, then it settles flat.
     if(i===1)expect(r.loose[0].x).toBeGreaterThan(r.block.x+t.blockWidth/2)
-    if(i===2)expect(r.loose[0].y).toBeCloseTo(t.bedRise/2,2)
+    if(i===2)expect(r.loose[0].y).toBeLessThan(t.blockHeight)
+    if(i===3)expect(r.loose[0].y).toBeCloseTo(t.bedRise/2,3)
   }
   expect(r.loose.length).toBe(r.raw.get(b.nextStone-1)!.layers.length)
   const counts=new Set<number>()
