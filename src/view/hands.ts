@@ -1,3 +1,5 @@
+import { stoneMesh } from './mineral.ts'
+import { roots, foliage } from './land.ts'
 import { heads, swing as strike } from './strike.ts'
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
@@ -19,7 +21,6 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
   const skin = '#dc9666', cuff = '#913f31', wood = '#945731', iron = '#586478', edge = '#ced7da'
   function hand(side: number) {
     const mesh = shape(material,
-      box(cuff, 0.086 * side, -0.18, -0.15, 0.125, 0.46, 0.13, 0.43 * side, 0.64),
       box('#ddaa55', 0.018 * side, -0.045, -0.025, 0.13, 0.036, 0.136, 0.43 * side, 0.64),
       box(skin, 0, 0.026, 0, 0.134, 0.13, 0.13, 0.26 * side),
       box('#f5af7a', -0.05 * side, 0.047, -0.052, 0.061, 0.085, 0.052, -0.55 * side))
@@ -75,7 +76,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     mesh.rotation.set(-Math.asin(v.y / mesh.scaling.z), Math.atan2(v.x, v.z), 0)
   }
   const ease = (x: number) => x * x * (3 - 2 * x)
-  return (tool: Tool|'hammer', road: Road, angle:number, ready: number, swing: number, action?: { contact?: Vector3, glance?: boolean, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
+  return (tool: Tool|'hammer', road: Road, angle:number, ready: number, swing: number, action?: { contact?: Vector3, glance?: boolean, wedged?:boolean,variation:number, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
     frame.scaling.set(0.78 * camera.getEngine().getAspectRatio(camera) / (16 / 9), 0.72, 1)
     const bare = tool === 'hands'
     const digging = tool === 'spade'
@@ -93,18 +94,21 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     left.setEnabled(!long)
     right.setEnabled(!long)
     for (const part of [...sleeves, ...grips]) part.setEnabled(long)
-    const held=road.block.carried?-1:road.held
+    const bundle=road.armful.length
+    const held=bundle?-1-bundle:road.block.carried?-1:road.held
     const slab=held!==null && road.slabs.get(held)
     const bearing=slab?angle+camera.rotation.y:0
-    const n=road.stack.length
+    const n=bundle?1:road.stack.length
     const depth=slab ? 1.20+0.30*(n-1) : held===-1?1.73:1.5
     const bottom=slab?-0.375-(n-1)*0.157:-0.48
     if(last!==held){
       last=held
       for(const part of load) part.dispose()
       load.length=0
-      for(const id of road.block.carried?[-1]:road.stack){
-        const mesh=id===-1?shape(material,...bench(road)):shape(material,stoneFace(road,id))
+      for(const id of bundle?[-2]:road.block.carried?[-1]:road.stack){
+        const mesh=id===-2?shape(material,...road.armful.flatMap((a,j)=>(a.roots?roots():foliage(a.kind,a.id)).map(v=>v.transform(Matrix.RotationZ(j%2?1.12:-1.12).multiply(Matrix.Translation(j%2?0.25:-0.25,-0.1,j*0.1)))))):
+          id===-1?stoneMesh(material,...bench(road)):stoneMesh(material,stoneFace(road,id))
+        if(bundle) mesh.scaling.setAll(0.52)
         mesh.parent=grip
         mesh.renderingGroupId=1
         load.push(mesh)
@@ -129,7 +133,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       // projection as the hands, including a moving camera during windup.
       const target=action?.contact ? Vector3.TransformCoordinates(action.contact,camera.getViewMatrix()).divide(frame.scaling)
         : new Vector3(0,0,2)
-      const {head,rotation,scale,shaft,handle}=strike(mining,action?.age??0,target,low)
+      const {head,rotation,scale,shaft,handle,slide}=strike(mining,action?.age??0,target,low,action?.variation??0,!!action?.wedged,!!action?.glance)
       const iron=mining?pick:hammer
       iron.position.copyFrom(head)
       iron.rotationQuaternion=rotation
@@ -137,7 +141,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       connect(pole,handle.subtract(shaft.scale(0.13*scale)),head)
       pole.scaling.x=pole.scaling.y=scale
       grips[1].position.copyFrom(handle)
-      grips[0].position.copyFrom(Vector3.Lerp(handle,head,0.42))
+      grips[0].position.copyFrom(Vector3.Lerp(handle,head,slide))
       grips[0].setEnabled(mining)
       sleeves[0].setEnabled(mining)
       connect(sleeves[0],new Vector3(-0.44,-0.66,0.56),grips[0].position)
@@ -155,7 +159,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       const raised = new Vector3(0.46, 0.64, 1.92)
       let tilt = 0.58
       if (raising !== undefined) {
-        tip.copyFrom(Vector3.Lerp(rest, raised, ease(Math.min(1, raising / t.liftMs))))
+        tip.copyFrom(Vector3.Lerp(rest, raised, ease(Math.min(1, Math.max(0,raising-24) / t.liftMs))))
         handle.y += 0.34 * (tip.y - rest.y)
       } else if (action) {
         const { age } = action
@@ -166,19 +170,22 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
           // blade, then lift the loaded blade and flick the soil clear.
           const lever = new Vector3(0.05, 0.07, distance - 0.12)
           const loaded = new Vector3(-0.36, 0.53, 1.53)
-          const drive = ease(Math.min(1, age / t.digContactMs))
-          const pry = ease(Math.max(0, Math.min(1, (age - t.digContactMs) / (t.leverMs - t.digContactMs))))
+          const wind=73+action.variation*10
+          const liftBack=ease(Math.max(0,Math.min(1,(age-23)/(wind-23))))
+          const drive=Math.min(1,Math.max(0,(age-wind)/(t.digContactMs-wind)))**2.3
+          const raised=rest.add(new Vector3(0.04*action.variation,0.37,-0.25).scale(liftBack))
+          const pry = ease(Math.max(0, Math.min(1, (age - t.digContactMs-38) / (t.leverMs - t.digContactMs-38))))
           const lift = ease(Math.max(0, Math.min(1, (age - t.leverMs) / (t.castMs - t.leverMs))))
           const back = ease(Math.max(0, (age - t.castMs) / (t.strokeMs - t.castMs)))
-          tip.copyFrom(Vector3.Lerp(rest, contact, drive))
+          tip.copyFrom(Vector3.Lerp(raised, contact, drive))
           tip.copyFrom(Vector3.Lerp(tip, lever, pry))
           tip.copyFrom(Vector3.Lerp(tip, loaded, lift))
           tip.copyFrom(Vector3.Lerp(tip, rest, back))
           handle.y += (0.42 * drive - 0.56 * pry + 0.24 * lift) * (1 - back)
           handle.x -= 0.21 * pry * (1 - back)
           if (action.glance && age >= t.digContactMs) {
-            const recoil = Math.sin(Math.PI * Math.max(0, (age - t.digContactMs) / (t.strokeMs - t.digContactMs)))
-            tip.copyFrom(Vector3.Lerp(contact, rest, Math.max(0, (age - t.digContactMs) / (t.strokeMs - t.digContactMs))))
+            const recoil = Math.sin(Math.PI * Math.max(0, (age - t.digContactMs-40) / (t.strokeMs - t.digContactMs-40)))
+            tip.copyFrom(Vector3.Lerp(contact, rest, Math.max(0, (age - t.digContactMs-40) / (t.strokeMs - t.digContactMs-40))))
             tip.x += recoil * 0.66
             tip.y += recoil * 0.38
           }
@@ -187,13 +194,15 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
           const strike = action.hard ? t.fastStrikeMs : t.strikeMs
           const beat = action.hard ? t.fastBeatMs : t.ramBeatMs
           const height = Math.min(1, (action.holdMs ?? 0) / t.liftMs)
+          raised.x+=action.variation*0.068
           const start = Vector3.Lerp(rest, raised, ease(height))
           const rise = 0.46 * strike * (1 - height)
           if (age < rise) tip.copyFrom(Vector3.Lerp(start, raised, ease(age / rise)))
-          else if (age <= strike) tip.copyFrom(Vector3.Lerp(raised, contact, ((age - rise) / (strike - rise)) ** 2))
-          else tip.copyFrom(Vector3.Lerp(contact, rest, ease((age - strike) / (beat - strike))))
-          if (action.glance && age > strike) {
-            tip.y += 0.37 * Math.sin(Math.PI * (age - strike) / (beat - strike))
+          else if (age <= strike) tip.copyFrom(Vector3.Lerp(raised, contact, ((age - rise) / (strike - rise)) ** (2.3+0.2*action.variation)))
+          else {
+            const rebound=Math.max(0,(age-strike-46)/(beat-strike-46))
+            tip.copyFrom(Vector3.Lerp(contact,rest,ease(rebound)))
+            tip.y+=(action.glance?0.39:0.15)*Math.sin(Math.PI*rebound)
           }
           handle.y += 0.34 * (tip.y - rest.y)
         }
@@ -222,20 +231,34 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     }
     const base=road.slabs.get(road.stack[0])
     const rotation=n===1?bearing:0
-    const dx = held===-1?0.45:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
+    const dx = bundle?0.17:held===-1?0.45:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
     const y=held===-1?-0.6:carried?bottom-0.035:-0.36
     const z=held===-1?1.31:carried?depth-0.14:0.80
     left.position.set(-dx,y,z)
     right.position.set(bare ? dx : 0.74,y,z)
     if (!bare) {
+      const age=action?.age??0
+      const wind=142+11*(action?.variation??0)
+      const reach=ease(Math.max(0,Math.min(1,(age-26)/(wind-26))))
+      const slice=Math.max(0,Math.min(1,(age-wind)/(t.hookContactMs-wind)))**2.4
+      const back=ease(Math.max(0,(age-t.hookContactMs-46)/(t.hookMs-t.hookContactMs-46)))
+      const extend=reach*(1-back),pull=slice*(1-back)
+      left.position.addInPlace(new Vector3(0.49,0.44,0.81).scale(extend))
+      // Let the wrist roll off stone after the short contact stop.
+      const deflect=action?.glance?Math.sin(back*Math.PI):0
+      right.position.y+=0.19*deflect
+      right.position.addInPlace(new Vector3(-0.15*extend-0.45*pull,0.23*extend,0.85*extend-0.46*pull))
       billhook.position.copyFrom(right.position)
-      billhook.scaling.setAll(0.8)
-      billhook.rotation.set(0.41 + swing * 1.15, -0.2, 0.035 + swing * 0.8)
+      billhook.scaling.setAll(1.04)
+      billhook.rotation.set(0.41+0.38*extend,-0.2,0.035+0.28*extend+0.96*pull-0.36*deflect)
     }
-    grip.position.set(-swing * 0.09, (bare ? swing : -swing) * 0.06 - low * (bare && held !== null ? 0.16 : 0.47), 0)
+    for(const arm of sleeves) arm.setEnabled(true)
+    connect(sleeves[0],new Vector3(-0.53,-0.76,0.45),left.position)
+    connect(sleeves[1],new Vector3(0.53,-0.76,0.45),right.position)
+    grip.position.set(-swing*0.045,-swing*(carried?0.18:0.09)-low*(bare && held!==null?0.16:0.47),swing*0.18)
   }
 }
 
 export function swingAt(age: number) {
-  return Math.sin(Math.PI * Math.min(age / t.swingMs, 1))
+  return Math.sin(Math.PI * Math.min(Math.max(0,age-22) / (t.swingMs-22), 1)**0.74)
 }

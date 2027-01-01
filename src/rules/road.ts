@@ -149,7 +149,7 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
     const a=road.plants[order.id]
     if(!a || road.held!==null || road.block.carried || !canPull(road,a)) return false
     a.stump=false
-    road.armful.push({id:road.nextBundle++,kind:a.size,x:a.x,z:a.z,angle:0,flat:false})
+    road.armful.push({id:road.nextBundle++,kind:a.size,roots:true,x:a.x,z:a.z,angle:0,flat:false})
     return true
   }
   if(road.armful.length) return false
@@ -187,7 +187,7 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
     pressFlat(road,vertices)
     const id=road.held
     const origin={x,z}
-    road.paving.push({...origin,vertices,angle,id})
+    road.paving.push({...origin,vertices,angle,id,rise:t.slabSeat})
     rebuild(road,origin)
     road.physics.changed(origin.z,t.slabMax+t.packLimit)
     road.stack.pop()
@@ -255,7 +255,7 @@ export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
   function inspect(q:Point){
     if(plant(q)) return mark('plant',q)
     if(cover(road,q)>0) {
-      dirt.add(sample(q))
+      if(inside(q)) dirt.add(sample(q))
       return mark('dirt',q)
     }
     const stone=loose.find(a=>a.has(q))

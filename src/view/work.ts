@@ -4,11 +4,11 @@ import { surfaceHeight } from './surface.ts'
 import { pavedAt } from '../rules/paving.ts'
 import type { Flight } from '../rules/soil.ts'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
-import { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
-import { crumb, shape, taper } from './shapes.ts'
+import { box, crumb, shape, taper } from './shapes.ts'
 
 const fraction = (x: number) => Math.min(1, Math.max(0, x))
 
@@ -151,5 +151,23 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
       flights.splice(i, 1)
     }
   }
-  return { chips, cutPlant, scatter, dust, puff, animate }
+  function mark(start:number,at:Vector3,stone:boolean,sparks:boolean,normal:Vector3){
+    const bits=[shape(material,box(stone?'#ece4c9':'#5e3921',0,0,0,0.245,0.007,0.012,0),
+      box(stone?'#6e6760':'#ba8552',0.045,0,-0.025,0.16,0.006,0.008))]
+    const line=bits[0]
+    line.position.copyFrom(at).addInPlace(normal.scale(0.012))
+    line.rotationQuaternion=Quaternion.FromUnitVectorsToRef(Vector3.Up(),normal,Quaternion.Identity())
+    flights.push({start,duration:1800,bits,update(p){line.scaling.setAll(Math.min(1,5-5*p))}})
+    if(!sparks) return
+    const embers=Array.from({length:9},(_,i)=>shape(material,box(i%2?'#fff9bc':'#ffae36',0,0,0,0.015,0.104,0.017)))
+    flights.push({start,duration:245,bits:embers,update(p){
+      embers.forEach((m,i)=>{
+        const a=i*2.4
+        m.position.copyFrom(at).addInPlace(new Vector3(Math.cos(a)*p,1.8*p-1.7*p*p,Math.sin(a)*p).scale(0.68))
+        m.rotation.z=-Math.cos(a)
+        m.scaling.setAll(1-p)
+      })
+    }})
+  }
+  return { mark,chips, cutPlant, scatter, dust, puff, animate }
 }

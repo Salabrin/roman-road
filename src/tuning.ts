@@ -28,7 +28,7 @@ export const tuning = {
   pry: 0.55,
   rockKick: 0.48,
   slabLift: 0.023,
-  slabSeat: 0.007,
+  slabSeat: 0.004,
   dirtPress: 0.14,
   plantMargin: 0.55,
   rootRadius: 0.62,

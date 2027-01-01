@@ -28,19 +28,21 @@ export function heads(material:StandardMaterial) {
 
 // Animate a rigid head and shaft together. The impact pose is solved
 // backwards from the working end, including the bend in the pick point.
-export function swing(mining:boolean,age:number,contact:Vector3,low:number) {
+export function swing(mining:boolean,age:number,contact:Vector3,low:number,variation:number,wedged:boolean,hard:boolean) {
   const strike=mining?t.pickContactMs:t.hammerContactMs
   const beat=mining?t.pickMs:t.hammerMs
-  const wind=strike-t.pickDriveMs
-  const stop=strike+t.pickStopMs
+  const wind=strike-t.pickDriveMs+12*variation
+  const stop=strike+(wedged?99:t.pickStopMs)
+  const delay=28+variation*8
   const ease=(n:number)=>n*n*(3-2*n)
-  const lift=age<wind ? ease(age/wind) : age<strike ? 1-((age-wind)/t.pickDriveMs)**2 : 0
+  const lift=age<wind ? ease(Math.max(0,(age-delay)/(wind-delay))) : age<strike ? 1-((age-wind)/(strike-wind))**2.65 : 0
   const hit=age<wind ? 0 : age<strike ? 1-lift : age<=stop ? 1 : 1-ease((age-stop)/(beat-stop))
+  const lever=wedged?Math.sin(Math.PI*Math.max(0,Math.min(1,(age-strike-44)/135))):0
   const recoil=age>stop ? Math.sin(Math.PI*(age-stop)/(beat-stop))**2 : 0
   const rest=1-lift-hit
   const mix=(a:Vector3,b:Vector3,c:Vector3)=>a.scale(rest).add(b.scale(lift)).add(c.scale(hit))
   const shaft=mix(new Vector3(0.16,0.76,0.63),new Vector3(0.13,0.91,0.40),
-    new Vector3(-0.36,0.78,0.51)).normalize()
+    new Vector3(-0.36+lever*0.32,0.78,0.51+lever*0.32)).normalize()
   const cross=Vector3.Cross(mix(new Vector3(1,0,-0.18),new Vector3(1,0,-0.45),
     new Vector3(0.57,0.60,-0.64)),shaft).normalize()
   const back=Vector3.Cross(shaft,cross)
@@ -52,10 +54,10 @@ export function swing(mining:boolean,age:number,contact:Vector3,low:number) {
   const scale=1-hit*(1-Math.min(1,contact.z/(mining?1.95:1.27)))
   const length=mining ? 1.03 : 0.51
   const head=mix(mining ? new Vector3(0.65,0.36-low,1.48) : new Vector3(0.72,0.09-low,1.17),
-    mining ? new Vector3(0.94,0.74,1.33) : new Vector3(0.74,0.56,1.1),contact)
+    mining ? new Vector3(0.83+0.072*variation,0.77,1.38) : new Vector3(0.55+0.05*variation,0.36,1.12),contact)
   head.addInPlace(back.scale((mining?0.485:0.21)*hit*scale))
   head.addInPlace(shaft.scale(mining?0.132*hit*scale:0))
-  head.y+=recoil*0.16
+  head.y+=recoil*(wedged?0.08:hard?0.26:0.09)
   head.z-=recoil*0.16
-  return {head,rotation,scale,shaft,handle:head.subtract(shaft.scale(length*scale))}
+  return {slide:0.42+lift*0.22-hit*0.23,head,rotation,scale,shaft,handle:head.subtract(shaft.scale(length*scale))}
 }

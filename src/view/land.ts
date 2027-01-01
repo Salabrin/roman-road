@@ -1,3 +1,6 @@
+import { surfaceHeight } from './surface.ts'
+import { stoneMesh } from './mineral.ts'
+import { stems,bush,woody } from '../rules/clearing.ts'
 import { rockScale } from '../rules/supply.ts'
 import type { Boulder } from '../rules/supply.ts'
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -5,12 +8,12 @@ import type { StandardMaterial } from '@babylonjs/core/Materials/standardMateria
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
 import { span } from '../rules/bed.ts'
-import { plantScale, type Road } from '../rules/road.ts'
+import { type Road } from '../rules/road.ts'
 import { stoneFace } from './masonry.ts'
 import { box, shape, taper } from './shapes.ts'
 
 export type Target = {
-  kind: 'paved' | 'boulder' | 'ground' | 'clump' | 'exposed' | 'loose' | 'open' | 'block' | 'sand'
+  kind: 'paved' | 'boulder' | 'ground' | 'clump' | 'brush' | 'stump' | 'exposed' | 'loose' | 'open' | 'block' | 'sand'
   index: number
 }
 
@@ -48,6 +51,8 @@ export function landscape(material: StandardMaterial) {
     }
     if (town) parts.push(box('#ecc791', 0, 6, z + 3, 5, 2, 2))
   }
+  // Exposed sides at open joints show soil, not the green top of the verge.
+  for(const side of [-1,1]) shape(material,box('#735037',side*(half+0.002),-0.12,end/2,0.007,0.24,end))
   shape(material, ...parts).isPickable = true
   const terrain = shape(material, ...open)
   terrain.isPickable = true
@@ -55,7 +60,7 @@ export function landscape(material: StandardMaterial) {
 }
 
 export function drawLoose(material: StandardMaterial, stone: Road['loose'][number], road:Road) {
-  const mesh=shape(material,stoneFace(road,stone.id))
+  const mesh=stoneMesh(material,stoneFace(road,stone.id))
   mesh.rotationQuaternion = Quaternion.Identity()
   moveLoose(mesh, stone)
   mesh.metadata = { kind: 'loose', index: stone.id } satisfies Target
@@ -72,7 +77,11 @@ export function moveLoose(mesh: Mesh, stone: Road['loose'][number]) {
   mesh.computeWorldMatrix(true)
 }
 
-function foliage(size:number,seed:number){
+export function roots(){
+  return [taper('#684123',0,0.21,0,0.31,0.2,0.49),taper('#f3c580',0,0.46,0,0.21,0.2,0.02),
+    ...Array.from({length:6},(_,k)=>taper('#8d5c31',0.16,-0.05,0,0.027,0.09,0.4,1.05).transform(Matrix.RotationY(k*1.05)))]
+}
+export function foliage(size:number,seed:number){
   const parts=[]
   const weed=size===t.plants[0].size, woody=size===t.plants[2].size
   if(woody) {
@@ -110,19 +119,30 @@ export function drawGround(material: StandardMaterial, road: Road, id: number) {
   }
   const here = (p: { z: number }) => Math.floor(p.z / span) === id
   road.plants.forEach((a, i) => {
-    if (!a.cuts || !here(a)) return
-    const plant = add(shape(material,...foliage(a.size,i)), 'clump', i, a.x, a.z)
-    plant.scaling.setAll(plantScale(a))
+    if(!here(a)) return
+    if(a.stump){
+      const parts=[taper('#694126',0,0.016,0,0.31,0.2,0.43),taper('#e9b878',0,0.235,0,0.21,0.16,0.02)]
+      for(let k=0;k<7;k++) parts.push(taper(a.pried?'#b07c48':'#573920',0.15,-0.08,0,0.055,0.10,0.41,1.17).transform(Matrix.RotationY(k*0.91)))
+      add(shape(material,...parts),'stump',i,a.x,a.z)
+    }
+    for(const s of stems(a)){
+      const parts=foliage(a.size,i+s.bit)
+      if(bush(a)) parts.push(taper('#7f6137',0,0.18,0,0.09,0.05,0.4))
+      if(woody(a)) for(let k=a.cuts;k<t.plants[2].cuts;k++) parts.push(taper('#f4c078',0,0.24+k*0.038,0,0.254,0.246,0.028,0.1))
+      const plant=add(shape(material,...parts),'clump',i,s.x,s.z)
+      plant.scaling.setAll(bush(a)?0.52:a.size)
+      if(a.flat) plant.scaling.y*=0.18
+    }
   })
   for (const s of road.buried) if (here(s)) {
-    const rock = add(shape(material, stoneFace(road,s.id)), 'exposed', s.id, s.x, s.z)
+    const rock = add(stoneMesh(material, stoneFace(road,s.id)), 'exposed', s.id, s.x, s.z)
     rock.position.y = s.y
     rock.rotation.z = s.tilt
   }
   for (const s of road.paving) if (here(s)) {
-    const mesh=add(shape(material,stoneFace(road,s.id)), 'paved', s.id, s.x, s.z)
+    const mesh=add(stoneMesh(material,stoneFace(road,s.id)), 'paved', s.id, s.x, s.z)
     mesh.rotation.y=-s.angle
-    mesh.position.y=-t.firmDepth+t.bedRise-road.slabs.get(s.id)!.height/2
+    mesh.position.y=(s.rise??0)-t.firmDepth+t.bedRise-road.slabs.get(s.id)!.height/2
   }
   return meshes
 }
@@ -147,7 +167,7 @@ export function drawRock(material: StandardMaterial, b: Boulder) {
       xyz[i + 2] += Math.sin(fraction * Math.PI) * (0.09 * Math.cos(b.first) + 0.10 * xyz[i])
     }
   }
-  const mesh = shape(material, ...parts)
+  const mesh = stoneMesh(material, ...parts)
   mesh.scaling.setAll(rockScale(b))
   mesh.position.set(b.x, 0, b.z)
   mesh.metadata = { kind: 'boulder', index: b.first } satisfies Target
@@ -181,4 +201,42 @@ export function scar(material:StandardMaterial,rock:Mesh,at:Vector3,normal:Vecto
   cut.metadata={hits}
   cut.position.copyFrom(spot)
   cut.rotationQuaternion=Quaternion.FromUnitVectorsToRef(Vector3.Forward(),normal,Quaternion.Identity())
+}
+
+// Bundle positions and obstruction live in the rules. Only the short
+// trip from the severed stem (or the hands) is interpolated here.
+export function branches(material:StandardMaterial,r:Road){
+  const meshes=new Map<number,{mesh:Mesh,at:number,from?:Vector3}>()
+  return (now:number,from?:Vector3)=>{
+    for(const [id,{mesh}] of meshes) if(!r.brush.some(a=>a.id===id)){
+      mesh.dispose()
+      meshes.delete(id)
+    }
+    for(const a of r.brush){
+      let obj=meshes.get(a.id)
+      if(!obj){
+        const mesh=shape(material,...(a.roots?roots():foliage(a.kind,a.id)))
+        mesh.metadata={kind:'brush',index:a.id}
+        mesh.isPickable=true
+        obj={mesh,at:now,from}
+        meshes.set(a.id,obj)
+      }
+      const {mesh}=obj
+      const p=Math.min(1,(now-obj.at)/390)
+      const scale=a.kind===t.plants[2].size?0.83:0.55
+      const angle=a.angle
+      const y=surfaceHeight(r,a.x,a.z)
+      const centre=new Vector3(a.x,y+(a.flat?0.035:0.115),a.z)
+      const axis=new Vector3(Math.sin(angle),0,Math.cos(angle))
+      mesh.position.copyFrom(centre.subtract(axis.scale(scale*(a.roots?0.15:a.kind>1?0.75:0.37))))
+      mesh.rotation.set(1.49*p*p,angle,0)
+      mesh.scaling.set(scale,scale,scale*(a.flat?0.17:0.59))
+      if(obj.from && p<1){
+        mesh.position.copyFrom(Vector3.Lerp(obj.from,mesh.position,p))
+        mesh.position.y+=1.65*p*(1-p)
+        mesh.rotation.x+=Math.PI*2*(1-p)
+      }
+      mesh.computeWorldMatrix(true)
+    }
+  }
 }

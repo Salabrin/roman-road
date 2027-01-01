@@ -1,3 +1,4 @@
+import { stoneMesh } from './mineral.ts'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -32,6 +33,8 @@ export function bench(r:Road,working=false){
         parts.push(block(id,s.vertices,s.height).transform(Matrix.Translation(0,y+s.height/2,0)))
         y+=s.height+0.006
       }
+      const level=y-0.003
+      for(let j=-3;j<=3;j++) parts.push(box('#352e2b',j*0.064,level,Math.sin(j*5)*0.019,0.082,0.008,0.017))
     }else parts.push(stoneFace(r,id).transform(Matrix.Translation(0,h+(slab?.height??roughHeight(r.seed,id))/2,0)))
   }
   return parts
@@ -46,7 +49,7 @@ export function workshop(material:StandardMaterial,r:Road){
     key=next
     mesh?.dispose()
     if(b.carried) return
-    mesh=shape(material,...bench(r,working))
+    mesh=stoneMesh(material,...bench(r,working))
     mesh.position.set(b.x,b.y,b.z)
     mesh.metadata={kind:'block',index:0}
     mesh.isPickable=true
@@ -60,7 +63,7 @@ export function sand(material:StandardMaterial,r:Road){
   mesh.isPickable=true
   mesh.metadata={kind:'sand',index:0}
   let revision=-1,previous=new Set<string>(),start=0
-  let xyz:number[]=[],rising:number[]=[]
+  let xyz:number[]=[],rising:number[]=[],levels:number[]=[]
   const top=-t.firmDepth+t.bedRise-0.004
   return (now:number)=>{
     if(r.joints.revision!==revision){
@@ -70,8 +73,9 @@ export function sand(material:StandardMaterial,r:Road){
       const colors:number[]=[],normals:number[]=[],indices:number[]=[]
       xyz=[]
       rising=[]
-      for(const line of r.joints.runs.values()) for(const {x,z,length} of line){
-        const key=x+'/'+z+'/'+length
+      levels=[]
+      for(const line of r.joints.runs.values()) for(const {x,z,length,packing} of line){
+        const key=x+'/'+z+'/'+length+'/'+packing
         const i=xyz.length/3
         current.add(key)
         // Extend under the bevel so its straight edge hides the sampled joint.
@@ -84,7 +88,27 @@ export function sand(material:StandardMaterial,r:Road){
           normals.push(0,1,0)
           colors.push(0.9,0.765,0.53,1)
         }
+        // Stagger little five-sided wedges in the wider runs. Keep
+        // them in the same animated buffer as the sand underneath.
+        const row=Math.round(z/t.sandPitch)
+        if(packing && row%6===3) for(let k=Math.ceil((x-0.03)/0.069);k*0.069<x+length;k++){
+          const cx=k*0.069+(row%12<6?0.03:0)+Math.sin(row*12+k)*0.006
+          if(cx<x+0.012 || cx>x+length-0.012) continue
+          const v=xyz.length/3
+          const tone=0.48+0.14*Math.sin(k*843+row*7)
+          for(let j=0;j<=6;j++){
+            const a=j*Math.PI/3+Math.sin(row+k)
+            const radius=j===6?0:0.029+0.006*Math.cos(k+j*7+row)+0.004*Math.sin(k*5-row)
+            xyz.push(cx+radius*Math.sin(a),top+(j===6?0.005:0.001),z+radius*Math.cos(a))
+            normals.push(0,1,0)
+            const c=tone+(j===6?0.19:0)
+            colors.push(c,c*0.96,c*0.89,1)
+            if(!previous.has(key)) rising.push((v+j)*3+1)
+            if(j<6) indices.push(v+6,v+(j+1)%6,v+j)
+          }
+        }
       }
+      levels=rising.map(i=>xyz[i])
       previous=current
       mesh.setEnabled(!!xyz.length)
       if(!xyz.length) return
@@ -93,7 +117,7 @@ export function sand(material:StandardMaterial,r:Road){
     }
     if(!rising.length) return
     const p=Math.min(1,(now-start)/t.fillMs)
-    for(const i of rising) xyz[i]=top-t.bedRise*(1-p)**2
+    for(let k=0;k<rising.length;k++) xyz[rising[k]]=levels[k]-t.bedRise*(1-p)**2
     mesh.updateVerticesData('position',xyz,true)
     if(p===1) rising=[]
   }

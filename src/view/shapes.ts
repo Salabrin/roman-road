@@ -48,7 +48,7 @@ export function crumb(hex: string) {
 export function block(id:number,vertices:{x:number,z:number}[],height:number,raw=false) {
   const rings=[0,1,2,3].map(layer=>vertices.map(({x,z},i)=>{
     const flaw=Math.sin(17*i+6.5*id+4*layer)
-    const r=raw?[0.82,1,0.92+0.05*flaw,0.65][layer]:[0.96,1,1,0.99][layer]
+    const r=raw?[0.82,1,0.92+0.05*flaw,0.65][layer]:[0.96,1,1,0.971+0.017*flaw][layer]
     const y=raw?[-1,-0.62+0.19*flaw,0.56+0.23*flaw,0.95+0.05*flaw][layer]:[-1,-0.83,0.82,1][layer]
     return [x*r,y*height/2,z*r]
   }))

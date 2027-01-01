@@ -4,7 +4,7 @@ import { cover } from './soil.ts'
 import type { Road } from './road.ts'
 
 export type Plant=Point & {size:number,cuts:number,severed?:number,flat?:boolean,stump?:boolean,pried?:boolean}
-export type Bundle=Point & {id:number,kind:number,angle:number,flat:boolean}
+export type Bundle=Point & {id:number,kind:number,angle:number,flat:boolean,roots?:boolean}
 const near=(a:Point,b:Point,d:number)=>Math.hypot(a.x-b.x,a.z-b.z)<=d
 export const woody=(p:Plant)=>p.size===t.plants[2].size
 export const bush=(p:Plant)=>p.size===t.plants[1].size

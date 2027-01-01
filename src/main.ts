@@ -1,3 +1,4 @@
+import { roughHeight } from './rules/polygon.ts'
 import { Engine } from '@babylonjs/core/Engines/engine'
 import { Scene } from '@babylonjs/core/scene'
 import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
@@ -6,10 +7,10 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { PickWithRay } from '@babylonjs/core/Culling/ray'
-import { Charge } from './rules/charge.ts'
+import { Charge, repeat } from './rules/charge.ts'
 import { heightAt, walkStep } from './rules/walking.ts'
 import { tools } from './content.ts'
-import { advance, apply, greenHit, plantAt, plantScale, stoneAt, start } from './rules/road.ts'
+import { advance, apply, greenHit, start } from './rules/road.ts'
 import type { Order } from './rules/road.ts'
 import { tuning as t } from './tuning.ts'
 import { surface } from './view/surface.ts'
@@ -18,7 +19,7 @@ import { sample, inside, span } from './rules/bed.ts'
 import type { Point } from './rules/bed.ts'
 import { earth } from './view/work.ts'
 import { rockScale } from './rules/supply.ts'
-import { scar, drawGround, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
+import { branches, scar, drawGround, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
 import { cover, buriedLoose } from './rules/soil.ts'
@@ -57,6 +58,7 @@ function rotate(direction:number){
   return true
 }
 
+const drawBrush=branches(material,road)
 const effects = earth(material, camera, road)
 const feedback = cues(material, road)
 function refresh(z?: number) {
@@ -78,17 +80,20 @@ let fallback = window !== window.top && (window.origin === 'null' ||
   (frame instanceof HTMLIFrameElement && frame.hasAttribute('sandbox') && !frame.sandbox.contains('allow-pointer-lock')))
 let drag: { x: number, y: number } | undefined
 let pressing = false
+let hammerAim:Vector3|undefined
 const charge = new Charge()
+let weight=1
 let jolt = -Infinity
 let shudder: { at:number, id:number } | undefined
 let split: { at:number, id:number, hit:Vector3 } | undefined
 const sliding=new Map<number,number>()
 let readyPose = 0
 type Stroke = {
-  from?: Point, velocity?: Point, glance?: boolean, obstacle?: ReturnType<typeof drawLoose>, holdMs: number, hard: boolean, contact?: Vector3,
-  tool: 'spade' | 'rammer' | 'pick' | 'hammer', normal?:Vector3, start: number, landed: boolean, first?: number, point: Point, distance: number
+  from?: Point, velocity?: Point, glance?: boolean, wedged?:boolean, variation:number, kind:Target['kind'], holdMs: number, hard: boolean, contact?: Vector3,
+  tool: 'spade' | 'rammer' | 'pick' | 'billhook' | 'hammer', normal?:Vector3, start: number, landed: boolean, first?: number, point: Point, distance: number
 }
 let stroke: Stroke | undefined
+let swingNumber=0
 let lastSwing = -Infinity
 window.addEventListener('pointercancel', reset)
 const locked = () => document.pointerLockElement === canvas
@@ -100,9 +105,11 @@ function aim() {
   // triangles the default admits hits centimetres inside the trench.
   const ray = camera.getForwardRay(camera.maxZ)
   ray.epsilon = 1e-7
-  const hit = PickWithRay(scene, ray, tool === 'pick'
-    ? mesh => mesh.isPickable && mesh.isEnabled() && mesh.isVisible && mesh.metadata?.kind !== 'loose'
-    : undefined)
+  let hit=PickWithRay(scene,ray)
+  if(tool==='pick' && hit?.pickedMesh?.metadata?.kind==='loose'){
+    const beyond=PickWithRay(scene,ray,m=>m.isPickable && m.isEnabled() && m.isVisible && m.metadata?.kind!=='loose')
+    if(beyond?.pickedMesh?.metadata?.kind==='boulder' && beyond.distance<=t.reach) hit=beyond
+  }
   let target: Target | undefined = hit?.pickedMesh?.metadata ?? undefined
   const position = hit?.pickedPoint
   const point = position ? { x: position.x, y: position.y, z: position.z } : undefined
@@ -129,11 +136,9 @@ function aim() {
 function work(order: Order) {
   const removed = order.tool === 'hands' && order.target === 'paved'
     ? road.paving.find(p => p.id === order.id) : undefined
-  const plant=order.tool==='billhook'?road.plants[order.clump]:undefined
-  const size=plant?plantScale(plant):0
   const puffs:Point[]=[]
   if (!apply(road, order, puffs)) return false
-  if(plant) effects.cutPlant(performance.now(),plant,size)
+  drawBrush(performance.now(),order.tool==='hands' && order.target==='discard'?Vector3.TransformCoordinates(new Vector3(0,-0.48,1.34),camera.getWorldMatrix()):undefined)
   for(const p of puffs) effects.puff(performance.now(),p,order.tool==='spade')
   if(order.tool==='hands' && (order.target==='loose' || removed)) angle=removed?.angle??0
   for (const stone of road.loose) if (!loose.has(stone.id)) {
@@ -141,7 +146,7 @@ function work(order: Order) {
     if(order.tool==='hammer') sliding.set(stone.id,performance.now())
     if (order.tool === 'spade') refresh(stone.z)
   }
-  if (order.tool === 'pick') {
+  if (order.tool === 'pick' && order.first>=0) {
     const id = order.first
     const rock=rocks.get(id)!
     const b = road.boulders.find(b => b.first === id)
@@ -152,7 +157,7 @@ function work(order: Order) {
     }
     return true
   }
-  if (order.tool === 'billhook' || order.tool === 'hands') lastSwing = performance.now()
+  if (order.tool === 'hands') lastSwing = performance.now()
   if (order.tool === 'hands' && order.target === 'loose') {
     loose.get(order.id)?.dispose()
     loose.delete(order.id)
@@ -161,72 +166,96 @@ function work(order: Order) {
     const p = road.paving.at(-1)!
     refresh(p.z)
     effects.puff(lastSwing,p,false)
-  } else refresh(order.tool === 'billhook' ? road.plants[order.clump].z : removed?.z)
+  } else if(order.tool==='hands') refresh(order.target==='pull'?road.plants[order.id].z:removed?.z)
+  else if('point' in order && order.point) {
+    const ids=new Set<number>()
+    for(const a of [...road.plants,...road.paving]) if(Math.abs(a.z-order.point.z)<1.5) ids.add(Math.floor(a.z/span))
+    for(const i of ids) refresh((i+0.5)*span)
+  }
   return true
 }
 
-function begin(now: number, hit: ReturnType<typeof aim>, holdMs = 0) {
-  const { target, inReach, point, distance } = hit
-  if (stroke || !target || !point || !inReach) return
-  if ((tool === 'pick' && target.kind === 'boulder' && now >= road.ready.pick) ||
-      (tool === 'hands' && target.kind === 'block' && road.block.load!==null && road.held===null && now >= road.ready.hammer)) {
-    stroke = { tool:tool==='hands'?'hammer':tool, first: target.index, start: now, distance, point, contact: hit.position!, normal:hit.normal(),
-      landed: false, hard: false, holdMs: 0 }
-    return
+function begin(now:number,hit:ReturnType<typeof aim>,holdMs=0){
+  // The top recedes after each split. While the button stays down
+  // follow it, but stop on turning away, reaching too far or unloading.
+  const b=road.block
+  if(tool==='hands' && hammerAim && b.load!==null){
+    const ray=camera.getForwardRay()
+    if(Vector3.Dot(ray.direction,hammerAim)<0.985) hammerAim=undefined
+    else{
+      const h=road.slabs.get(b.load)?.height??roughHeight(road.seed,b.load)-Math.max(0,b.hits-1)*t.bedRise
+      const contact=new Vector3(b.x,b.y+t.blockHeight+h,b.z)
+      const distance=Vector3.Distance(camera.position,contact)
+      if(distance>t.reach || stroke || now<road.ready.hammer) return
+      stroke={tool:'hammer',kind:'block',holdMs:0,contact,normal:Vector3.Up(),variation:Math.sin(++swingNumber*2.43),
+        hard:false,start:now,distance,landed:false,point:contact}
+      return
+    }
   }
-  if (target.kind==='block' || target.kind==='sand' || (tool !== 'spade' && tool !== 'rammer')) return
-  const dirt = tool==='spade' && cover(road,point)>0
-  if (now < road.ready[tool] || (!inside(point) && !dirt) || target.kind === 'paved') return
-  const root = target.kind === 'clump' ? target.index : plantAt(road, point)
-  const stone = dirt ? undefined : target.kind === 'loose' || target.kind === 'exposed' ? target.index : stoneAt(road,point)?.id
-  const obstacle = root >= 0 ? ground.flat().find(m => m.metadata.kind === 'clump' && m.metadata.index === root)
-    : stone === undefined ? undefined : loose.get(stone) ??
-      ground.flat().find(m => m.metadata.kind === 'exposed' && m.metadata.index === stone)
-  stroke = { tool, holdMs, hard: tool === 'rammer' && greenHit(road, holdMs), start: now,
-    distance, landed: false, point, velocity:{...velocity}, from: {x:camera.position.x,z:camera.position.z}, glance: !!obstacle, obstacle }
+  const {target,inReach,point,distance}=hit
+  if(stroke || !target || !point || !inReach) return
+  const name=tool==='hands'?'hammer':tool
+  if(name==='hammer' && (target.kind!=='block' || road.block.load===null || road.held!==null)) return
+  if(now<road.ready[name]) return
+  // Follow the struck stem down to its base. Tall crowns otherwise
+  // intercept the ray well before it reaches the trunk.
+  if(target.kind==='clump' && hit.mesh){
+    point.x=hit.mesh.position.x
+    point.z=hit.mesh.position.z
+  }
+  const first=target.kind==='boulder'?target.index:-1
+  stroke={tool:name,kind:target.kind,holdMs,first,contact:hit.position!,normal:hit.normal(),
+    variation:Math.sin(++swingNumber*2.43),hard:name==='rammer' && greenHit(road,holdMs),
+    start:now, distance,landed:false,point,velocity:{...velocity},from:{x:camera.position.x,z:camera.position.z}}
 }
 
-function land(action: Stroke, now: number) {
-  const { point, tool, start } = action
-  action.landed = true
-  if (tool === 'pick' || tool === 'hammer') {
-    const id=action.first!, hit=action.contact!, normal=action.normal!
-    if (tool==='pick') {
-      const count=road.loose.length
-      if(!work({tool,first:id,timeMs:start,point:{x:hit.x,y:hit.y,z:hit.z}})) return
-      const rock=rocks.get(id)
-      if(rock){
-        scar(material,rock,hit,normal)
-        shudder={id,at:now}
-      }
-      if(road.loose.length>count) split={id:road.loose.at(-1)!.id,hit,at:now}
-      jolt=now
-    } else if(!work({tool,facing:{x:Math.sin(camera.rotation.y),z:Math.cos(camera.rotation.y)},timeMs:start})) return
-    effects.chips(now,hit,normal)
-    return
+function land(action:Stroke,now:number){
+  const {point,tool,start,kind}=action
+  action.landed=true
+  const hit=action.contact!,normal=action.normal!
+  const count=road.loose.length,flights=road.soil.flights.length,cut=road.nextBundle
+  const ok=work(tool==='hammer'?{tool,timeMs:start,facing:{x:Math.sin(camera.rotation.y),z:Math.cos(camera.rotation.y)}}:
+    tool==='pick'?{tool,first:action.first!,timeMs:start,point:{x:hit.x,y:hit.y,z:hit.z}}:
+    tool==='rammer'?{tool,timeMs:start,holdMs:action.holdMs,point}:
+    {tool,timeMs:start,point,from:action.from!,velocity:action.velocity})
+  if(!ok) return
+  jolt=now
+  weight=tool==='rammer'?1.18:tool==='pick'?0.94:tool==='billhook'?0.22:0.48
+  if(tool==='hammer'){effects.chips(now,hit,normal);return}
+  const stone=kind==='boulder'||kind==='block'||kind==='loose'||kind==='paved'||kind==='sand'||kind==='exposed'
+  const green=kind==='clump'||kind==='brush'||kind==='stump'
+  const strong=tool==='rammer' && !stone && !green
+  action.glance=stone || green || (tool==='spade' && road.soil.flights.length===flights)
+  if(tool==='pick' && kind==='boulder'){
+    const id=action.first!,rock=rocks.get(id)
+    if(rock){
+      scar(material,rock,hit,normal)
+      shudder={id,at:now}
+    }
+    if(road.loose.length>count){
+      action.wedged=true
+      split={id:road.loose.at(-1)!.id,hit,at:now+t.pickStopMs}
+    }
   }
-  if (action.obstacle) {
-    feedback.knock(action.obstacle, now)
-    return
+  if(green && kind==='clump'){
+    const plant=ground.flat().find(m=>m.metadata.kind==='clump' && Math.hypot(m.position.x-point.x,m.position.z-point.z)<0.15)
+    if(plant) feedback.knock(plant,now)
   }
-  const i = sample(point)
-  const hard = tool==='rammer' ? road.bed.firmness[i]===1 :
-    !cover(road,point) && !pavedAt(road,point) && road.bed.depth[i]>=t.firmDepth
-  const moved = tool === 'spade'
-    ? work({ tool, point, timeMs: start, from: action.from!, velocity:action.velocity })
-    : work({ tool, point, timeMs: start, holdMs: action.holdMs })
-  if (hard || !moved) {
-    action.glance = true
-  }
-  if (tool === 'spade') {
-    if (moved) effects.scatter(now,point,road.biteSeed)
-  } else if (!action.glance) {
-    effects.dust(now, new Vector3(point.x, road.bed.heights[i], point.z), action.hard)
-    if (action.hard) jolt = now
+  if(tool==='billhook' && road.nextBundle>cut) effects.cutPlant(now,{...point,size:0.68},0.53)
+  if(stone && tool==='pick') effects.chips(now,hit,normal)
+  else if(stone || tool==='billhook' || kind==='open' || (tool==='spade' && action.glance))
+    effects.mark(now,hit,stone,stone && tool==='billhook',normal)
+  if(strong) effects.dust(now,hit,action.hard)
+  if(tool==='spade' && !action.glance) effects.scatter(now,point,road.biteSeed)
+  for(const m of road.impact){
+    if(m.material==='rock' || m.material==='slab'){
+      if(!stone) effects.mark(now,new Vector3(m.x,0.012,m.z),true,tool==='billhook',Vector3.Up())
+    }else if(m.material!=='verge') effects.puff(now,m,tool==='pick')
   }
 }
 
 function release() {
+  hammerAim=undefined
   pressing = false
   charge.cancel()
   drag = undefined
@@ -238,6 +267,7 @@ function reset() {
 }
 function select(index: number) {
   if (tools[index] === tool) return
+  if(tool==='hands' && road.armful.length) work({tool,target:'discard',from:camera.position,point:camera.position})
   if(road.block.carried && !work({tool:'hands',target:'set',point:camera.position})) return
   if (tool==='hands' && road.held!==null) {
     const {x,z}=camera.position
@@ -295,6 +325,10 @@ canvas.addEventListener('pointerdown', async e => {
   const hit = aim()
   const now = performance.now()
   const { target, point, inReach } = hit
+  if(tool==='hands' && road.armful.length){
+    work({tool,target:'discard',from:camera.position,point:point??camera.position.add(camera.getForwardRay().direction.scale(t.brushCast))})
+    return
+  }
   if(tool==='hands' && road.block.carried){
     if(point && inReach) work({tool,target:'set',point})
     return
@@ -304,16 +338,19 @@ canvas.addEventListener('pointerdown', async e => {
     else if(road.block.load===null) work({tool,target:'block'})
     else {
       pressing=true
+      hammerAim=camera.getForwardRay().direction.clone()
       begin(now, hit)
     }
     return
   }
-  if (tool === 'spade' || tool === 'pick') {
+  if (tool === 'spade' || tool === 'pick' || tool==='billhook') {
     pressing = true
     begin(now, hit)
   }
-  if (tool === 'rammer' && !stroke && inReach && target && point && inside(point) &&
-      target.kind !== 'paved' && now >= road.ready.rammer) charge.press(now)
+  if(tool==='rammer'){
+    pressing=true
+    if(!stroke && inReach && now>=road.ready.rammer) charge.press(now)
+  }
   if (tool === 'hands' && road.held !== null) {
     if(hit.add && target){
       work({tool,target:'loose',id:target.index})
@@ -321,7 +358,6 @@ canvas.addEventListener('pointerdown', async e => {
     }
     if (hit.offer && point) {
       if (work({ tool, target: 'pave', point, angle })){
-        for(const p of hit.offer.waste) effects.chips(now,new Vector3(p.x,0,p.z),Vector3.Up())
         angle=0
       }else if(hit.offer.reason==='rough') lastSwing=now
       return
@@ -333,8 +369,9 @@ canvas.addEventListener('pointerdown', async e => {
   }
   if (!target || !inReach || !point) return
   const { kind, index } = target
-  if ((tool === 'billhook' || tool === 'hands') && kind === 'clump') work({ tool: 'billhook', clump: index })
   if (tool !== 'hands') return
+  if(kind==='brush') work({tool,target:'gather',point})
+  if(kind==='stump') work({tool,target:'pull',id:index})
   if (kind === 'loose' || kind === 'paved') work({ tool, target: kind, id: index })
   if (kind === 'exposed' && hit.mesh) feedback.knock(hit.mesh as ReturnType<typeof drawLoose>, now)
 })
@@ -342,7 +379,8 @@ window.addEventListener('pointerup', e => {
   if (e.button === 2) drag = undefined
   if (e.button === 0) {
     pressing = false
-    if(stroke?.tool==='hammer') stroke=undefined
+    hammerAim=undefined
+    if(stroke?.tool==='hammer' && !stroke.landed) stroke=undefined
     const now = performance.now()
     const held = charge.release(now, true)
     if (held !== undefined) begin(now, aim(), held)
@@ -380,20 +418,23 @@ engine.runRenderLoop(() => {
   walk(dt / 1000)
   elevation+=(heightAt(road,camera.position)-elevation)*(1-Math.exp(-dt/t.eyeEaseMs))
   const impact = Math.min(1, (now - jolt) / t.joltMs)
-  camera.position.y = t.eye + elevation - t.jolt * Math.sin(impact * Math.PI * 2) * (1 - impact)
+  camera.position.y = t.eye + elevation - weight*t.jolt * Math.sin(impact * Math.PI * 2) * (1 - impact)
+  drawBrush(now)
   const auto = charge.release(now)
   if (auto !== undefined) begin(now, aim(), auto)
   if (stroke) {
     const age = now - stroke.start
     const dig = stroke.tool === 'spade', pick = stroke.tool === 'pick', hammer = stroke.tool === 'hammer'
-    if (!stroke.landed && age >= (dig ? t.digContactMs : pick ? t.pickContactMs : hammer ? t.hammerContactMs : stroke.hard ? t.fastStrikeMs : t.strikeMs)) land(stroke, now)
-    if (age >= (dig ? t.strokeMs : pick ? t.pickMs : hammer ? t.hammerMs : stroke.hard ? t.fastBeatMs : t.ramBeatMs)) stroke = undefined
+    if (!stroke.landed && age >= (stroke.tool==='billhook'?t.hookContactMs:dig ? t.digContactMs : pick ? t.pickContactMs : hammer ? t.hammerContactMs : stroke.hard ? t.fastStrikeMs : t.strikeMs)) land(stroke, now)
+    if (age >= (stroke.tool==='billhook'?t.hookMs:dig ? t.strokeMs : pick ? t.pickMs : hammer ? t.hammerMs : stroke.hard ? t.fastBeatMs : t.ramBeatMs)) stroke = undefined
   }
   updateSurface()
   drawSand(now)
   drawBlock(stroke?.tool==='hammer')
   const hit = aim()
-  if (pressing && !stroke) begin(now, hit)
+  const next=repeat(pressing,!!stroke,tool,road.block.load!==null)
+  if(next==='charge' && hit.inReach && now>=road.ready.rammer) charge.press(now)
+  if(next==='swing') begin(now,hit)
   const holding = charge.age(now)
   effects.animate(now)
   const cue = hud(road, tool, hit.target, hit.inReach, locked(), fallback, !!hit.offer, holding, hit.nearFeet)
@@ -420,12 +461,30 @@ engine.runRenderLoop(() => {
   }
   if(split){
     const mesh=loose.get(split.id)
-    const p=Math.min(1,(now-split.at)/t.splitMs)
+    const p=clamp((now-split.at)/t.splitMs,0,1)
     if(mesh){
       mesh.position.copyFrom(Vector3.Lerp(split.hit,mesh.position,p))
+      mesh.isVisible=now>=split.at
       mesh.scaling.setAll(0.46+0.54*p)
     }
     if(!mesh || p===1) split=undefined
   }
+  // Body leads the rig. Restore the eye after drawing, so the lean
+  // never changes the aim, footprint or walking direction.
+  const age=stroke?now-stroke.start:0
+  const contact=stroke?.tool==='spade'?t.digContactMs:stroke?.tool==='billhook'?t.hookContactMs:
+    stroke?.tool==='pick'?t.pickContactMs:stroke?.tool==='hammer'?t.hammerContactMs:stroke?.hard?t.fastStrikeMs:t.strikeMs
+  const lead=stroke?Math.sin(Math.PI*Math.min(1,age/contact)):0
+  const heave=tool==='hands' && !stroke?Math.sin(Math.PI*Math.min(1,(now-lastSwing)/t.swingMs)):0
+  const brace=holding===undefined?0:Math.sin(Math.PI*Math.min(1,holding/t.liftMs))
+  const dip=0.032*brace+lead*(stroke?.tool==='spade'?0.072:stroke?.tool==='hammer'?0.018:-0.033)+0.09*heave+
+    (stroke?.tool==='rammer'?Math.sin(impact*Math.PI)*0.082:0)
+  const turn=lead*(stroke?.tool==='pick'?0.044:0.021)
+  camera.position.y-=dip
+  camera.rotation.z+=turn
+  camera.rotation.x+=dip*0.44
   scene.render()
+  camera.rotation.x-=dip*0.44
+  camera.rotation.z-=turn
+  camera.position.y+=dip
 })

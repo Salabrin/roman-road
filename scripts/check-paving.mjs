@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
-const root = 'artifacts/fix17/'
+const root = 'artifacts/fix18/'
 const plain = process.argv.includes('--static')
 const width = Number(process.env.WIDTH || 1280)
 const height = width === 1024 ? 768 : width === 1920 ? 1080 : 720
@@ -144,7 +144,7 @@ try {
       }})
     }
   })
-  const stamp = 'Stage 1 · 18 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
+  const stamp = 'Stage 1 · 19 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
   async function open(scene='') {
     if(scene) await page.goto('about:blank')
     await page.goto(host+'/stage/index.html'+scene)
@@ -161,11 +161,10 @@ try {
     await advance(50)
     console.log(stamp,scene)
   }
-  const finished=process.argv.includes('--finish')
-  const patch=finished || process.argv.includes('--patch')
+  const patch= process.argv.includes('--patch')
   const joint=process.argv.includes('--joint')
-  const special=['trim','garden','yard'].find(n=>process.argv.includes('--'+n))
-  await open(finished?'#finish':special?'#'+special:joint?'#joint':patch?'#patch':process.argv.includes('--lumps')?'#lumps':'')
+  const special=['materials','garden','yard'].find(n=>process.argv.includes('--'+n))
+  await open(special?'#'+special:joint?'#joint':patch?'#patch':process.argv.includes('--lumps')?'#lumps':'')
   if(plain) {
     if(process.argv.includes('--smoke')){
       for(let i=1;i<=5;i++) await tool(i)
@@ -179,23 +178,137 @@ try {
       console.log('replayed',events.length)
     }
   } else if(special==='garden'){
-    await tool(1)
-    for(const a of (await read()).plants){
-      const kind=a.cuts
-      await stand(a.x,a.z-2.18)
-      await aim(a.x,a.z,[0,0.16,0.29,0.51][kind])
-      await snap('plant'+kind+'-0')
-      for(let i=1;i<=kind;i++){
-        const hit=await aim(a.x,a.z,kind===3?0.22:0.14)
-        assert.equal(hit.target?.kind,'clump')
-        await click(158)
-        await snap('fall'+kind+'-'+i)
-        await tick(560)
-        const remaining=(await read()).plants.find(b=>b.x===a.x)?.cuts??0
-        assert.equal(remaining,kind-i)
-        await snap('plant'+kind+'-'+i)
+    const plants=(await read()).plants
+    async function tidy(){
+      for(let n=0;n<6;n++){
+        const state=await read()
+        const piece=state.brush.find(a=>Math.abs(a.x)<2.48)
+        if(!piece) break
+        await tool(4)
+        await stand(piece.x,piece.z-0.64)
+        for(const dz of [0,-0.14,0.17,-0.25]){
+          const q=await aim(piece.x,piece.z+dz,0.08)
+          if(q.target?.kind==='brush') break
+        }
+        await click(380)
+        const s=await read()
+        assert.ok(s.arm,'empty hands near '+JSON.stringify([piece,s.target,s.point]))
+        await snap('gather')
+        await aim(Math.sign(piece.x||1)*5,piece.z)
+        await click(550)
+        assert.equal((await read()).arm,0)
+      }
+      assert.ok(!(await read()).brush.some(a=>Math.abs(a.x)<2.48))
+    }
+    for(const [i,a] of plants.entries()){
+      await stand(a.x,a.z-1.24)
+      await tool(4)
+      await aim(a.x,a.z,0.22)
+      await click()
+      assert.equal((await read()).plants.find(p=>p.x===a.x).cuts,a.cuts)
+      await tool(1)
+      await snap('whole'+i)
+      const group=(await read()).stems[i]
+      for(const [j,s] of group.entries()){
+        await aim(s.x,s.z,0.075)
+        await input('down')
+        for(let k=0;k<(i===2?3:1);k++){
+          await tick(128)
+          await snap('hook-wind')
+          await tick(118)
+          await snap('hook-hit')
+          await tick(119)
+          await snap('hook-back')
+          if(i===2 && k<2) await tick(65)
+        }
+        await input('up')
+        await tick(510)
+        await snap('cut'+i+'-'+j)
+        console.log('cut',i,j,(await read()).plants.map(p=>p.cuts))
+      }
+      assert.ok(!(await read()).plants.some(p=>p.x===a.x),'plant remains')
+      await snap('brush'+i)
+      await tidy()
+    }
+    const a=plants[2]
+    await stand(a.x,a.z-1.28)
+    await aim(a.x,a.z,0.12)
+    await click()
+    assert.equal((await read()).stumps.length,1)
+    await tool(5)
+    await click(550)
+    await tool(2)
+    for(const dx of [-0.28,0.28,0]){
+      await aim(a.x+dx,a.z,0.02)
+      await input('down')
+      await tick(370)
+      await tick(220)
+      await input('up')
+      await tick(490)
+      if(dx<0) await snap('half-roots')
+      const [s]=(await read()).stumps
+      console.log('free',s.free,s.pull)
+      if(s.pull) break
+    }
+    await tool(4)
+    await aim(a.x,a.z,0.14)
+    await click(340)
+    assert.equal((await read()).stumps.length,0)
+    assert.equal((await read()).arm,1)
+    await aim(5,1)
+    await click(560)
+    assert.equal((await read()).arm,0)
+    await aim(a.x,a.z,0)
+    await snap('cleared')
+  } else if(special==='materials'){
+    for(const [j,z] of [2,4,6,8,10,12].entries()){
+      for(const [k,key] of [1,2,3,5].entries()){
+        const x=(k-1.5)*1.14
+        const name=['hook','dig','ram','pick'][k],tag=name+j
+        await tool(key)
+        await stand(x,z-1.24)
+        await aim(x,z-(j===5?0.29:0),[0,-0.15,-0.2,0.34,0,0.08][j])
+        await snap(tag+'-before')
+        await input('down')
+        if(key===3){
+          await tick(310)
+          await snap(tag+'-wind')
+          await input('up')
+        }
+        const contact=[225,154,360,270][k], end=[420,355,550,490][k]
+        if(key!==3){
+          await tick(Math.round(contact*0.53))
+          await snap(tag+'-wind')
+          await tick(contact+14-Math.round(contact*0.53))
+          await input('up')
+        }else await tick(contact+14)
+        await snap(tag+'-hit')
+        const state=await read()
+        assert.ok(state.impact.some(m=>m.material===['earth','loose','firm','rock','slab','plant'][j]),tag)
+        console.log(tag,state.impact.map(i=>i.material).join(','))
+        await tick(Math.floor((end-contact)*0.68))
+        await snap(tag+'-back')
+        await tick(540)
+        await snap(tag+'-after')
       }
     }
+    await tool(3)
+    await stand(0,14.25)
+    await aim(0,15.7,-0.08)
+    await snap('lip-before')
+    await input('down')
+    for(let k=0;k<2;k++){
+      await tick(650)
+      await tick(400)
+      const s=await read()
+      assert.ok(['earth','loose'].every(m=>s.impact.some(a=>a.material===m)),JSON.stringify(s.impact))
+      if(!k) await tick(180)
+    }
+    await input('up')
+    await tick(490)
+    await tool(4)
+    await tick(230)
+    await snap('lip-after')
   } else if(special==='yard'){
     const {loose}=await read()
     await tool(4)
@@ -219,17 +332,6 @@ try {
     await stand(0,-4.6)
     await aim(0,-3.05,0.3)
     await snap('pile')
-  } else if(special==='trim'){
-    await tool(4)
-    const s=await aim(0.078,1.53,-tuning.firmDepth)
-    assert.ok(s.offer.waste.length && !s.offer.reason)
-    await snap('trim')
-    await click(96)
-    await snap('chips')
-    await tick(540)
-    const after=await read()
-    assert.deepEqual(after.last.vertices,s.offer.vertices)
-    await snap('trimmed')
   } else if(joint){
     await tool(4)
     const s=await aim(0.35,1.53,-tuning.firmDepth)
@@ -252,25 +354,20 @@ try {
   } else if(patch){
     await tool(4)
     await tick(750)
-    const prefix=finished?'finished-':''
-    if(finished){
-      const p=await read()
-      assert.ok(p.metres>=3)
-      console.log('Completed',p.metres,p.count)
-    }
-    await snap(prefix+'standing')
+    assert.ok((await read()).packing)
+    await snap('standing')
     await page.evaluate(()=>window.above={x:0,z:1.53,height:2.4})
     await tick(100)
-    await snap(prefix+'above')
+    await snap('above')
     await page.evaluate(()=>window.above={x:0,z:1.53,height:0.8})
     await tick(100)
-    await snap(prefix+'detail')
+    await snap('detail')
     await page.evaluate(()=>window.above={x:-3.24,z:1.45,height:1.75,yaw:Math.PI/2,pitch:0.56})
     await tick(100)
-    await snap(prefix+'verge')
-    await page.evaluate(done=>window.above={x:2.04,z:done?3.62:3.08,height:0.19,yaw:Math.PI,pitch:0.28},finished)
+    await snap('verge')
+    await page.evaluate(()=>window.above={x:2.04,z:3.08,height:0.19,yaw:Math.PI,pitch:0.28})
     await tick(100)
-    await snap(prefix+'section')
+    await snap('section')
   } else if(process.argv.includes('--lumps')){
     await tool(4)
     const s=await aim(0,0.3,-tuning.firmDepth)
@@ -293,7 +390,20 @@ try {
       return p
     }
     const {plants,b,block}=await read()
-    for(let i=0;i<plants[0].cuts;i++) await act(1,plants[0],180)
+    await tool(1)
+    await stand(plants[0].x,plants[0].z-1.16)
+    for(const s of (await read()).stems[0]){
+      await aim(s.x,s.z,0.08)
+      await input('down')
+      await tick(130)
+      await snap('slice-wind')
+      await tick(110)
+      await snap('slice-hit')
+      await input('up')
+      await tick(103)
+      await snap('slice-back')
+      await tick(117)
+    }
     await check(p=>p.plants.length===plants.length-1,'clear')
     await tool(2)
     await stand(-0.6,0.1)
@@ -304,7 +414,15 @@ try {
       await input('down')
       for(let k=0;k<3;k++){
         await aim(at.x+dx,at.z+dz,k?-tuning.firmDepth:0)
-        await tick(365)
+        if(k===0 && dx<0 && dz<0){
+          await tick(28)
+          await snap('blade-wind')
+          await tick(94)
+          await snap('blade-hit')
+          await tick(103)
+          await snap('blade-back')
+          await tick(140)
+        }else await tick(365)
       }
       await input('up')
     }
@@ -315,13 +433,25 @@ try {
     await input('down')
     await tick(Math.round(((await read()).green+0.1)*tuning.meterMs))
     await input('up')
-    await tick(390)
+    await tick(140)
+    await snap("rammer-hit")
+    await tick(250)
     await check(p=>p.firm>20,'ram')
     await tool(5)
     await stand(b.x+2.32,b.z)
     await aim(b.x,b.z,0.85)
     await input('down')
-    for(let i=0;i<3;i++) await tick(tuning.pickMs+15)
+    for(let i=0;i<3;i++){
+      await tick(147)
+      await snap(i===2?'mine-wind':'mine-normal-wind')
+      await tick(133)
+      await snap(i===2?'mine-hit':'mine-normal-hit')
+      await tick(106)
+      await snap(i===2?'mine-lever':'mine-normal-bounce')
+      await tick(63)
+      await snap(i===2?'mine-back':'mine-normal-back')
+      await tick(tuning.pickMs+15-449)
+    }
     await input('up')
     await tick(2000)
     const mined=await check(p=>p.loose.length===1,'mine')
@@ -329,7 +459,12 @@ try {
     const rock=mined.loose[0]
     await focus(rock,1.1)
     await snap('rough')
-    await click()
+    await click(60)
+    await snap('bend')
+    await tick(91)
+    await snap('heave')
+    await tick(180)
+    await snap('lift')
     await check(p=>p.held===rock.id,'carry rough stone')
     assert.equal(await page.locator('#teach').textContent(),words.split)
     await tool(6)
@@ -339,11 +474,16 @@ try {
     await snap('empty')
     await click(380)
     await check(p=>p.block.load===rock.id,'load')
+    await aim(block.x,block.z,tuning.blockHeight+rock.height-0.035)
     await snap('loaded')
     await input('down')
     await tick(145)
     await snap('hammer')
-    await tick(320)
+    await tick(108)
+    await snap('hammer-hit')
+    await tick(105)
+    await snap('hammer-back')
+    await tick(107)
     await input('up')
     await tick(100)
     await check(p=>p.block.hits===1,'first blow')

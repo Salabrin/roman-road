@@ -25,6 +25,7 @@ const bound = (x: number, last: number) => Math.max(0,Math.min(last,x))
 function bedHeight(road:Road,i:number) {
   const b=road.bed
   if(b.depth[i]<t.firmDepth || b.firmness[i]===1) return b.heights[i]
+  if(b.skimmed[i] && !b.clods[i]) return b.heights[i]
   return b.heights[i]+1.55*b.relief[i]-0.031
 }
 function height(road: Road, col: number, row: number, wx: number[], wz: number[]) {
@@ -120,10 +121,13 @@ const fragmentSource = `
     else earth+=steep*(.048*sin(41.*h+1.7*broad.y)+.045*smoothstep(.57,.61,layer));
     vec3 base=mix(earth,vec3(.975,.845,.625),pale);
     float firm=smoothstep(.82,.96,compact)*smoothstep(.44,.75,field.g);
-    float rough=thrown ? 1. : smoothstep(.46,.73,field.g)*(1.-firm);
+    float rough=thrown ? (1.-compact)*(1.+field.g*.7) : smoothstep(.46,.73,field.g)*(1.-firm);
+    if(!thrown && field.g>1.) rough*=1.-.66*smoothstep(1.,1.95,field.g);
+    if(!thrown && field.g<0.) rough+=.72*smoothstep(1.,1.9,-field.g);
     vec4 lumps=texture2D(clods,ground/3.2);
     vec2 slopes=(lumps.rg-vec2(.502))*3.54;
     normal=normalize(vec3(-grad.x-rough*slopes.x,1.,-grad.y-rough*slopes.y));
+    if(!thrown && field.g<0.) base=mix(base,vec3(.39,.207,.118),min(1.,-field.g*1.6));
     base*=1.-.085*firm;
     float sand=.16*crumbs.x+.085*grit.x+.09*broad.y-.12*smoothstep(.23,.46,crumbs.y);
     float mineral=.14*grit.y+.07*broad.x-.22*smoothstep(.24,.47,grit.z);
@@ -144,7 +148,8 @@ const fragmentSource = `
     light*=mix(1.,.92+.17*lumps.a-.36*lumps.b,rough);
     float rim=1.-smoothstep(.032,.055,field.a);
     float crease=1.-smoothstep(.009,.029,abs(field.a-.066));
-    light+=firm*(.064*rim-.044*crease);
+    light+=firm*(.108*rim-.078*crease);
+    if(!thrown && field.g<0.) light+=compact*(-.135+.14*rim-.12*crease);
     gl_FragColor=vec4(base*(light+textureLight)*(1.-.49*shade),1.);
   }`
 
@@ -183,6 +188,8 @@ function deposits(scene:Scene,road:Road,grain:RawTexture,clods:RawTexture,presse
           const x=c*step-extent
           data[i*4]=depth ? layer.base[i]+depth+0.009 :
             Math.abs(x)>t.width/2 ? -0.018 : ground(road,{x,z:(row-apronRows)*step})-0.018
+          data[i*4+1]=layer.churn[i]
+          data[i*4+2]=layer.packed[i]
           data[i*4+3]=-1
         }
       }
@@ -273,7 +280,7 @@ export function surface(scene: Scene, road: Road) {
       for (let r=0;r<=rows;r++) for (let c=0;c<stride;c++) {
         const i = (id*rows+r)*stride+c
         data[i*4] = bedHeight(road,i)
-        data[i*4+1] = Number(bed.depth[i]>=t.firmDepth)
+        data[i*4+1] = bed.depth[i]>=t.firmDepth ? (bed.skimmed[i] && !bed.clods[i]?2:1) : bed.packed[i]?-1:bed.clods[i]?-2:0
         data[i*4+2] = bed.firmness[i]
         data[i*4+3] = bed.impression[i]
       }

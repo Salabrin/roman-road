@@ -67,6 +67,7 @@ test('pick breaks earth for a deeper bite, churns loose dirt and pries firm grou
   expect(r.soil.depth[j]).toBeLessThan(0.16)
   hit('pick')
   expect(r.soil.packed[j]).toBe(0)
+  expect(r.soil.churn[j]).toBe(1)
   hit('spade')
   expect(r.soil.depth[j]).toBe(0)
 })
@@ -89,6 +90,9 @@ test('rigid paving skids, scratches, pries, beds and lifts',()=>{
   r.slabs.set(900,{vertices:box(0.5,0.5),height:t.bedRise})
   yes({tool:'hands',target:'pave',point:p})
   const s=r.paving[0], v=structuredClone(s.vertices)
+  expect(s.rise).toBe(t.slabSeat)
+  hit("rammer")
+  expect(s.rise).toBe(0)
   for(const tool of ['spade','billhook','pick'] as const){
     hit(tool)
     expect(r.impact[0].material).toBe('slab')

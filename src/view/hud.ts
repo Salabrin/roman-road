@@ -1,3 +1,4 @@
+import { canPull, bush } from '../rules/clearing.ts'
 import { tuning as t } from '../tuning.ts'
 import { tools } from '../content.ts'
 import type { Tool } from '../content.ts'
@@ -55,21 +56,27 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   const kind = target?.kind
   const stone = kind === 'paved' || kind === 'loose'
   const carrying = tool === 'hands' && held
-  const clear = kind === 'clump' && (tool === 'billhook' || (tool === 'hands' && !held))
+  const clear = kind === 'clump' && tool === 'billhook'
   const add = target?.kind==='loose' && road.held!==null && road.slabs.has(road.held) && road.slabs.has(target.index)
   const lift = tool === 'hands' && ((!held && stone) || (add && road.stack.length<t.stackLimit))
   const dig = tool === 'spade' && (kind === 'ground' || kind === 'exposed')
   const ram = tool === 'rammer' && kind === 'ground'
   const mine = tool === 'pick' && kind === 'boulder'
   const block = tool==='hands' && target?.kind==='block'
-  const usable = block || clear || lift || dig || ram || mine || carrying
+  const bundle=road.armful.length>0
+  if(bundle) label(toolName,words.bundle)
+  const usable = tool!=='hands' || block || lift || carrying || bundle || kind==='brush' || kind==='stump'
   aim.classList.toggle('active', inReach && usable)
   let line = ''
   if (finished(road)) line = words.complete
+  else if(bundle) line=words.discard
   else if (road.block.carried && inReach) line=words.place
   else if (carrying && !road.block.carried && !block && !offer && !add) line = nearFeet ? words.place : words.toss
   else if (inReach && target) {
-    if (lift) line = words.lift
+    if(kind==='stump') line=canPull(road,road.plants[target.index])?words.pull:words.roots
+    else if(kind==='brush' && tool==='hands') line=words.gather
+    else if(clear && bush(road.plants[target.index])) line=words.side
+    else if (lift) line = words.lift
     else if (clear) line = road.plants[target.index].cuts > 1 ? words.large : words.clear
     else if (dig) line = words.dig
     else if (ram) line = words.ram
@@ -78,5 +85,5 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   hint.hidden = !line
   label(hint, line)
   return { highlight: inReach && (block || kind === 'boulder' || kind === 'exposed' || lift || kind === 'clump'),
-    mark: inReach && (dig || ram), ready: inReach && (usable || carrying) }
+    mark: inReach && (dig || ram), ready: inReach }
 }
