@@ -1,6 +1,7 @@
 import { sweep } from './player.ts'
 import { build } from 'vite'
 import { execFileSync } from 'node:child_process'
+import { words } from '../src/words.ts'
 import { tuning } from '../src/tuning.ts'
 import { chromium } from 'playwright-core'
 import { createServer } from 'node:http'
@@ -447,6 +448,8 @@ try {
     await tick(4000)
     const mined=(await read()).loose.filter(s=>s.id>=b.nextStone)
     assert.equal(mined.length,3)
+    const teaching=page.locator('#teach')
+    assert.ok(await teaching.isHidden())
     async function lift(id){
       const s=(await read()).loose.find(a=>a.id===id)
       await tool(4)
@@ -457,7 +460,9 @@ try {
     }
     for(const [i,stone] of mined.toSorted((a,b)=>b.y-a.y).entries()){
       await lift(stone.id)
+      assert.equal(await teaching.isVisible(),i===0)
       if(!i){
+        assert.equal(await teaching.textContent(),words.dress)
         await shot('teaching')
         const a=await focus({x:0,z:0.9,y:-0.42},0.65)
         assert.equal(a.offer?.reason,'rough')
@@ -469,6 +474,7 @@ try {
       await stand(1.22*(i-1),-2.8)
       await tool(6)
       await tick(1800)
+      assert.ok(await teaching.isHidden())
       const s=(await read()).loose.find(a=>a.id===stone.id)
       assert.ok(s.sleeping)
       assert.ok(Math.hypot(s.x-1.22*(i-1),s.z+2.8)<0.1)
@@ -509,6 +515,7 @@ try {
     }
     for(const [i,s] of mined.entries()){
       await lift(s.id)
+      assert.ok(await teaching.isHidden())
       const a=await focus({x:1.6*(i-1),z:0.9,y:-0.42},0.65)
       assert.ok(a.offer && !a.offer.reason)
       await click(400)
@@ -516,6 +523,7 @@ try {
     }
     await stand(0,-2.1)
     await look(0,0.46)
+    assert.equal(await page.locator('#count').innerText(),words.finished(1.8,tuning.length))
     await shot('three-laid')
     assert.equal(clips.size,0)
     console.log('Mined, carried, dressed and laid',mined.map(s=>s.id),'rough refusal and resume OK')

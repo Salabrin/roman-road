@@ -17,7 +17,7 @@ export const words = {
   dig: 'Dig  ·  Hold to dig',
   toss: 'Click to toss  ·  Look down to set down',
   place: 'Click to set down',
-  dress: '6  ·  Hammer   ·   Hold to dress a rough stone on the ground.',
+  dress: 'Press 6 for the hammer, then aim at the stone and hold to dress it.',
   teach: 'Brown means dig, rough means ram, flat means pave.',
   wider: 'Make the window wider.',
   complete: 'The road is finished.',

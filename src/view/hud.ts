@@ -46,7 +46,7 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
     label(teach,words.dress)
     teach.hidden=false
     window.setTimeout(()=>{teach.hidden=true},t.teachHammerMs)
-  } else if (taughtHammer ? tool==='hammer' : locked || total>0) teach.hidden=true
+  } else if (taughtHammer ? !held : locked || total>0) teach.hidden=true
   const kind = target?.kind
   const stone = kind === 'paved' || kind === 'loose'
   const carrying = tool === 'hands' && held

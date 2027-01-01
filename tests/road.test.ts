@@ -6,7 +6,7 @@ import { area, update, type Point, cells, sample, patch, step, stride, wedge, sl
 import { tuning as t } from '../src/tuning.ts'
 import { outsideRocks, rockScale } from '../src/rules/supply.ts'
 import { heightAt, walkStep } from "../src/rules/walking.ts"
-import { readiness, fit, pavedLength, walkingSpeed, covered } from '../src/rules/paving.ts'
+import { readiness, fit, footprint, pavedAt, pavedLength, walkingSpeed, covered } from '../src/rules/paving.ts'
 import { ground, cover, soilIndex, extent, launch, columns, points as samples } from '../src/rules/soil.ts'
 import { player } from '../scripts/player.ts'
 
@@ -635,10 +635,18 @@ test('mined rough stone keeps each cut through interruptions, requires four and 
     }
   }
   expect(apply(r,hammer(id,2000))).toBe(false)
+  const slab=r.loose[0]
+  expect(slab.height).toBe(t.dressedHeight)
+  const covers=footprint(slab)
+  for(const offset of [-0.01,0.01]){
+    expect(covers({x:slab.x+t.stoneWidth/2+offset,z:slab.z})).toBe(offset<0)
+    expect(covers({x:slab.x,z:slab.z+t.stoneLength/2+offset})).toBe(offset<0)
+  }
   play(r,[take(id),pave(p),{tool:'hands',target:'paved',id},drop(3,-1)])
   expect(r.loose[0].height).toBe(t.dressedHeight)
   play(r,[take(id),pave(p)])
   expect(r.paving).toEqual([{...p,id}])
+  expect(pavedAt(r,{x:p.x+t.paverWidth/2-0.01,z:p.z+t.paverLength/2-0.01})?.id).toBe(id)
 })
 
 test('dressing in a stack preserves the base, lowers the support and replays exactly',()=>{

@@ -61,4 +61,50 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2027-01-01 · Stage 1 · 16 · The build appends the short commit ID. Merged origin/main at 20cfd55 into the stage branch (40cc8fc). The four protected files match that main commit.
+
+### Director's answers
+
+1. The fourth hammer blow flattens the stone in place, keeping the loose 0.62 × 0.68 m footprint. Only laying it gives it the 1.6 × 1.8 m paving footprint.
+2. The director withdrew the extra job-list line. Round 10 removed that list. Metres paved remains the only count. The contextual hint from `src/words.ts` appears on the first rough pickup, disappears on set-down or after six seconds, and stays dismissed for the rest of that game.
+
+After the director's answers, reran all 58 quick tests (13.58 s), including checks immediately inside and outside the dressed block's loose footprint and at the laid slab's corner. At 1280×720 and 1024×768, reran the three-stone controls and fallback input checks. Verified the hint text on the first rough pickup, dismissal on set-down, no repeat on the next rough or dressed pickups, and only metres paved after laying. Inspected `artifacts/fix15/hint.jpg`. Build, docs and whitespace checks passed. No rules or bot changes in this follow-up, so the long roads and timings below are from the earlier checks.
+
+### Whole road
+
+Timed `npm run bot`, seed 42, four 9 m passes. Both runs paved 36 m with 2,141 cuts, 264 prints and 60 stones. Orders rose from 2,738 to 2,978. Dressing accounts for 240 hammer orders and 1.30 s spent waiting for support. The release positions changed travel. No retuning of walking, dirt, paving, digging or ramming.
+
+| Simulated seconds | Before | Local run |
+|---|---:|---:|
+| Clearing | 50.40 | 50.40 |
+| Digging | 769.48 | 769.48 |
+| Lifting | 116.20 | 116.20 |
+| Mining | 75.84 | 75.84 |
+| Dressing | 0 | 109.30 |
+| Carrying | 257.89 | 251.06 |
+| Ramming | 195.46 | 195.46 |
+| Laying | 84.00 | 84.00 |
+| Walking | 594.83 | 586.56 |
+| Total | 2144.10 | 2238.30 |
+
+35:44.10 before, 37:18.30 in the local run. Simulated time increased by 94.20 s.
+
+### Implementation and observations
+
+- Added surface colour variation, seeded flecks, thin branching cracks and soft rims from actual impression distances. No physical relief added to firm earth. In Chrome at 1280×720 and 1024×768 I inspected standing and close views, colour and greyscale, in daylight and beside the shaded lip. The loose clods and hollows remain distinct from the flush packed grain. Close shots use the observer's narrower field of view.
+- The pick still yields one stone per three 490 ms swings. Both hands follow the shaft. The last 105 ms of the drive leads to a 65 ms stop. The point targets the picked position. Chips, dust, a local fracture that grows with repeat strikes, a short shudder and a camera jolt mark contact. The body releases just outside the hit face. Its first 155 ms of drawing start at the hit. The bot favours the end of right-hand outcrops to avoid shedding blocks onto the bed.
+- Dressing progress belongs to the stone ID. A rough offer gives a dashed outline and a movement in the hands. The first rough carry shows the teaching line. Key 6 sets it down. A supported stone takes four 450 ms hammer swings. Chips and progressively squared facets show the cuts. Only the last blow changes collision height and wakes a supported pile. The local measurements use the existing loose footprint with height reduced from 36 to 18 cm, and the existing 1.6 × 1.8 m size on laying.
+- At both sizes the mouse and keyboard run used an order-prepared 3.6 m bed. It mined three stones (23–25), carried them, tried a rough offer and retained it, switched tools to drop each, released after two blows, resumed, lifted and laid all three. Inspected each dressing step and the five-metre comparison. The finished slab has a straight low silhouette. The earlier steps show more change in plan shape than in height.
+- Inspected ready, wind-up, contact, breakaway and ten-blow captures. Ten swings yielded three blocks and the first crack toward the next. No clipped held vertices in the sampled poses across 900×900, 1024×768, 1280×800, 1280×720, 1920×1080 and 2560×1080. Sleeves intentionally run out of frame. Also checked the patch, glance, soil, thin bump and fallback scenes. Local evidence under `artifacts/fix15/` includes `ground.jpg`, `ground-other.jpg`, `pick.jpg`, `resize.jpg`, `dressing.jpg`, `dressing-other.jpg`, individual captures under `screens/`, frame samples and run logs. Development screenshots include intermediate HEAD stamps.
+- Build passed. `npm test` passed 58/58 in 16.11 s. The new cases include rough refusal, three vs four blows, cooldown, interrupted progress through lifting and dropping, in-hand and airborne refusal, re-laying a lifted paver, stack height and exact replay.
+- `npm run test:roads` returned 12 passes and one failure in 502.92 s. With the targeted bot fix and rerun below, all six seeds completed in both orders using 60 distinct dressed stones, and exact replay passed. Did not repeat the other 12 tests after the bot-only detour. The timed bot rerun after that change gave the same split. Docs and diff checks passed.
+- Continuous digging in Chrome, 300 real-clock frame intervals per size, soil landing over 18.31 and 18.53 m respectively. At 1280×720 median / p95 / worst were 17.1 / 33.8 / 45.8 ms. At 1024×768 they were 17.2 / 33.8 / 45.7 ms. The measured JS update through render submission took 8 and 7 ms at p95. The earlier 34 ms interval persists. No confirmed cheap fix from these timings. GPU and presentation time were not isolated.
+- The two fixed-sweep control runs started from fresh ground. At each size, six offers, six fits, no refusals. Replayed all 4,320 input events at each size on the uninstrumented nested static build and read 3.6 / 36 m. The separate free-placement, six ground refusal causes, valid outline and 36 m finish scenes passed. Played the opening for 67 seconds at 1280×720 with the real-time right-drag fallback, walked, cleared, dug, used the rammer and selected the new tools. No external requests, console errors or audio contexts detected on the passing scripted runs.
+- At both sizes the second fresh-start route cleared, dug, lifted, rammed, mined, dressed, laid out of order, lifted and replaced, soiled and cleaned paving, moved the spoil and dropped a paver on tool switch. Both nested static replays of the 8,743 events reached 3.6 / 36 m. Completed-road walking with seven spares and exhausted outcrops over 300 frames gave median / p95 / worst 17.1 / 23.0 / 34.4 ms at 16:9 and 17.1 / 22.9 / 33.8 ms at 4:3. Browser and rules runs overlapped for the walking checks. The digging timings were taken separately.
+
+### Failures and limits
+
+- Before implementation the new tests caught release on the wrong face and the missing hammer action. Initially the bot timed out waiting for a supported stone to sleep. Resting now also accepts a low-speed body with a supporting contact. A first texture upload used a floating-point format for byte data. Specifying unsigned bytes removed the WebGL warnings. Reduced loose-stone highlight strength after it washed out the facets.
+- The first ten-blow capture released after starting swing eleven. Moved release into the tenth stop. Some resize shots caught a blank frame before redraw. Let the new size render before taking the shot. A probe also aimed at a block before the final mining stroke had settled. Rechecked after settling. The bump setup initially failed to lift its stone while the final collision height was incomplete. It passed on rerun.
+- The scattered run on seed 1 stalled approaching block 28 from the opposite side of the rock. The bot now detours via the inside of the road for far-side blocks that rolled past the walk limit. The specific failed case passed on rerun in 40.93 s.
+- No full human playthrough, other browsers, hardware comparison, hosted build or director acceptance. No PR, merge into main or publication.
