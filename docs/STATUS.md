@@ -5,19 +5,19 @@ Updated 2027-01-01 by the planner.
 ## What exists
 
 - **Stage 1 is accepted** (D55) and on `main`: the hand work of clearing, digging, ramming, mining, splitting stone and packing slabs.
-- **Stage 2 is built, not accepted**, on `stage/2-contract-line`, build **Stage 2 · 03 · 8577903**: a contract tablet, two settlements 39.6 m apart, a line laid out with poles and furrows, work only inside it, woods on the direct line, a fixed fee paid as the road advances, a cart and a summary.
+- **Stage 2 is built, not accepted**, on `stage/2-contract-line`, build **Stage 2 · 04 · 14073fa**: a contract tablet, two settlements 39.6 m apart, a line laid out with poles and furrows, work only inside it, woods on the direct line, a fixed fee paid as the road advances, a cart and a summary.
 
 ## Play link
 
-https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 03 · 8577903**. It is a private Claude page, updated at the same address for every build (DECISIONS A4).
+https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 04 · 14073fa**. It is a private Claude page, updated at the same address for every build (DECISIONS A4).
 
 ## Next
 
-- [Stage 2 fix round 3](stages/2/FIX-3.md) goes to the builder: pulling poles up while carrying poles. Build 03 ([review](stages/2/REVIEW-FIX-2.md)) has no verdict yet.
+- The director plays build 04 ([review](stages/2/REVIEW-FIX-3.md)): poles can be pulled while carrying poles. Next builder round: give the road test more room than 90 s or shorten it.
 
 ## Waiting on the director
 
-1. Give the fix round 3 prompt to the builder, then play again.
+1. Play stage 2 build 04.
 
 Open design questions, none blocking stage 1:
 
