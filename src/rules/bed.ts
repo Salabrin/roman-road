@@ -1,7 +1,7 @@
 import { tuning as t } from '../tuning.ts'
 
 export type Point = { x: number, z: number }
-export type Embedded = Point & { id: number, y: number, height:number, tilt: number, exposure: number }
+export type Embedded = Point & { id: number, vertices:Point[], y: number, height:number, tilt: number, exposure: number }
 export const step = t.width / t.across
 export const extent = t.width/2+t.verge
 export const stride = 1+Math.round(2*extent/step)
@@ -52,21 +52,23 @@ export function patch(p: Point, w: number, d: number, visit: (i: number, q: Poin
     }
 }
 
-// Vertical intersection with a box tilted about Z. The cut removes the
-// cover, skips the solid rock, then stops at the untouched soil beneath.
-export function rockFace(s: Embedded, p: Point) {
-  if (Math.abs(p.z - s.z) > t.stoneLength / 2) return
-  const dx = p.x - s.x, cos = Math.cos(s.tilt), sin = Math.sin(s.tilt)
-  const mid = s.y + dx * sin / cos, half = s.height / (2 * cos)
-  let top = mid + half, bottom = mid - half
-  if (Math.abs(sin) < 1e-8) {
-    if (Math.abs(dx) > t.stoneWidth / 2) return
-  } else {
-    const side = s.y - dx * cos / sin, extent = t.stoneWidth / (2 * Math.abs(sin))
-    top = Math.min(top, side + extent)
-    bottom = Math.max(bottom, side - extent)
+// Clip the vertical ray against the caps and every side of the tilted
+// prism. At a fixed world X, local X varies with the height of the ray.
+export function rockFace(s:Embedded,p:Point){
+  const dx=p.x-s.x,z=p.z-s.z
+  if(Math.abs(z)>t.slabMax || Math.abs(dx)>t.slabMax)return
+  const c=Math.cos(s.tilt),k=Math.sin(s.tilt)
+  let top=(dx*k+s.height/2)/c,bottom=(dx*k-s.height/2)/c
+  for(let i=0;i<s.vertices.length;i++){
+    const a=s.vertices[i],b=s.vertices[(i+1)%s.vertices.length]
+    const cross=(b.x-a.x)*(z-a.z)-(b.z-a.z)*(dx*c-a.x)
+    const slope=(b.z-a.z)*k
+    if(slope>0)top=Math.min(top,cross/slope)
+    else if(slope<0)bottom=Math.max(bottom,cross/slope)
+    else if(cross<0)return
+    if(bottom>=top)return
   }
-  if (bottom < top) return { top, bottom }
+  return {top:top+s.y,bottom:bottom+s.y}
 }
 
 export function exposure(bed: Bed, s: Embedded, accepts:(q:Point)=>boolean=()=>true) {
@@ -76,7 +78,7 @@ export function exposure(bed: Bed, s: Embedded, accepts:(q:Point)=>boolean=()=>t
     const face = rockFace(s, p)
     if (face) {
       touched=true
-      if (bed.depth[i] < -face.top) covered = true
+      if (bed.depth[i] < Math.min(t.firmDepth,-face.top)) covered = true
     } else {
       // Only the flank above the hard floor can be dug free.
       const cover=-s.y-s.height/2
@@ -161,7 +163,7 @@ export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blo
       }
       bed.packed[i]=Number(before<t.firmDepth)
       bed.clods[i]=0
-      bed.firmness[i] = Math.min(1, bed.firmness[i] + power / t.blows)
+      bed.firmness[i] = before===t.firmDepth && dist<=t.ramCore ? 1 : Math.min(1, bed.firmness[i] + power / t.blows)
       bed.rim[i] = 0
       update(bed,i)
     } else {

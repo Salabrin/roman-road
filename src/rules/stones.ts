@@ -4,7 +4,7 @@ import { Body, Box, ConvexPolyhedron, ContactMaterial, Cylinder, GSSolver, Heigh
 import { tuning as t } from '../tuning.ts'
 import { rows, span, step, stride } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
-import { dimensions, roughHeight, type Slab } from './polygon.ts'
+import { dimensions, roughHeight, type Slab, type RawBlock } from './polygon.ts'
 import { sandAt } from './joints.ts'
 import { footprint } from './paving.ts'
 import { columns, extent, soilIndex, apronRows } from './soil.ts'
@@ -18,7 +18,7 @@ const near = t.walkStart - radius - t.stoneLength / 2
 const far = end + t.walkPast + radius + t.stoneLength / 2
 
 export type Loose = Point & {
-  id: number, y: number, height: number, width:number, length:number, sleeping: boolean,
+  id: number, vertices?:Point[], speed?:number, y: number, height: number, width:number, length:number, sleeping: boolean,
   rotation: { x: number, y: number, z: number, w: number }
 }
 
@@ -37,6 +37,10 @@ function prism(vertices:Point[],height:number){
 // Cannon's single-argument step runs one step without consulting a clock.
 export class Stones {
   readonly loose: Loose[] = []
+  readonly raw=new Map<number,RawBlock>()
+  // Soil below the dig limit already contains this body. Leave its
+  // pocket in the collision surface until it is picked up.
+  #sockets=new Map<number,Embedded & {halfX:number,halfZ:number}>()
   readonly slabs=new Map<number,Slab>()
   #block?:Body
   #world = new World({ gravity: new Vec3(0, -t.gravity, 0), allowSleep: true })
@@ -98,8 +102,15 @@ export class Stones {
     // adjoining samples so an interpolated flank cannot jack up its edge.
     const capped = new Set(Array.from(road.soil.supports.values(),a=>a.id))
     const masks = road.loose.filter(a=>capped.has(a.id) && Math.abs(a.z-center)<span).map(footprint)
+    const pockets=Array.from(this.#sockets.values()).filter(a=>Math.abs(a.z-center)<span)
     const height = (col:number,row:number) => {
         const z = (id+1)*rows-row, i=(z+apronRows)*columns+col
+        for(const a of pockets){
+          const dx=col*step-extent-a.x,dz=z*step-a.z
+          // Allow a sample on either side for interpolation at the wall.
+          if(Math.abs(dx)<a.halfX+step && Math.abs(dz)<a.halfZ+step)
+            return a.y+(dx*Math.sin(a.tilt)-a.height/2)/Math.cos(a.tilt)
+        }
         const dirt = road.soil.depth[i]
         const bed = road.bed.heights[i]
         if (!dirt) return sandAt(road,{x:col*step-extent,z:z*step}) ? -t.firmDepth+t.bedRise : bed
@@ -116,7 +127,7 @@ export class Stones {
       body.addShape(shape,new Vec3(first*step-extent,0,span/2),rotation)
     }
     const band=id+apronRows/rows
-    if(!road.bed.revisions[band]&&!road.soil.revisions[band]){
+    if(!pockets.length&&!road.bed.revisions[band]&&!road.soil.revisions[band]){
       body.addShape(new Box(new Vec3(extent,.5,span/2)),new Vec3(0,-.5,0))
     }else{
       for(let first=0;first<stride-1;first+=rows){
@@ -126,6 +137,10 @@ export class Stones {
           if(road.bed.heights[i]){flat=false;worked=true;break}
           if(road.soil.depth[i])flat=false
         }
+        if(pockets.some(a=>Math.abs(a.x-(first*step-extent+span/2))<span/2+t.slabMax)){
+          flat=false
+          worked=true
+        }
         if(flat)body.addShape(new Box(new Vec3(span/2,.5,span/2)),new Vec3(first*step-extent+span/2,-.5,0))
         else field(first,first+rows,worked?1:2)
       }
@@ -134,7 +149,7 @@ export class Stones {
       body.addShape(prism(s.vertices.map(v=>({x:v.x-s.x,z:v.z-s.z})),t.bedRise),
         new Vec3(s.x,-t.firmDepth+t.bedRise/2+(s.rise??0),s.z-center))
     for (const s of road.buried) if (Math.floor(s.z / span) === id)
-      body.addShape(new Box(new Vec3(t.stoneWidth / 2, s.height / 2, t.stoneLength / 2)),
+      body.addShape(prism(s.vertices,s.height),
         new Vec3(s.x, s.y, s.z - center), body.quaternion.clone().setFromEuler(0, 0, s.tilt))
     this.#world.addBody(body)
     this.#terrain.set(id, body)
@@ -154,7 +169,9 @@ export class Stones {
 
   unearth(s: Embedded) {
     this.changed(s.z, t.stoneLength)
-    const body = this.#release(s.id, s.x, s.z, Math.max(-t.firmDepth,s.y-s.height/2))
+    const {width,length}=dimensions(s.vertices)
+    this.#sockets.set(s.id,{...s,halfX:width/2+Math.abs(Math.sin(s.tilt))*s.height/2,halfZ:length/2})
+    const body=this.#spawn(s.id,s.x,s.y,s.z,width,length,s.height,s.vertices)
     body.quaternion.setFromEuler(0, 0, s.tilt)
     body.aabbNeedsUpdate = true
     this.#sync()
@@ -193,7 +210,7 @@ export class Stones {
     const nx = d ? dx/d : -Math.sign(b.x), nz = d ? dz/d : 0
     const clearance = Math.max(t.stoneLength,Math.abs(nx)*t.stoneWidth+Math.abs(nz)*t.stoneLength)/2
     const radius = t.boulderRadius*scale + clearance + 0.01
-    const base = Math.max(0,(hit?.y ?? t.boulderHeight*scale/2)-roughHeight(this.#seed,id)/2)
+    const base = Math.max(0,(hit?.y ?? t.boulderHeight*scale/2)-this.#height(id)/2)
     const body = this.#release(id,b.x+nx*radius,b.z+nz*radius,base,0.01)
     const drift = t.shedSpread*Math.sin(id*2.4)
     body.velocity.set(nx*t.shedSpeed-nz*drift,0.35,nz*t.shedSpeed+nx*drift)
@@ -220,15 +237,19 @@ export class Stones {
     const z = place ? point.z : from.z + t.tossOffset * dz / distance
     if (Math.abs(x) > side - t.stoneWidth / 2 ||
         z < near + t.stoneLength / 2 || z > far - t.stoneLength / 2) return false
-    const top = place ? point.y : elevation + t.tossHeight - (this.slabs.get(id)?.height ?? roughHeight(this.#seed,id)) / 2 - t.releaseGap
+    const top = place ? point.y : elevation + t.tossHeight - (this.slabs.get(id)?.height ?? this.#height(id)) / 2 - t.releaseGap
     const body = this.#release(id, x, z, top)
     if (!place) body.velocity.set(dx * t.tossSpeed / distance,
       t.tossLift + dy * t.tossSpeed / distance, dz * t.tossSpeed / distance)
     return true
   }
 
+  #height(id:number){
+    return this.raw.get(id)?.height??roughHeight(this.#seed,id)
+  }
+
   #release(id: number, x: number, z: number, top: number, gap:number=t.releaseGap) {
-    const piece=this.slabs.get(id)
+    const piece=this.slabs.get(id)??this.raw.get(id)
     const {width,length}=piece?dimensions(piece.vertices):{width:t.stoneWidth,length:t.stoneLength}
     const block=this.#block?.position
     if(block && Math.abs(x-block.x)<(width+t.blockWidth)/2 && Math.abs(z-block.z)<(length+t.blockWidth)/2)
@@ -249,17 +270,20 @@ export class Stones {
       if (x + width / 2 > lo.x && x - width / 2 < hi.x &&
           z + length / 2 > lo.z && z - length / 2 < hi.z) top = Math.max(top, hi.y)
     }
-    const height = piece?.height ?? roughHeight(this.#seed,id)
-    const y = top + height / 2 + gap
+    const height = piece?.height ?? this.#height(id)
+    return this.#spawn(id,x,top+height/2+gap,z,width,length,height,piece?.vertices)
+  }
+
+  #spawn(id:number,x:number,y:number,z:number,width:number,length:number,height:number,vertices?:Point[]){
     const body = new Body({
       mass: 1, material: this.#world.defaultMaterial, position: new Vec3(x, y, z),
-      shape: piece ? prism(piece.vertices,height) : new Box(new Vec3(width/2,height/2,length/2)),
+      shape: vertices ? prism(vertices,height) : new Box(new Vec3(width/2,height/2,length/2)),
       angularDamping: t.angularDamping, linearDamping: t.linearDamping,
       sleepSpeedLimit: t.sleepSpeed, sleepTimeLimit: t.sleepSeconds,
     })
     this.#world.addBody(body)
     this.#bodies.set(id, body)
-    this.loose.push({ id, x, y, z, height, width, length, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })
+    this.loose.push({ id, x, y, z, vertices, speed:0, height, width, length, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })
     this.#active = true
     return body
   }
@@ -279,6 +303,8 @@ export class Stones {
     if (!body) return false
     this.#world.removeBody(body)
     this.#bodies.delete(id)
+    const socket=this.#sockets.get(id)
+    if(socket){this.#sockets.delete(id);this.changed(socket.z,t.slabMax)}
     this.loose.splice(this.loose.findIndex(s => s.id === id), 1)
     this.#wakePile(body)
     return true
@@ -291,8 +317,8 @@ export class Stones {
     for (const support of affected) {
       support.updateAABB()
       const bounds = support.aabb.clone()
-      bounds.lowerBound.y -= t.layersMax*t.bedRise/2
-      bounds.upperBound.y += t.layersMax*t.bedRise/2
+      bounds.lowerBound.y -= t.seamsPerBlock*t.layersMax*t.bedRise/2
+      bounds.upperBound.y += t.seamsPerBlock*t.layersMax*t.bedRise/2
       for (const other of this.#bodies.values()) {
         if (affected.has(other)) continue
         other.updateAABB()
@@ -330,6 +356,7 @@ export class Stones {
       const body = this.#bodies.get(stone.id)!
       Object.assign(stone, body.position)
       Object.assign(stone.rotation, body.quaternion)
+      stone.speed=body.velocity.length()
       stone.sleeping = body.sleepState === Body.SLEEPING
     }
   }

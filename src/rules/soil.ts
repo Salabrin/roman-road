@@ -97,7 +97,7 @@ function foundation(r:Road,i:number) {
   let h = ground(r,q)+s.depth[i]
   const base = h
   let id
-  for (const a of r.loose) if (Math.abs(q.z-a.z)<0.6 && Math.abs(q.x-a.x)<0.6 && footprint(a)(q)) {
+  for (const a of r.loose) if (Math.abs(q.z-a.z)<t.slabMax && Math.abs(q.x-a.x)<t.slabMax && footprint(a)(q)) {
     const top = stoneTop(a)
     if (top>h) { h=top; id=a.id }
   }
@@ -233,7 +233,7 @@ export function buriedLoose(r:Road,id:number) {
   if (!a || a.z< -t.apron || a.z>t.length+t.apron || Math.abs(a.x)>extent) return false
   const covers = footprint(a)
   let visible=false
-  visit(a,0.55,(i,q)=>{
+  visit(a,t.slabMax,(i,q)=>{
     const cap=r.soil.supports.get(i)
     if (covers(q) && (cap?.id!==id || r.soil.depth[i]<=cap.under)) visible=true
   })

@@ -95,10 +95,13 @@ export const roughHeight=(seed:number,id:number)=>layerCount(seed,id)*t.bedRise
 export function layers(seed:number,id:number):Slab[]{
   return Array.from({length:layerCount(seed,id)},(_,i)=>({vertices:fracture(seed,id,i),height:t.bedRise}))
 }
-export function rough(seed:number,id:number){
+export type RawBlock=Slab & {layers:Slab[]}
+export function rawBlock(seed:number,id:number,pieces=layers(seed,id)):RawBlock{
+  return {vertices:rough(seed,id,pieces),height:pieces.reduce((h,p)=>h+p.height,0),layers:pieces}
+}
+export function rough(seed:number,id:number,pieces=layers(seed,id)){
   // The parent prism has the mean cross section and the combined
   // height. Its volume equals the sum of the layers before cutting.
-  const pieces=layers(seed,id)
   const v=fracture(seed,id,-1)
   const mean=pieces.reduce((s,p)=>s+areaOf(p.vertices),0)/pieces.length
   const scale=Math.sqrt(mean/areaOf(v))

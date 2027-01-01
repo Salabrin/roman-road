@@ -69,7 +69,7 @@ export function strike(r:Road,timeMs:number,facing:Point){
     r.slabs.delete(id)
     b.load=null
   }else{
-    const parts=layers(r.seed,id)
+    const parts=r.raw.get(id)?.layers??layers(r.seed,id)
     if(b.hits) release(r,parts[b.hits-1])
     if(++b.hits>parts.length) b.load=null
   }

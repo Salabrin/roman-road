@@ -14,6 +14,12 @@ const eps=1e-8
 // Project the three half-axes of the tumbling box onto the road. Test
 // both the rectangle normals and the normals of the projected edges.
 export function footprint(s: Loose) {
+  if(s.vertices){
+    const hull=projectLoose(s,s.vertices)
+    const axes=[{x:1,z:0},{x:0,z:1},...edges(hull).map(e=>e.inward)]
+    const tests=axes.map(n=>({n,d:Math.min(...hull.map(p=>dot(p,n)))}))
+    return (p:Point,rx=0,rz=0)=>tests.every(({n,d})=>dot(p,n)+rx*Math.abs(n.x)+rz*Math.abs(n.z)>=d-1e-9)
+  }
   const { x, y, z, w } = s.rotation
   const axes = [
     [(0.5 - y*y - z*z) * s.width, (x*z - w*y) * s.width],
@@ -42,15 +48,15 @@ function refusal(r:Road,v:Point[],neighbours:Laid[],blockers:Point[]){
   if(neighbours.some(s=>overlap(v,s.vertices))) return 'overlap'
   if(!r.block.carried && overlap(v,blockCorners(r))) return 'block'
   if(r.plants.some(a=>rooted(a,a) && Math.abs(a.z-v[0].z)<2 && distance(v,a)<=(a.stump?t.rootCore:a.size*t.rootRadius)) || r.brush.some(a=>distance(v,a)<=t.brushRadius)) return 'plant'
-  if(r.loose.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,projectLoose(s,r.slabs.get(s.id)?.vertices))) ||
-    r.buried.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,at(box(t.stoneWidth,t.stoneLength),s,0)))) return 'stone'
+  if(r.loose.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,projectLoose(s,s.vertices??r.slabs.get(s.id)?.vertices??box(s.width,s.length)))) ||
+    r.buried.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,projectLoose({...s,rotation:{x:0,y:0,z:Math.sin(s.tilt/2),w:Math.cos(s.tilt/2)}},s.vertices)))) return 'stone'
   const {ready,total,high,shallow}=readiness(r,v,blockers)
   if(!total || high || ready<total*t.readyShare) return shallow?'shallow':'loose'
 }
 
 // Project both caps and take their convex hull. A corner cut away by
 // the hammer must leave room for a neighbour, even while the slab tips.
-function projectLoose(s:Loose,outline=box(s.width,s.length)){
+function projectLoose(s:Point & Pick<Loose,'rotation'|'height'>,outline:Point[]){
   const {x,y,z,w}=s.rotation
   const points=[-s.height/2,s.height/2].flatMap(h=>outline.map(p=>({
     x:s.x+(1-2*y*y-2*z*z)*p.x+2*(x*y-w*z)*h+2*(x*z+w*y)*p.z,
@@ -77,7 +83,7 @@ function projectLoose(s:Loose,outline=box(s.width,s.length)){
 export function fit(r:Road,aim:Point,angle=0){
   const id=r.held
   const piece=id===null?undefined:r.slabs.get(id)
-  const outline=piece?.vertices??rough(r.seed,id??0)
+  const outline=piece?.vertices??r.raw.get(id??0)?.vertices??rough(r.seed,id??0)
   const neighbours=r.paving.filter(s=>Math.hypot(s.x-aim.x,s.z-aim.z)<2*t.slabMax+t.slide)
   function check(p:Point,a:number,vertices=at(outline,p,a)){
     const blockers:Point[]=[]

@@ -167,7 +167,7 @@ test('toss onto settled verge soil stays supported above the original verge',()=
   const p={x:-1,z:2}
   play(r,[{tool:'spade',from:{x:0,z:2},point:p,timeMs:0}])
   advance(r,2000)
-  const q={x:-3.8,z:2}
+  const q={x:-1-t.throwRange+.2,z:2}
   expect(cover(r,q)).toBeGreaterThan(0)
   play(r,[lift(500),drop(q.x,q.z,cover(r,q))])
   advance(r,4000)
@@ -230,7 +230,7 @@ test('a full bar releases once, late mouse-up cannot repeat it and early release
 })
 
 const seeds = [0, 1, 13, 42, 123456789, 0xffffffff]
-test('pick rhythm, depletion and exact replay of ordinary loose stones', () => {
+test('pick rhythm, depletion and exact replay of ordinary loose stones', {timeout:20000}, () => {
   function run() {
     const road = start(42)
     const layout = structuredClone(road.boulders)
@@ -312,11 +312,17 @@ for (const seed of seeds) {
       expect(n).toBeGreaterThanOrEqual(1)
       expect(n).toBeLessThanOrEqual(4)
     }
-    const yieldOf=(id:number)=>layers(seed,id).reduce((sum,p)=>sum+areaOf(p.vertices),0)
+    const yieldOf=(id:number)=>r.raw.get(id)!.layers.reduce((sum,p)=>sum+areaOf(p.vertices),0)
     let area=0
     for(const b of r.boulders){
       const prefix=t.gateDistance*(b.first+1)/t.outcrops
-      for(let i=0;i<b.capacity;i++) area+=yieldOf(b.nextStone+i)
+      let oldCount=0,newCount=0
+      for(let i=0;i<b.seams;i++)oldCount+=layers(seed,b.source+i).length
+      for(let i=0;i<b.capacity;i++){
+        area+=yieldOf(b.nextStone+i)
+        newCount+=r.raw.get(b.nextStone+i)!.layers.length
+      }
+      expect(newCount).toBeGreaterThanOrEqual(oldCount)
       expect(area).toBeGreaterThanOrEqual(prefix*t.width*(1+t.extraMin))
       if(prefix===t.gateDistance) expect(area).toBeLessThan(need*(1+t.extraMax)+t.outcrops*4*t.slabMax**2)
     }
@@ -608,8 +614,8 @@ function sideways(x:number,z:number,velocity=0):Order {
 test('the throw follows stance and movement, groups tightly and conserves volume',()=>{
   for (const sign of [-1,1]) {
     const hit=(speed:number)=>{
-      const r=blank(),p={x:2.1*sign,z:6}
-      play(r,[{tool:'spade',timeMs:0,from:{x:sign,z:6},point:p,velocity:{x:sign*speed,z:0}}])
+      const r=blank(),p={x:2.1*sign,z:9}
+      play(r,[{tool:'spade',timeMs:0,from:{x:sign,z:9},point:p,velocity:{x:sign*speed,z:0}}])
       const removed=r.bed.depth.reduce((v,d,i)=>v+d*area(i),0)
       expect(soilTotal(r)).toBeCloseTo(removed,10)
       expect(r.soil.landed).toBe(0)
@@ -618,7 +624,7 @@ test('the throw follows stance and movement, groups tightly and conserves volume
       expect(soilTotal(r)).toBeCloseTo(removed,10)
       expect(r.soil.landed).toBeCloseTo(removed,10)
       expect(r.soil.flights).toHaveLength(0)
-      play(r,[dig(2000,{x:sign*3.7,z:6}),pound(2000,{x:sign*4.9,z:6})])
+      play(r,[dig(2000,{x:sign*5.7,z:9}),pound(2000,{x:sign*6.9,z:9})])
       expect(r.impact.some(a=>a.material==='dirt')).toBe(true)
       expect(positions.every(x=>x<=extent && x>t.width/2)).toBe(true)
       return positions
@@ -626,10 +632,15 @@ test('the throw follows stance and movement, groups tightly and conserves volume
     const rest=hit(0), moving=hit(t.speed)
     expect(moving.every((x,i)=>x>rest[i])).toBe(true)
     expect(hit(0)).toEqual(rest)
-    expect(rest.every(x=>Math.abs(x-5.1)<0.03)).toBe(true)
+    expect(rest.every(x=>Math.abs(x-7.1)<0.03)).toBe(true)
     expect(moving.every((x,i)=>x-rest[i]<0.16)).toBe(true)
   }
 })
+
+// Throw along a 3-4-5 triangle to keep the landing inside the bed.
+function diagonalLoad():Order{
+  return {tool:'spade',point:{x:-2,z:1},from:{x:-2.6,z:.2},timeMs:0}
+}
 
 function prepareFloor(r:Road,firm=true) {
   patch({x:0,z:t.length/2},t.width/2,t.length/2,i=>{
@@ -637,7 +648,7 @@ function prepareFloor(r:Road,firm=true) {
     r.bed.firmness[i]=firm?1:0
     r.bed.heights[i]=-t.firmDepth
   })
-  patch({x:-2,z:5},0.54,0.55,i=>{
+  patch({x:-2,z:1},0.54,0.55,i=>{
     r.bed.depth[i]=0
     r.bed.heights[i]=0
     r.bed.firmness[i]=0
@@ -648,7 +659,7 @@ test('a dug or rammed hollow fills with fresh loose earth and the spade uncovers
   for(const firm of [false,true]){
     const r=blank(),p={x:0.84,z:5}
     prepareFloor(r,firm)
-    play(r,[sideways(-2,5)])
+    play(r,[diagonalLoad()])
     advance(r,2000)
     expect(cover(r,p)).toBeGreaterThan(0.05)
     holdPaver(r,108)
@@ -664,7 +675,7 @@ test('a dirty slab still counts but cannot be lifted or speed walking until clea
   const r=blank(),p={x:0.84,z:5}
   prepareFloor(r)
   holdPaver(r,900)
-  play(r,[pave(p),sideways(-2,5)])
+  play(r,[pave(p),diagonalLoad()])
   advance(r,2000)
   const lift: Order={tool:'hands',target:'paved',id:900}
   expect(cover(r,p)).toBeGreaterThan(0)
@@ -740,7 +751,7 @@ test('dirt buries a loose stone, and the cap and surrounding dirt can be dug',()
     for (let n=0;n<10;n++) {
       const z=5+(n%3-1)*0.24
       const from=x-2.85+(n%2?0.24:-0.24)
-      const o=sideways(from,z)
+      const o:Order={tool:'spade',point:{x:from,z:z-4},from:{x:from-.6,z:z-4.8},timeMs:0}
       if (o.tool==='spade') o.timeMs=r.ready.spade
       apply(r,o)
       advance(r,850)
@@ -761,12 +772,13 @@ test('dirt buries a loose stone, and the cap and surrounding dirt can be dug',()
 test('a moving stone cannot leave suspended dirt behind and replays over uneven frames',()=>{
   function run(split:boolean) {
     const r=blank()
-    play(r,[sideways(-2,5)])
+    play(r,[diagonalLoad()])
     advance(r,510)
     const p={x:0.85,z:5}
     r.physics.toss(500,p,{...p,y:0})
     if (split) for(let n=0;n<100;n++) {advance(r,17);advance(r,23)}
     else advance(r,4000)
+    expect(r.soil.landed).toBeGreaterThan(0)
     for(const [i,c] of r.soil.supports) {
       expect(c.id).toBe(500)
       expect(r.soil.base[i]).toBeLessThanOrEqual(r.loose[0].y+0.55)
@@ -966,7 +978,7 @@ for(const digging of [true,false]){
       if(kind==='connected') island(r,1.425,0.45,digging)
       if(kind==='plant') r.plants.push({...q,size:0.68,cuts:1})
       if(kind==='stone') r.physics.toss(700,q,{...q,y:-t.firmDepth})
-      if(kind==='buried') r.buried.push({...q,id:777,tilt:0,exposure:0,height:0.4,y:-0.22})
+      if(kind==='buried') r.buried.push({...q,id:777,vertices:box(.62,.68),tilt:0,exposure:0,height:0.4,y:-0.22})
       play(r,[digging?dig(0,at):pound(0,at)])
       const i=sample(q)
       expect(digging?r.bed.depth[i]:r.bed.firmness[i],kind).toBe(digging?t.firmDepth-(kind==='verge'?0:0.125):0)

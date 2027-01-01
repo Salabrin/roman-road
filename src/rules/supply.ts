@@ -1,9 +1,9 @@
 import { tuning as t } from '../tuning.ts'
-import { areaOf, layers } from './polygon.ts'
+import { areaOf, layers, rawBlock, type RawBlock } from './polygon.ts'
 import type { Point } from './bed.ts'
 
 export type Boulder = Point & {
-  first: number, capacity: number, remaining: number, hits: number, nextStone: number
+  first: number, capacity: number, remaining: number, hits: number, nextStone: number, source:number, seams:number
 }
 
 export function rockScale(b: Boulder) {
@@ -11,19 +11,31 @@ export function rockScale(b: Boulder) {
 }
 
 // Budget the direct route from outcrops alone. Found stone is a bonus.
-export function supply(buried: Point[], random: () => number, seed:number) {
+export function supply(buried: Point[], random: () => number, seed:number, raw:Map<number,RawBlock>) {
   const margin=t.extraMin+random()*(t.extraMax-t.extraMin)
-  const yieldOf=(id:number)=>layers(seed,id).reduce((sum,s)=>sum+areaOf(s.vertices),0)
   const rocks: Boulder[] = []
   let nextStone = buried.length
   for (let first = 0; first < t.outcrops; first++) {
     const target=t.width*t.gateDistance/t.outcrops*(1+margin)
-    let area=0,capacity=0
-    while(area<target) area+=yieldOf(nextStone+capacity++)
+    // Keep the old sequence of fractures and the same per-outcrop budget.
+    // Pair consecutive seams. Pad an odd last seam from a separate stream
+    // so the next outcrop and the scattered finds retain their original IDs.
+    let area=0,seams=0,capacity=0
+    while(area<target){
+      const pieces=[]
+      for(let j=0;j<t.seamsPerBlock;j++){
+        const id=area<target?nextStone+seams++:-(nextStone+seams+1)
+        const seam=layers(seed,id)
+        pieces.push(...seam)
+        area+=seam.reduce((sum,s)=>sum+areaOf(s.vertices),0)
+      }
+      const id=nextStone+capacity++
+      raw.set(id,rawBlock(seed,id,pieces))
+    }
     const x=8+random()*t.shoulderSpread
     const z=6+first*24-random()*t.boundarySpread
-    rocks.push({ first, x, z, capacity, remaining: capacity, hits: 0, nextStone })
-    nextStone += capacity
+    rocks.push({ first, x, z, capacity, remaining: capacity, hits: 0, source:nextStone, seams, nextStone })
+    nextStone += seams
   }
   return rocks
 }

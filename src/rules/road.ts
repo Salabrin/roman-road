@@ -5,7 +5,7 @@ import { finishPatches } from './cleanup.ts'
 import { supply, rockScale } from './supply.ts'
 import { joints, rebuild, sandAt } from './joints.ts'
 import { blockAt, blockSite, load, mason, strike } from './masonry.ts'
-import { contains, roughHeight, type Laid } from './polygon.ts'
+import { contains, rawBlock, type Laid } from './polygon.ts'
 import { Stones } from './stones.ts'
 import { tuning as t } from '../tuning.ts'
 import { brush, cells, digRadius, slump, span, exposure, makeGround, rockFace, sample, patch, ramRadius, wedge } from './bed.ts'
@@ -40,6 +40,12 @@ export function start(seed: number,end:number=t.gateDistance) {
   const count = (min: number, max: number) => min + Math.floor(random() * (1 + max - min))
   const line=contract(end)
   const physics = new Stones(seed,line.houses)
+  const raw=physics.raw
+  function find(id:number){
+    const stone=rawBlock(seed,id)
+    raw.set(id,stone)
+    return stone
+  }
   const bed = makeGround(random() * 2 * Math.PI)
   const plants: Plant[] = []
   const buried: Embedded[] = []
@@ -50,19 +56,19 @@ export function start(seed: number,end:number=t.gateDistance) {
       plants.push({ ...p, ...t.plants[roll < t.smallChance ? 0 : roll < 1 - t.largeChance ? 1 : 2] })
     }
     for (const p of scatter(random, count(t.buriedMin, t.buriedMax), t.stoneMargin, t.stoneGap, from, buried)) {
-      const height=roughHeight(seed,buried.length)
+      const {height,vertices}=find(buried.length)
       const y = -height / 2 - t.coverMin - random() * (t.coverMax - t.coverMin)
-      buried.push({ ...p, id: buried.length, height, y, tilt: (2 * random() - 1) * t.maxTilt, exposure: 0 })
+      buried.push({ ...p, id: buried.length, vertices,height, y, tilt: (2 * random() - 1) * t.maxTilt, exposure: 0 })
     }
   }
-  const boulders = supply(buried, random, seed)
+  const boulders = supply(buried, random, seed,raw)
   for (const b of boulders) physics.rock(b)
-  const block=mason(boulders[0],buried.length+boulders.reduce((n,b)=>n+b.capacity,0))
+  const block=mason(boulders[0],buried.length+boulders.reduce((n,b)=>n+b.seams,0))
   physics.block(block)
   const road = {
     line, block, slabs:physics.slabs, joints:joints(),
     brush:[] as Bundle[],armful:[] as Bundle[],nextBundle:0,impact:[] as Contact[],
-    seed, plants, bed, buried, boulders, paving: [] as Laid[],
+    seed, raw, plants, bed, buried, boulders, paving: [] as Laid[],
     soil: soil(),
     remainder: 0, biteSeed: seed >>> 0, randomState: state, green: 0,
     stack:[] as number[],
@@ -86,8 +92,8 @@ export function start(seed: number,end:number=t.gateDistance) {
   for(let i=0;i<t.siteStones;i++){
     const p=spot()
     if(!free(p)||Math.abs(p.x)<3.4||buried.some(a=>Math.hypot(p.x-a.x,p.z-a.z)<1))continue
-    const id=block.next++,height=roughHeight(seed,id)
-    buried.push({...p,id,height,y:-height/2-t.coverMax,tilt:0,exposure:0})
+    const id=block.next++,{height,vertices}=find(id)
+    buried.push({...p,id,vertices,height,y:-height/2-t.coverMax,tilt:0,exposure:0})
   }
   moveGreen(road)
   return road

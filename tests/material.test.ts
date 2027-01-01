@@ -31,7 +31,7 @@ test('one print across the lip packs brown earth, firms the floor and leaves a n
   r.stack.push(909)
   r.slabs.set(909,{vertices:box(0.32,0.32),height:0.2})
   expect(fit(r,p).reason).toBe('shallow')
-  hit('rammer',{...p,x:0.59})
+  hit('rammer',{...p,x:t.ramWidth/2-.01})
   expect(b.impression[i]).toBeCloseTo(0.01)
   hit('spade')
   expect(b.packed[i-1]).toBe(0)
