@@ -13,11 +13,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 04 ·
 
 ## Next
 
-- The director plays build 04 ([review](stages/2/REVIEW-FIX-3.md)): poles can be pulled while carrying poles. Next builder round: give the road test more room than 90 s or shorten it.
+- [Stage 2 fix round 4](stages/2/FIX-4.md) goes to the builder: slab lag, splitting one seam at a time, plants built from limbs, pickup travel, encumbrance (D59). Then the planner reviews and updates the play link.
 
 ## Waiting on the director
 
-1. Play stage 2 build 04.
+1. Give the fix round 4 prompt to the builder, then play again.
 
 Open design questions, none blocking stage 1:
 
