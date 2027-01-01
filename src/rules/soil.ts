@@ -4,6 +4,8 @@ import type { Point } from './bed.ts'
 import type { Loose } from './stones.ts'
 import type { Road } from './road.ts'
 import { rockScale } from './supply.ts'
+import { distance } from './polygon.ts'
+import { sandAt } from './joints.ts'
 import { footprint, pavedAt } from './paving.ts'
 
 // Same sample pitch as the bed. This layer owns only material deposited
@@ -88,14 +90,14 @@ export function launch(r:Road,from:Point,p:Point,volume:number,velocity?:Point) 
 
 export function ground(r:Road,p:Point) {
   if (!inside(p)) return 0
-  if (pavedAt(r,p)) return 0.04
+  if (pavedAt(r,p) || sandAt(r,p)) return -t.firmDepth+t.bedRise
   return r.bed.heights[sample(p)]
 }
 
 function stoneTop(a:Loose) {
   const {x,y,z,w}=a.rotation
-  return a.y + Math.abs(x*y+w*z)*t.stoneWidth + Math.abs(0.5-x*x-z*z)*a.height +
-    Math.abs(y*z-w*x)*t.stoneLength
+  return a.y + Math.abs(x*y+w*z)*a.width + Math.abs(0.5-x*x-z*z)*a.height +
+    Math.abs(y*z-w*x)*a.length
 }
 
 // Record where a loose stone splits a column. The lower part continues
@@ -267,11 +269,11 @@ export function skim(r:Road,p:Point,from:Point,seed:number) {
 
 // Push the film into a narrow apron around the slab. Share it by column
 // area and leave it free to slump or spill onto adjacent paving.
-export function squeeze(r:Road,p:Point,amount:number) {
+export function squeeze(r:Road,vertices:Point[],amount:number) {
   const edge:number[]=[]
-  visit(p,t.paverLength/2+step*3,(i,q)=>{
-    const distance=Math.max(Math.abs(q.x-p.x)-t.paverWidth/2,Math.abs(q.z-p.z)-t.paverLength/2)
-    if(distance>1e-8 && distance<step*3 && !stops(r,q)) edge.push(i)
+  visit(vertices[0],t.slabMax+step*3,(i,q)=>{
+    const d=distance(vertices,q)
+    if(d>1e-8 && d<step*3 && !stops(r,q)) edge.push(i)
   })
   for(const i of edge) {
     r.soil.base[i]=foundation(r,i)

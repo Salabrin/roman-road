@@ -1,21 +1,23 @@
 import { tuning as t } from '../tuning.ts'
-import { inside, patch, update, step, stride, cells } from './bed.ts'
+import { inside, patch, update, step, stride, cells, type Point } from './bed.ts'
 import { cover, clearCover, soilIndex, squeeze } from './soil.ts'
-import type { Point } from './bed.ts'
 import type { Road } from './road.ts'
 import type { Loose } from './stones.ts'
+import { at, box, contains, distance, dot, edges, overlap, unit, rough, shift, sub, turn, type Laid } from './polygon.ts'
+import { sandAt, rows } from './joints.ts'
+import { blockCorners } from './masonry.ts'
 
-const w = t.paverWidth, d = t.paverLength
-const eps = 1e-8
+const eps=1e-8
+const borders=edges(at(box(t.width,t.length),{x:0,z:t.length/2},0))
 
 // Project the three half-axes of the tumbling box onto the road. Test
 // both the rectangle normals and the normals of the projected edges.
 export function footprint(s: Loose) {
   const { x, y, z, w } = s.rotation
   const axes = [
-    [(0.5 - y*y - z*z) * t.stoneWidth, (x*z - w*y) * t.stoneWidth],
+    [(0.5 - y*y - z*z) * s.width, (x*z - w*y) * s.width],
     [(x*y - w*z) * s.height, (y*z + w*x) * s.height],
-    [(x*z + w*y) * t.stoneLength, (0.5 - x*x - y*y) * t.stoneLength],
+    [(x*z + w*y) * s.length, (0.5 - x*x - y*y) * s.length],
   ]
   const normals = [[1, 0], [0, 1], ...axes.map(([a,b]) => [-b,a])].map(([a,b]) =>
     ({ a, b, r: axes.reduce((r, [u,v]) => r + Math.abs(a*u + b*v), 0) }))
@@ -23,57 +25,112 @@ export function footprint(s: Loose) {
     Math.abs((p.x - s.x)*a + (p.z - s.z)*b) <= r + rx*Math.abs(a) + rz*Math.abs(b))
 }
 
-export const pavedAt = (road: Road, p: Point) => road.paving.find(s =>
-  Math.abs(s.x - p.x) <= w / 2 && Math.abs(s.z - p.z) <= d / 2)
+export const pavedAt=(r:Road,p:Point)=>r.paving.find(s=>
+  Math.abs(s.z-p.z)<t.slabMax && Math.abs(s.x-p.x)<t.slabMax && contains(s.vertices,p))
 
-function slide(road: Road, aim: Point) {
-  const xs = [(w - t.width) / 2, (t.width - w) / 2], zs = [d / 2, t.length - d / 2]
-  for (const s of road.paving) {
-    if (Math.abs(s.x - aim.x) > w + t.snap || Math.abs(s.z - aim.z) > d + t.snap) continue
-    xs.push(s.x, s.x - w, s.x + w)
-    zs.push(s.z, s.z - d, s.z + d)
+export function under(v:Point[],visit:(i:number,p:Point)=>void){
+  const xs=v.map(p=>p.x),zs=v.map(p=>p.z)
+  const x=(Math.min(...xs)+Math.max(...xs))/2,z=(Math.min(...zs)+Math.max(...zs))/2
+  patch({x,z},Math.max(...xs)-x,Math.max(...zs)-z,(i,p)=>{
+    if(contains(v,p)) visit(i,p)
+  })
+}
+
+function refusal(r:Road,v:Point[],neighbours:Laid[],blockers:Point[]){
+  if(v.some(p=>!(Math.abs(p.x)<=t.width/2+eps && p.z>=-eps && p.z<=t.length+eps))) return 'edge'
+  if(neighbours.some(s=>overlap(v,s.vertices))) return 'overlap'
+  if(!r.block.carried && overlap(v,blockCorners(r))) return 'block'
+  if(r.plants.some(a=>a.cuts && Math.abs(a.z-v[0].z)<2 && distance(v,a)<=a.size*t.rootRadius)) return 'plant'
+  if(r.loose.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,projectLoose(s))) ||
+    r.buried.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,at(box(t.stoneWidth,t.stoneLength),s,0)))) return 'stone'
+  const {ready,total,high,shallow}=readiness(r,v,blockers)
+  if(!total || high || ready<total*t.readyShare) return shallow?'shallow':'loose'
+}
+
+// Hull of the projected box used by loose-body and soil rules.
+function projectLoose(s:Loose){
+  const {x,y,z,w}=s.rotation
+  const axes=[[(0.5-y*y-z*z)*s.width,(x*z-w*y)*s.width],
+    [(x*y-w*z)*s.height,(y*z+w*x)*s.height],[(x*z+w*y)*s.length,(0.5-x*x-y*y)*s.length]]
+    .filter(([a,b])=>Math.hypot(a,b)>eps).map(([a,b])=>b<0?[-a,-b]:[a,b])
+    .sort(([a,b],[c,d])=>Math.atan2(b,a)-Math.atan2(d,c))
+  const p={x:s.x,z:s.z}
+  for(const [a,b] of axes){p.x-=a;p.z-=b}
+  return [1,-1].flatMap(sign=>axes.map(([a,b])=>{
+    p.x+=2*sign*a
+    p.z+=2*sign*b
+    return {...p}
+  }))
+}
+
+// Align two directed edges, then slide along their common tangent.
+// Test each candidate against every neighbour before offering it.
+export function fit(r:Road,aim:Point,angle=0){
+  const id=r.held
+  const piece=id===null?undefined:r.slabs.get(id)
+  const outline=piece?.vertices??rough(r.seed,id??0)
+  const neighbours=r.paving.filter(s=>Math.hypot(s.x-aim.x,s.z-aim.z)<2*t.slabMax+t.slide)
+  function check(p:Point,a:number){
+    const vertices=at(outline,p,a), blockers:Point[]=[]
+    const reason=!piece?'rough':!inside(aim)?'edge':refusal(r,vertices,neighbours,blockers)
+    return {x:p.x,z:p.z,angle:a,vertices,blockers,reason}
   }
-  function nearest(v: number, options: number[]) {
-    let best = v, gap = t.snap + eps
-    for (const n of options) if (Math.abs(v - n) < gap) {
-      best = n
-      gap = Math.abs(v - n)
+  const raw=check(aim,angle)
+  if(!piece || !inside(aim) || !Number.isFinite(angle)) return raw
+  const faces=[...borders,...neighbours.flatMap(s=>edges(s.vertices).map(({a,b})=>{
+    const dir=unit(sub(a,b))
+    return {a:b,b:a,dir,inward:turn(dir)}
+  }))]
+  const choices:{p:Point,angle:number,score:number,dir:Point,lo:number,hi:number}[]=[]
+  for(const e of edges(raw.vertices)) for(const f of faces){
+    const delta=Math.atan2(dot(turn(e.dir),f.dir),dot(e.dir,f.dir))
+    if(Math.abs(delta)>t.slideTurn+eps) continue
+    const [a,b]=at([sub(e.a,aim),sub(e.b,aim)],aim,delta)
+    const offset=t.joint-dot(sub(a,f.a),f.inward)
+    if(Math.abs(offset)>t.slide) continue
+    const lo=dot(sub(f.a,b),f.dir),hi=dot(sub(f.b,a),f.dir)
+    if(lo>0 || hi<0) continue
+    const centre=shift(aim,f.inward,offset)
+    const score=Math.abs(offset)+Math.abs(delta)*0.09
+    const travel=Math.sqrt(t.slide**2-offset**2)
+    choices.push({p:centre,angle:angle+delta,score,dir:f.dir,lo:Math.max(lo,-travel),hi:Math.min(hi,travel)})
+  }
+  choices.sort((a,b)=>a.score-b.score)
+  for(const c of choices){
+    const snapped=check(c.p,c.angle)
+    if(!snapped.reason) return snapped
+    // A second face may obstruct a direct approach to a corner. Keep
+    // the first edge flush and find the closest clear point along it.
+    if(snapped.reason!=='overlap' && snapped.reason!=='edge') continue
+    for(let d=t.sandPitch;d<=t.slide+eps;d+=t.sandPitch){
+      for(const shiftBy of [-d,d]){
+        if(shiftBy<c.lo || shiftBy>c.hi) continue
+        const moved=check(shift(c.p,c.dir,shiftBy),c.angle)
+        if(!moved.reason) return moved
+      }
     }
-    return best
   }
-  return { x: nearest(aim.x, xs), z: nearest(aim.z, zs) }
+  return raw
 }
 
-function refusal(road: Road, p: Point, blockers:Point[]) {
-  if (road.held !== null && road.physics.blows(road.held) < t.dressBlows) return 'rough'
-  if (!(Math.abs(p.x) + w / 2 <= t.width / 2 + eps && p.z >= d / 2 - eps && p.z <= t.length - d / 2 + eps)) return 'edge'
-  if (road.paving.some(s => Math.abs(s.x - p.x) < w - eps && Math.abs(s.z - p.z) < d - eps)) return 'overlap'
-  if (road.plants.some(a => a.cuts && Math.hypot(Math.max(0, Math.abs(a.x - p.x) - w / 2),
-    Math.max(0, Math.abs(a.z - p.z) - d / 2)) <= a.size * t.rootRadius)) return 'plant'
-  if (road.loose.some(s => Math.abs(s.z - p.z) < d && footprint(s)(p, w / 2, d / 2))) return 'stone'
-  const {ready,total,high,shallow} = readiness(road,p,blockers)
-  if (high || ready < total*t.readyShare) return shallow ? 'shallow' : 'loose'
-}
-
-// Ignore separate clod-sized islands, never tall columns. Count diagonals
-// as connected so a winding seam cannot masquerade as many specks.
-export function readiness(road: Road, p: Point, blockers:Point[] = []) {
-  let total=0, high=false, shallow=false, oldHigh=false
+export function readiness(road: Road, vertices:Point[], blockers:Point[] = []) {
+  let total=0, high=false, shallow=false, peak=0
   const unready=new Set<number>(), tall:number[]=[], low=new Set<number>()
-  let previous=0
-  patch(p,w/2,d/2,(i,q)=>{
+  under(vertices,(i,q)=>{
     total++
     const dirt=cover(road,q), gap=t.firmDepth-road.bed.depth[i]
     const h=Math.max(Math.abs(gap+dirt),Math.abs(road.bed.heights[i]+t.firmDepth+dirt))
-    if (h>0.05+eps) oldHigh=true
-    if (gap+dirt>eps || road.bed.firmness[i]<1) previous++
+    peak=Math.max(peak,h)
     if (h>t.bumpLimit+eps) {
-      high=true
       tall.push(i)
     }
     if (Math.abs(gap)>eps || dirt>t.thinFilm+eps) low.add(i)
     if (low.has(i) || road.bed.firmness[i]<1 || h>t.bumpLimit+eps) unready.add(i)
   })
+  // Small rises are compressed even when taller than the ordinary
+  // eight-centimetre ceiling. Count every tall sample, including islands.
+  high=peak>t.pressLimit+eps || tall.length>total*t.pressShare+eps
+  if(!high) for(const i of tall) unready.delete(i)
   const remaining:number[]=[]
   for (const seed of unready) {
     const group=[seed]
@@ -93,18 +150,19 @@ export function readiness(road: Road, p: Point, blockers:Point[] = []) {
     if(Math.max(right-left,last-first)+step>t.spotWidth+eps) remaining.push(...group)
   }
   const ready=total-remaining.length
+  if(!high) tall.length=0
   const rejected=ready<total*t.readyShare ? new Set([...tall,...remaining]) : tall
   for (const i of rejected) {
     blockers.push(cells[i])
     if(low.has(i)) shallow=true
   }
-  return {ready,total,high,shallow,previousOK:!oldHigh && total-previous>=0.85*total}
+  return {ready,total,high,shallow}
 }
 
-export function pressFlat(road: Road, p: Point) {
+export function pressFlat(road: Road, vertices:Point[]) {
   const bed = road.bed
   let displaced=0
-  patch(p,w/2,d/2,(i,q) => {
+  under(vertices,(i,q) => {
     displaced+=cover(road,q)
     clearCover(road,soilIndex(q))
     bed.depth[i] = t.firmDepth
@@ -112,45 +170,22 @@ export function pressFlat(road: Road, p: Point) {
     bed.rim[i] = 0
     update(bed,i)
   })
-  if(displaced) squeeze(road,p,displaced)
+  if(displaced) squeeze(road,vertices,displaced)
 }
 
-export function covered(road: Road, p: Point) {
+export function covered(road: Road, {vertices}:Laid) {
   let dirty = false
-  patch(p,w/2,d/2,(_,q) => { if (cover(road,q)) dirty = true })
+  under(vertices,(_,q) => { if (cover(road,q)) dirty = true })
   return dirty
 }
 
-export function fit(road: Road, aim: Point) {
-  const point = slide(road, aim)
-  const blockers:Point[]=[]
-  return { ...point, blockers, reason: inside(aim) ? refusal(road, point,blockers) : 'edge' }
-}
-
-export const pavedLength = (road: Road) => road.paving.length * w * d / t.width
-
-// Between consecutive side edges the covered longitudinal intervals
-// are constant. Sweep every such band, including both verges and ends.
-export function finished(road: Road) {
-  if (pavedLength(road) < t.length * t.finishShare) return false
-  const sorted = [...road.paving].sort((a, b) => a.z - b.z)
-  const edges = [-t.width / 2, t.width / 2, ...sorted.flatMap(s => [s.x - w / 2, s.x + w / 2])].sort((a,b) => a-b)
-  for (let i = 1; i < edges.length; i++) {
-    if (edges[i] - edges[i - 1] < eps) continue
-    const x = (edges[i] + edges[i - 1]) / 2
-    let end = 0
-    for (const s of sorted) if (Math.abs(s.x - x) < w / 2) {
-      if (s.z - d / 2 - end > t.maxGap + eps) return false
-      end = s.z + d / 2
-    }
-    if (t.length - end > t.maxGap + eps) return false
-  }
-  return true
-}
+export const pavedLength=(r:Road)=>r.joints.complete.size*t.sandPitch
+export const finished=(r:Road)=>r.joints.complete.size===rows
 
 export function walkingSpeed(road: Road, feet: Point, speed: number, elapsedMs: number) {
   const stone = pavedAt(road, feet)
-  const target = stone && !covered(road,stone) ? t.speed * (1+t.pavingBoost) : t.speed
+  if(road.block.carried) return t.speed*t.blockSpeed
+  const target = (stone ? !covered(road,stone) : sandAt(road,feet) && !cover(road,feet)) ? t.speed * (1+t.pavingBoost) : t.speed
   const delta = t.speed*t.pavingBoost*elapsedMs/t.speedEaseMs
   return speed + Math.max(-delta, Math.min(delta, target-speed))
 }

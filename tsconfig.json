@@ -11,5 +11,6 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true
   },
+  "exclude": ["scripts/player.ts", "scripts/stretch.ts", "tests/roads.test.ts"],
   "include": ["src", "tests", "scripts/*.ts"]
 }

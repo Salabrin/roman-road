@@ -1,5 +1,8 @@
 import { finishPatches } from './cleanup.ts'
 import { supply } from './supply.ts'
+import { joints, rebuild, sandAt } from './joints.ts'
+import { blockAt, blockSite, load, mason, strike } from './masonry.ts'
+import { contains, type Laid } from './polygon.ts'
 import { Stones } from './stones.ts'
 import { tuning as t } from '../tuning.ts'
 import { brush, cells, digRadius, ramRadius, slump, span, exposure, inside, makeGround, rockFace, sample } from './bed.ts'
@@ -47,10 +50,13 @@ export function start(seed: number) {
       buried.push({ ...p, id: buried.length, y, tilt: (2 * random() - 1) * t.maxTilt, exposure: 0 })
     }
   }
-  const boulders = supply(buried, random)
+  const boulders = supply(buried, random, seed)
   for (const b of boulders) physics.rock(b)
+  const block=mason(boulders[0],buried.length+boulders.reduce((n,b)=>n+b.capacity,0))
+  physics.block(block)
   const road = {
-    seed, plants, bed, buried, boulders, paving: [] as (Point & { id: number })[],
+    block, slabs:physics.slabs, joints:joints(),
+    seed, plants, bed, buried, boulders, paving: [] as Laid[],
     soil: soil(),
     remainder: 0, biteSeed: seed >>> 0, randomState: state, green: 0, held: null as number | null,
     physics, loose: physics.loose,
@@ -76,14 +82,16 @@ export function greenHit(road: Road, holdMs: number) {
 
 export type Road = ReturnType<typeof start>
 export type Order =
-  | { tool: 'hammer', id: number, timeMs: number }
+  | { tool: 'hammer', facing: Point, timeMs: number }
   | { tool: 'pick', first: number, timeMs: number, point?: Point & { y: number } }
   | { tool: 'billhook', clump: number }
   | { tool: 'spade', point: Point, from: Point, velocity?: Point, timeMs: number }
   | { tool: 'rammer', holdMs: number, point: Point, timeMs: number }
   | { tool: 'hands', target: 'loose' | 'paved', id: number }
   | { tool: 'hands', target: 'toss', from: Point, point: Point & { y: number } }
-  | { tool: 'hands', target: 'pave', point: Point }
+  | { tool: 'hands', target: 'pave', point: Point, angle?:number }
+  | { tool: 'hands', target:'load'|'block' }
+  | { tool: 'hands', target:'set', point:Point }
   | { tool: 'hands', target: 'drop', point: Point }
 
 export function plantAt(road: Road, p: Point) {
@@ -119,7 +127,7 @@ function settleBed(road: Road) {
   // fixed steps as loose bodies, including in a long browser frame.
   const loose = road.loose.filter(s => Math.abs(s.x) < t.width/2 + t.stoneLength).map(footprint)
   for(const i of road.bed.active) wakeBank(road,cells[i])
-  slump(road.bed, p => cover(road,p)>0 || plantAt(road,p) >= 0 || !!pavedAt(road,p) ||
+  slump(road.bed, p => cover(road,p)>0 || plantAt(road,p) >= 0 || !!pavedAt(road,p) || sandAt(road,p) || blockAt(road,p) ||
     road.buried.some(s => rockFace(s,p)) || loose.some(covers => covers(p)))
   const dirty = new Set<number>()
   for (const i of road.bed.active) dirty.add(Math.floor(cells[i].z/span))
@@ -127,6 +135,22 @@ function settleBed(road: Road) {
 }
 
 function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
+  const b=road.block
+  if(b.carried){
+    if(order.target!=='set') return false
+    const site=blockSite(road,order.point)
+    if(!site) return false
+    Object.assign(b,site,{carried:false})
+    road.physics.block(b)
+    return true
+  }
+  if(order.target==='block'){
+    if(b.load!==null || road.held!==null) return false
+    b.carried=true
+    road.physics.block()
+    return true
+  }
+  if(order.target==='load') return load(road)
   if (order.target === 'drop') {
     const {point:p}=order
     if (road.held===null || !(Math.abs(p.x)<=t.walkX && p.z>=t.walkStart && p.z<=t.length+t.walkPast)) return false
@@ -140,20 +164,22 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
     return true
   }
   if (order.target === 'pave') {
-    const { x, z, reason } = fit(road, order.point)
-    if (road.held === null || reason) return false
-    pressFlat(road,{x,z})
-    road.paving.push({ x, z, id: road.held })
-    road.physics.changed(z, t.paverLength / 2)
+    const {x,z,vertices,angle,reason}=fit(road,order.point,order.angle)
+    if(road.held===null || reason) return false
+    pressFlat(road,vertices)
+    road.paving.push({x,z,vertices,angle,id:road.held})
+    rebuild(road,{x,z})
+    road.physics.changed(z,t.slabMax+t.sandLimit)
     road.held = null
     return true
   }
-  if (road.held !== null) return false
+  if (road.held !== null || !('id' in order)) return false
   if (order.target === 'paved') {
     const i = road.paving.findIndex(p => p.id === order.id)
     if (i < 0 || covered(road,road.paving[i])) return false
     const [p] = road.paving.splice(i, 1)
-    road.physics.changed(p.z, t.paverLength / 2)
+    rebuild(road,p)
+    road.physics.changed(p.z,t.slabMax+t.sandLimit)
   } else if (buriedLoose(road,order.id) || !road.physics.take(order.id)) return false
   refreshCaps(road)
   road.held = order.id
@@ -161,13 +187,7 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
 }
 
 export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
-  if (order.tool === 'hammer') {
-    if (road.held !== null || !Number.isFinite(order.timeMs) || order.timeMs < road.ready.hammer ||
-        buriedLoose(road,order.id) || !road.physics.dress(order.id)) return false
-    road.ready.hammer = order.timeMs + t.hammerMs
-    refreshCaps(road)
-    return true
-  }
+  if (order.tool === 'hammer') return strike(road,order.timeMs,order.facing)
   if (order.tool === 'pick') {
     const b = road.boulders.find(b => b.first === order.first)
     if (!b || !Number.isFinite(order.timeMs) || order.timeMs < road.ready.pick) return false
@@ -200,18 +220,17 @@ export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
   if (!ramming && order.velocity && !(Math.hypot(order.velocity.x,order.velocity.z)<=t.speed*(1+t.pavingBoost)+1e-6)) return false
   const slab=pavedAt(road,point)
   const dirt = !ramming && (cover(road,point)>0 || (slab && covered(road,slab)))
-  if (!dirt && (slab || stoneAt(road,point))) return false
+  if (!dirt && (slab || sandAt(road,point) || blockAt(road,point) || stoneAt(road,point))) return false
   const hard = ramming && greenHit(road, order.holdMs)
   const radius = Math.max(t.cleanupReach, ramming ? ramRadius : digRadius)
-  const nearby = (p: Point) => Math.abs(p.z - point.z) < radius + t.paverLength / 2
+  const nearby = (p: Point) => Math.abs(p.z - point.z) < radius + t.slabMax
   const roots = road.plants.filter(p => p.cuts && nearby(p))
   const rocks = road.buried.filter(nearby)
   const loose = road.loose.filter(nearby).map(footprint)
   const paving = road.paving.filter(nearby)
   const removed = !ramming ? skim(road,point,order.from,nextSeed(road.biteSeed)) : 0
   const blocked = (p:Point) => roots.some(a => (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2) ||
-    loose.some(covers => covers(p)) || paving.some(a =>
-      Math.abs(a.x - p.x) <= t.paverWidth / 2 && Math.abs(a.z - p.z) <= t.paverLength / 2)
+    loose.some(covers => covers(p)) || blockAt(road,p) || sandAt(road,p) || paving.some(a=>contains(a.vertices,p))
   const { moved, volume } = dirt ? { moved:removed>0, volume:0 } : brush(road.bed, point, ramming ? hard ? t.greenPower : 1 : 0, rocks,
     p => cover(road,p)>0 || blocked(p), ramming ? point : order.from, nextSeed(road.biteSeed))
   const extra=finishPatches(road,point,ramming,blocked,puffs)

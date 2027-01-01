@@ -1,9 +1,11 @@
 import { rockScale } from './supply.ts'
 import type { Boulder } from './supply.ts'
-import { Body, Box, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
+import { Body, Box, ConvexPolyhedron, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
 import { tuning as t } from '../tuning.ts'
 import { rows, span, step, stride } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
+import { dimensions, type Slab } from './polygon.ts'
+import { sandAt } from './joints.ts'
 import { footprint } from './paving.ts'
 import { columns, extent, soilIndex, apronRows } from './soil.ts'
 import type { Road } from './road.ts'
@@ -16,15 +18,27 @@ const near = t.walkStart - radius - t.stoneLength / 2
 const far = end + t.walkPast + radius + t.stoneLength / 2
 
 export type Loose = Point & {
-  id: number, y: number, height: number, sleeping: boolean,
+  id: number, y: number, height: number, width:number, length:number, sleeping: boolean,
   rotation: { x: number, y: number, z: number, w: number }
+}
+
+function prism(vertices:Point[],height:number){
+  const n=vertices.length,ids=vertices.map((_,i)=>i)
+  return new ConvexPolyhedron({
+    vertices:[-1,1].flatMap(sign=>vertices.map(p=>new Vec3(p.x,sign*height/2,p.z))),
+    faces:[ids,ids.map(i=>n+i).reverse(),...ids.map(i=>{
+      const j=(i+1)%n
+      return [i,i+n,j+n,j]
+    })],
+  })
 }
 
 // Only the rules own rigid bodies. The rest of the game reads plain poses.
 // Cannon's single-argument step runs one step without consulting a clock.
 export class Stones {
   readonly loose: Loose[] = []
-  #cuts = new Map<number, number>()
+  readonly slabs=new Map<number,Slab>()
+  #block?:Body
   #world = new World({ gravity: new Vec3(0, -t.gravity, 0), allowSleep: true })
   #bodies = new Map<number, Body>()
   #terrain = new Map<number, Body>()
@@ -94,7 +108,7 @@ export class Stones {
         const z = (id+1)*rows-row, i=(z+apronRows)*columns+col
         const dirt = road.soil.depth[i]
         const bed = z<0 || z>t.along || col<margin || col>=margin+stride ? 0 : road.bed.heights[z*stride+col-margin]
-        if (!dirt) return bed
+        if (!dirt) return sandAt(road,{x:col*step-extent,z:z*step}) ? -t.firmDepth+t.bedRise : bed
         const cap = road.soil.supports.get(i)
         if (cap) return bed+cap.under
         if (masks.some(mask=>mask({x:col*step-extent,z:z*step},step,step))) return bed
@@ -116,8 +130,8 @@ export class Stones {
       field(margin+stride-1,margin+stride-1+reach,2)
     }
     for (const s of road.paving) if (Math.floor(s.z / span) === id)
-      body.addShape(new Box(new Vec3(t.paverWidth / 2, 0.5, t.paverLength / 2)),
-        new Vec3(s.x, -0.46, s.z - center))
+      body.addShape(prism(s.vertices.map(v=>({x:v.x-s.x,z:v.z-s.z})),t.bedRise),
+        new Vec3(s.x,-t.firmDepth+t.bedRise/2,s.z-center))
     for (const s of road.buried) if (Math.floor(s.z / span) === id)
       body.addShape(new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),
         new Vec3(s.x, s.y, s.z - center), body.quaternion.clone().setFromEuler(0, 0, s.tilt))
@@ -125,46 +139,16 @@ export class Stones {
     this.#terrain.set(id, body)
   }
 
-  blows(id: number) {
-    return this.#cuts.get(id) ?? 0
-  }
-
-  canDress(id: number) {
-    const body=this.#bodies.get(id)
-    if (!body || this.blows(id)>=t.dressBlows) return false
-    // A stack can stay awake despite resting on its support. A slow
-    // stone at the apex of a throw, by contrast, has no supporting contact.
-    return body.sleepState===Body.SLEEPING ||
-      (body.sleepState===Body.SLEEPY && this.#world.contacts.some(c=>
-        c.bi===body && c.ni.y<0 || c.bj===body && c.ni.y>0))
-  }
-
-  dress(id: number) {
-    if (!this.canDress(id)) return false
-    const count = this.blows(id) + 1
-    this.#cuts.set(id,count)
-    if (count === t.dressBlows) this.#flatten(id)
-    return true
-  }
-
-  #height(id: number) {
-    return this.blows(id) === t.dressBlows ? t.dressedHeight : t.stoneHeight
-  }
-
-  #flatten(id: number) {
-    const body = this.#bodies.get(id)!
-    this.#wakePile(body)
-    const stone = this.loose.find(s=>s.id===id)!
-    const height = this.#height(id)
-    const {x,z} = body.quaternion
-    // Remove the top slice. Retain the lowest point even on tilted or
-    // upside-down blocks. The connected stack can settle under gravity.
-    body.position.y -= Math.abs(0.5-x*x-z*z)*(stone.height-height)
-    stone.height = height
-    body.removeShape(body.shapes[0])
-    body.addShape(new Box(new Vec3(t.stoneWidth/2,height/2,t.stoneLength/2)))
-    body.wakeUp()
-    this.#sync()
+  block(p?:Point & {y:number}){
+    if(this.#block){
+      this.#world.removeBody(this.#block)
+      this.#wakePile(this.#block)
+      this.#block=undefined
+    }
+    if(!p) return
+    this.#block=new Body({position:new Vec3(p.x,p.y+t.blockHeight/2,p.z),
+      shape:new Box(new Vec3(t.blockWidth/2,t.blockHeight/2,t.blockWidth/2))})
+    this.#world.addBody(this.#block)
   }
 
   unearth(s: Embedded) {
@@ -215,6 +199,11 @@ export class Stones {
     body.angularVelocity.set(nz,0,-nx)
   }
 
+  eject(id:number,p:Point,base:number,dir:Point){
+    const body=this.#release(id,p.x,p.z,base,0.01)
+    body.velocity.set(dir.x*t.splitSpeed,0,dir.z*t.splitSpeed)
+  }
+
   putDown(id:number,p:Point,base:number) {
     this.#release(id,p.x,p.z,base,0.025)
   }
@@ -230,7 +219,7 @@ export class Stones {
     const z = place ? point.z : from.z + t.tossOffset * dz / distance
     if (Math.abs(x) > side - t.stoneWidth / 2 ||
         z < near + t.stoneLength / 2 || z > far - t.stoneLength / 2) return false
-    const top = place ? point.y : elevation + t.tossHeight - this.#height(id) / 2 - t.releaseGap
+    const top = place ? point.y : elevation + t.tossHeight - (this.slabs.get(id)?.height ?? t.stoneHeight) / 2 - t.releaseGap
     const body = this.#release(id, x, z, top)
     if (!place) body.velocity.set(dx * t.tossSpeed / distance,
       t.tossLift + dy * t.tossSpeed / distance, dz * t.tossSpeed / distance)
@@ -238,6 +227,11 @@ export class Stones {
   }
 
   #release(id: number, x: number, z: number, top: number, gap:number=t.releaseGap) {
+    const piece=this.slabs.get(id)
+    const {width,length}=piece?dimensions(piece.vertices):{width:t.stoneWidth,length:t.stoneLength}
+    const block=this.#block?.position
+    if(block && Math.abs(x-block.x)<(width+t.blockWidth)/2 && Math.abs(z-block.z)<(length+t.blockWidth)/2)
+      top=Math.max(top,block.y+t.blockHeight/2)
     if (this.#soil && Math.abs(x)<=extent && z>=-t.apron && z<=end+t.apron) {
       const i = soilIndex({x,z})
       if (this.#soil.depth[i]) top=Math.max(top,this.#soil.base[i]+this.#soil.depth[i])
@@ -251,20 +245,20 @@ export class Stones {
     for (const body of this.#bodies.values()) {
       body.updateAABB()
       const { lowerBound: lo, upperBound: hi } = body.aabb
-      if (x + t.stoneWidth / 2 > lo.x && x - t.stoneWidth / 2 < hi.x &&
-          z + t.stoneLength / 2 > lo.z && z - t.stoneLength / 2 < hi.z) top = Math.max(top, hi.y)
+      if (x + width / 2 > lo.x && x - width / 2 < hi.x &&
+          z + length / 2 > lo.z && z - length / 2 < hi.z) top = Math.max(top, hi.y)
     }
-    const height = this.#height(id)
+    const height = piece?.height ?? t.stoneHeight
     const y = top + height / 2 + gap
     const body = new Body({
       mass: 1, material: this.#world.defaultMaterial, position: new Vec3(x, y, z),
-      shape: new Box(new Vec3(t.stoneWidth / 2, height / 2, t.stoneLength / 2)),
+      shape: piece ? prism(piece.vertices,height) : new Box(new Vec3(width/2,height/2,length/2)),
       angularDamping: t.angularDamping, linearDamping: t.linearDamping,
       sleepSpeedLimit: t.sleepSpeed, sleepTimeLimit: t.sleepSeconds,
     })
     this.#world.addBody(body)
     this.#bodies.set(id, body)
-    this.loose.push({ id, x, y, z, height, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })
+    this.loose.push({ id, x, y, z, height, width, length, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })
     this.#active = true
     return body
   }

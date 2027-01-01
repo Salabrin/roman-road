@@ -33,7 +33,8 @@ export function finishPatches(road: Road, at: Point, ram: boolean, blocked: (p:P
       for(const offset of adjacent){
         const j=i+offset
         if(!cells[j] || Math.abs(cells[j].x-x)>step*1.1) {
-          enclosed=false
+          // A trench wall bounds a small soil remnant just like finished floor.
+          if(ram) enclosed=false
           continue
         }
         if(pending.delete(j)) group.push(j)

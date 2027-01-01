@@ -1,4 +1,5 @@
 import { tuning as t } from '../tuning.ts'
+import { areaOf, layers } from './polygon.ts'
 import type { Point } from './bed.ts'
 
 export type Boulder = Point & {
@@ -11,17 +12,17 @@ export function rockScale(b: Boulder) {
 
 // Count material by distance only at generation. Each rock covers its
 // catchment's shortfall and is reachable within lookAhead of its start.
-export function supply(buried: Point[], random: () => number) {
-  const needed = t.width * t.length / (t.paverWidth * t.paverLength)
-  const min = Math.ceil(needed * t.extraMin)
-  const extra = min + Math.floor(random() * (1 + Math.floor(needed * t.extraMax) - min))
+export function supply(buried: Point[], random: () => number, seed:number) {
+  const margin=t.extraMin+random()*(t.extraMax-t.extraMin)
+  const yieldOf=(id:number)=>layers(seed,id).reduce((sum,s)=>sum+areaOf(s.vertices),0)
   const rocks: Boulder[] = []
   let nextStone = buried.length
   for (let first = 0; first < t.outcrops; first++) {
     const from = t.length * first / t.outcrops, to = t.length * (first + 1) / t.outcrops
-    const target = (i: number) => Math.round(i * (needed + extra) / t.outcrops)
-    const capacity = target(first + 1) - target(first)
-      - buried.filter(s => s.z >= from && s.z < to).length
+    const target=t.width*(to-from)*(1+margin)
+    let area=0,capacity=0
+    buried.forEach((s,id)=>{if(s.z>=from && s.z<to) area+=yieldOf(id)})
+    while(area<target) area+=yieldOf(nextStone+capacity++)
     const left = random() < 0.5
     const x = left ? t.leftRockX - random() * t.shoulderSpread
       : t.boulderX + (2 * random() - 1) * t.shoulderSpread
