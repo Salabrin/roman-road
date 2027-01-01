@@ -49,9 +49,11 @@ export function contains(v:Point[],p:Point){
 export function distance(v:Point[],p:Point){
   if(contains(v,p)) return 0
   let best=Infinity
-  for(const {a,b,dir} of edges(v)){
-    const d=Math.min(mag(sub(a,b)),Math.max(0,dot(sub(p,a),dir)))
-    best=Math.min(best,mag(sub(shift(a,dir,d),p)))
+  for(let i=0;i<v.length;i++){
+    const a=v[i],b=v[(i+1)%v.length],dx=b.x-a.x,dz=b.z-a.z
+    const length=Math.hypot(dx,dz),inv=1/length,ux=dx*inv,uz=dz*inv
+    const d=Math.min(length,Math.max(0,(p.x-a.x)*ux+(p.z-a.z)*uz))
+    best=Math.min(best,Math.hypot(a.x+ux*d-p.x,a.z+uz*d-p.z))
   }
   return best
 }

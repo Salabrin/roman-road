@@ -1,7 +1,7 @@
 import { tuning as t } from '../tuning.ts'
 import type { Road } from './road.ts'
 import { step, type Point } from './bed.ts'
-import { bush, woody, stems } from './clearing.ts'
+import {obstacles} from './limbs.ts'
 import { outsideRocks } from './supply.ts'
 import { soilIndex, ground, columns, points } from './soil.ts'
 
@@ -32,9 +32,7 @@ function project(r:Road,p:Point,x:number,z:number) {
   const contacts:(Point & {radius:number})[]=[]
   for(const a of r.plants){
     if(Math.abs(q.x-a.x)>1.2 || Math.abs(q.z-a.z)>1.2)continue
-    if(a.stump)contacts.push({...a,radius:t.stumpRadius})
-    else if(a.cuts && woody(a))contacts.push({...a,radius:t.shrubRadius})
-    else if(a.cuts && bush(a))for(const s of stems(a))contacts.push({...s,radius:t.bushStemRadius})
+    contacts.push(...obstacles(a))
   }
   for(const c of contacts){
     const dx=q.x-c.x,dz=q.z-c.z,d=Math.hypot(dx,dz),limit=c.radius+t.playerRadius

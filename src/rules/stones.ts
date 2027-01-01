@@ -217,9 +217,21 @@ export class Stones {
     body.angularVelocity.set(nz,0,-nx)
   }
 
-  eject(id:number,p:Point,base:number,dir:Point){
-    const body=this.#release(id,p.x,p.z,base,0.01)
-    body.velocity.set(dir.x*t.splitSpeed,0,dir.z*t.splitSpeed)
+  part(id:number,p:Point,base:number,tip:boolean){
+    const {vertices,height}=this.slabs.get(id)!
+    const {width,length}=dimensions(vertices)
+    const angle=tip?-Math.PI/2-.04:0
+    const support=tip?Math.max(...vertices.map(v=>v.x))*-Math.sin(angle)+height*Math.abs(Math.cos(angle))/2:height/2
+    // Start just clear of the support. No linear or angular impulse.
+    for(const other of this.#bodies.values()){
+      other.updateAABB()
+      const {upperBound:hi,lowerBound:lo}=other.aabb,dx=tip?height/2+.02:width/2
+      if(p.x+dx>lo.x&&p.x-dx<hi.x&&p.z+length/2>lo.z&&p.z-length/2<hi.z && tip)base=Math.max(base,hi.y)
+    }
+    const body=this.#spawn(id,p.x,base+support+.003,p.z,width,length,height,vertices)
+    body.quaternion.setFromEuler(0,0,angle)
+    body.aabbNeedsUpdate=true
+    this.#sync()
   }
 
   putDown(id:number,p:Point,base:number) {

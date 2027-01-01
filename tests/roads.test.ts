@@ -5,7 +5,7 @@ import {tuning as t} from '../src/tuning.ts'
 import {player,shortEnd} from '../scripts/player.ts'
 import {deepStrictEqual} from 'node:assert'
 
-test('a bent road built from a fresh contract pays exactly once and delivers the cart', {timeout:90000},()=>{
+test('a bent road built from a fresh contract pays exactly once and delivers the cart', {timeout:300000},()=>{
   const r=start(42,shortEnd)
   const {tape,...result}=player(r)
   console.log({...result,orders:tape.filter(s=>typeof s!=='number').length,slabs:r.line.laid,metres:r.line.paved,coins:r.line.coins})

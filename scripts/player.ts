@@ -33,11 +33,13 @@ export function player(r:Road,trace:(name:string)=>void=()=>{}){
   const discard=(p:Point)=>doIt({tool:'hands',target:'discard',from:p,point:{x:side(p)*6,z:p.z}})
   for(const a of r.plants){
     if(a.z>shortEnd+1)continue
+    let blows=0
     while(a.cuts){
+      if(++blows>50)throw Error('Uncut '+JSON.stringify(a))
       const point=stems(a)[0],from={x:point.x-side(point),z:point.z}
       doIt({tool:'billhook',point,from,timeMs},t.hookMs)
-      if(r.brush.some(b=>Math.hypot(b.x-point.x,b.z-point.z)<.6)){
-        doIt({tool:'hands',target:'gather',point})
+      while(r.brush.some(b=>Math.abs(b.x)<3)){
+        doIt({tool:'hands',target:'gather',point:r.brush.find(b=>Math.abs(b.x)<3)!})
         discard({x:side(point)*2.4,z:point.z})
       }
     }

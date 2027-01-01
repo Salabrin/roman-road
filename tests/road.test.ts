@@ -401,13 +401,14 @@ test('stone blocks cutting and early lift, exposes gradually, settles and leaves
 test('plant protection and scatter limit', () => {
   expect(() => scatter(()=>0,2,0,100,0,[])).toThrow(RangeError)
   const road=start(42), a=road.plants[1]
-  expect(a.cuts).toBe(3)
+  expect(a.cuts).toBeGreaterThanOrEqual(5)
   const hook=():Order=>({tool:'billhook',point:a,from:{x:a.x,z:a.z-1},timeMs:road.ready.billhook})
   play(road,[hook()])
   play(road,[hook()])
   play(road,[dig(0,a),dig(t.strokeMs,{x:a.x-0.8,z:a.z})])
   expect(road.bed.depth[sample(a)]).toBe(0)
-  play(road,[hook(),dig(t.strokeMs*2,a)])
+  for(let n=0;a.cuts;n++){expect(n).toBeLessThan(16);play(road,[hook()])}
+  play(road,[dig(t.strokeMs*2,a)])
   expect(a.stump).toBe(true)
   expect(road.bed.depth[sample(a)]).toBe(0)
 })

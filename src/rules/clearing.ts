@@ -1,24 +1,16 @@
+import {along,grass,standing,woody,type Limb,type Stem,type Tip} from './limbs.ts'
+export {woody,bush,stems} from './limbs.ts'
 import {planned} from './line.ts'
 import { tuning as t } from '../tuning.ts'
 import { patch, type Point } from './bed.ts'
 import { cover } from './soil.ts'
 import type { Road } from './road.ts'
 
-export type Plant=Point & {size:number,cuts:number,severed?:number,flat?:boolean,stump?:boolean,pried?:boolean}
-export type Bundle=Point & {id:number,kind:number,angle:number,flat:boolean,roots?:boolean}
+export type Plant=Point & {size:number,cuts:number,limbs?:Limb[],crown?:boolean,flat?:boolean,stump?:boolean,pried?:boolean}
+export type Bundle=Point & {id:number,kind:number,angle:number,flat:boolean,roots?:boolean,wood?:Stem[],origin?:Point,pivot?:Tip}
 const near=(a:Point,b:Point,d:number)=>Math.hypot(a.x-b.x,a.z-b.z)<=d
-export const woody=(p:Plant)=>p.size===t.plants[2].size
-export const bush=(p:Plant)=>p.size===t.plants[1].size
-export function stems(p:Plant){
-  if(!p.cuts) return []
-  if(!bush(p)) return [{x:p.x,z:p.z,bit:1}]
-  return Array.from({length:t.plants[1].cuts},(_,i)=>{
-    const a=i*2*Math.PI/t.plants[1].cuts
-    return {x:p.x+Math.sin(a)*t.bushSpread,z:p.z-Math.cos(a)*t.bushSpread,bit:1<<i}
-  }).filter(s=>!((p.severed??0)&s.bit))
-}
 export function rooted(a:Plant,q:Point){
-  return !!(a.cuts || a.stump) && near(a,q,a.stump?t.rootCore:a.size*t.rootRadius)
+  return !!(a.cuts || a.stump || a.crown) && near(a,q,a.stump?t.rootCore:a.size*t.rootRadius)
 }
 export const tangled=(r:Road,q:Point)=>r.brush.some(a=>near(a,q,t.brushRadius))
 
@@ -33,18 +25,56 @@ export function freeRoots(r:Road,a:Plant){
 }
 export const canPull=(r:Road,a:Plant)=>a.stump && freeRoots(r,a)>=t.rootFree-(a.pried?t.rootAssist:0)
 
-export function cut(r:Road,a:Plant,p:Point,from:Point){
-  const angle=Math.atan2(p.x-from.x,p.z-from.z)
-  for(const s of stems(a)){
-    if(!near(p,s,t.sliceRadius)) continue
-    a.cuts--
-    if(woody(a)){
-      if(a.cuts) continue
-      a.stump=true
+// Sweep across the aim at the height struck. A severed parent brings
+// its forks with it. A cut above a fork leaves its siblings standing.
+export function cut(r:Road,a:Plant,p:Point & {y?:number},from:Point){
+  const limbs=standing(a)
+  if(!limbs.length)return
+  const angle=Math.atan2(p.x-from.x,p.z-from.z),dx=Math.sin(angle),dz=Math.cos(angle)
+  const tree=woody(a),tuft=grass(a)
+  const trunk=tree&&limbs.length===1
+  const floor=trunk?.19:tree?.4:.085
+  const y=Math.max(floor,p.y??floor)
+  const hits=limbs.flatMap(l=>{
+    if(l.trunk&&!trunk)return []
+    const crossed:Stem[]=[]
+    let dist=Infinity
+    for(const s of l.wood){
+      if(y<s.a.y||y>=s.b.y)continue
+      const q=along(s,y),x=a.x+q.x-p.x,z=a.z+q.z-p.z
+      if(Math.abs(x*dz-z*dx)>t.sliceRadius+s.radius || Math.abs(x*dx+z*dz)>t.bladeDepth+s.radius)continue
+      crossed.push(s)
+      dist=Math.min(dist,Math.hypot(x,z))
     }
-    a.severed=(a.severed??0)|s.bit
-    r.brush.push({id:r.nextBundle++,kind:a.size,flat:false,angle,
-      x:s.x+Math.sin(angle)*t.brushFall,z:s.z+Math.cos(angle)*t.brushFall})
+    return crossed.length?[{l,crossed,dist}]:[]
+  })
+  if(tree)hits.sort((a,b)=>a.dist-b.dist).splice(1)
+  for(const {l,crossed} of hits){
+    if(crossed.some(s=>s.radius>.04)&&(l.nick===undefined||Math.abs(l.nick-y)>.12)){
+      l.nick=y
+      continue
+    }
+    delete l.nick
+    const wood:Stem[]=[],keep:Stem[]=[]
+    const whole=crossed.includes(l.wood[0])||tuft
+    for(const s of l.wood){
+      if(whole&&s.a.y>=y)wood.push(s)
+      else if((tuft||crossed.includes(s))&&s.a.y<=y&&s.b.y>y){
+        const at=along(s,y)
+        wood.push({...s,a:at})
+        if(y>s.a.y)keep.push({...s,b:at,leaf:0})
+      }else keep.push(s)
+    }
+    const low=y<=(trunk?t.stumpCut:tree?t.forkCut:t.lowCut)
+    if(low||!keep.length){
+      limbs.splice(limbs.indexOf(l),1)
+      if(l.trunk)a.stump=true
+      if(tuft)a.crown=true
+    }else l.wood=keep
+    a.cuts=limbs.length
+    const pivot=wood[0].a
+    r.brush.push({id:r.nextBundle++,kind:a.size,flat:false,angle,wood,pivot,
+      origin:{x:a.x,z:a.z},x:a.x+pivot.x+dx*t.brushFall,z:a.z+pivot.z+dz*t.brushFall})
   }
 }
 export function disturb(r:Road,p:Point,radius:number,ram:boolean){

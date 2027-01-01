@@ -1,5 +1,5 @@
 import { tuning as t } from '../tuning.ts'
-import { distance, type Laid } from './polygon.ts'
+import { contains, distance, type Laid } from './polygon.ts'
 import {planned} from './line.ts'
 import { type Point } from './bed.ts'
 import type { Road } from './road.ts'
@@ -57,11 +57,14 @@ export function rebuild(r:Road,p:Point){
   const local=r.paving.filter(s=>Math.abs(s.z-p.z)<2*reach+t.packLimit && Math.abs(s.x-p.x)<2*reach+t.packLimit)
   const solid=new Uint8Array((end-start+1)*width)
   const outside=new Uint8Array(solid.length)
+  // Inside a single convex stretch the entire padded rectangle is road.
+  const interior=r.line.stretches.some(s=>[left,right].every(i=>[start,end].every(j=>
+    contains(s.poly,{x:(i+.5)*pitch-half,z:t.walkStart+(j+.5)*pitch}))))
   const point={x:0,z:0}
   for(let j=start;j<=end;j++){
     const base=(j-start)*width
     point.z=t.walkStart+(j+0.5)*pitch
-    for(let i=left;i<=right;i++){
+    if(!interior)for(let i=left;i<=right;i++){
       point.x=(i+0.5)*pitch-half
       if(!planned(r,point)) outside[base+i-left]=solid[base+i-left]=1
     }
@@ -75,6 +78,9 @@ export function rebuild(r:Road,p:Point){
   function openings(disc:typeof sand){
     const blocked=new Uint8Array(solid.length),open=new Uint8Array(solid.length)
     function expand(source:Uint8Array,out:Uint8Array,value:number){
+      // Accumulate interval endpoints instead of filling overlapping
+      // ranges once for each row of the disc.
+      const delta=new Int16Array(out.length+1)
       for(let j=start;j<=end;j++){
         const base=(j-start)*width
         for(let i=0;i<width;){
@@ -85,10 +91,13 @@ export function rebuild(r:Road,p:Point){
             const dz=value?d.dz:-d.dz
             if(j+dz<start || j+dz>end) continue
             const offset=base+dz*width
-            out.fill(1,offset+Math.max(0,left-(value?d.left:d.right)),offset+Math.min(width,i+(value?d.right:d.left)))
+            delta[offset+Math.max(0,left-(value?d.left:d.right))]++
+            delta[offset+Math.min(width,i+(value?d.right:d.left))]--
           }
         }
       }
+      let count=0
+      for(let k=0;k<out.length;k++)if((count+=delta[k])>0)out[k]=1
     }
     expand(solid,blocked,1)
     expand(blocked,open,0)
@@ -96,20 +105,34 @@ export function rebuild(r:Road,p:Point){
   }
   const gaps=openings(sand), open=openings(pack)
   const from=Math.max(0,left+2*radius),to=Math.min(cols,right-2*radius+1)
+  const near=local.map(s=>{
+    const xs=s.vertices.map(p=>p.x),zs=s.vertices.map(p=>p.z),limit=t.packLimit*Math.SQRT2
+    return {s,x0:Math.min(...xs)-limit,x1:Math.max(...xs)+limit,z0:Math.min(...zs)-limit,z1:Math.max(...zs)+limit}
+  })
   for(let j=first;j<=last;j++){
     const base=(j-start)*width-left,z=t.walkStart+j*pitch
     const line:Run[]=[]
+    const candidates=near.filter(a=>z>=a.z0&&z<=a.z1&&Math.abs(a.s.z-z)<reach)
     for(const old of runs.get(j)??[]){
       const x0=from*pitch-half,x1=to*pitch-half,end=old.x+old.length
       if(old.x<x0-1e-7)line.push({...old,length:Math.min(end,x0)-old.x})
       if(end>x1+1e-7)line.push({...old,x:Math.max(old.x,x1),length:end-Math.max(old.x,x1)})
     }
+    let close=-Infinity
+    const span=Math.floor(t.packLimit/pitch)
     for(let i=from;i<to;i++){
+      // A solid pixel in this row inside the planned strip is a
+      // witness for the proximity test, including half-cell rounding.
+      const probe=base+i+span
+      if(interior && solid[probe])close=i+2*span
+      if(interior && i===from)for(let w=probe-1;w>=base+i-span;w--){
+        if(solid[w]){close=Math.max(close,w-base+span);break}
+      }
       const k=base+i,x=i*pitch-half,packing=!!gaps[k]
       // The rolling disc above sets the gap limit. This proximity guard
       // excludes unworked corners without clipping a diagonal joint.
-      const filled=!solid[k] && !open[k] && local.some(s=>Math.abs(s.x-x)<t.slabMax+t.packLimit &&
-        Math.abs(s.z-z)<t.slabMax+t.packLimit && distance(s.vertices,{x,z})<=t.packLimit*Math.SQRT2)
+      const filled=!solid[k] && !open[k] && (i<=close||candidates.some(({s,x0,x1})=>x>=x0&&x<=x1&&Math.abs(s.x-x)<reach &&
+        distance(s.vertices,{x,z})<=t.packLimit*Math.SQRT2))
       grid[j*cols+i]=outside[k]?0:solid[k]?1:filled?(packing?3:2):0
       if(!filled)continue
       const lastRun=line.at(-1)
@@ -120,13 +143,18 @@ export function rebuild(r:Road,p:Point){
     else runs.delete(j)
   }
   r.joints.revision++
-  progress(r,p)
+  progress(r,p,first,last,from,to)
 }
 
+// The line fixes the sample addresses. Cache them on demand, up to the
+// first open pixel. A pole move replaces the stretches array.
+const sections=new WeakMap<Road['line']['stretches'],number[][]>()
 // Sample each full-width section between the two mitres, so neither
 // the inside nor the outside of a bend is counted twice.
-function progress(r:Road,p?:Point){
+function progress(r:Road,p?:Point,first=0,last=rows-1,from=0,to=cols){
   const {complete,grid}=r.joints,l=r.line
+  let cache=sections.get(l.stretches)
+  if(!cache)sections.set(l.stretches,cache=[])
   let n=0,length=0
   for(const s of l.stretches){
     const count=Math.ceil(s.length/pitch-1e-7),[a,b,c,d]=s.poly
@@ -134,16 +162,30 @@ function progress(r:Road,p?:Point){
       const f=(k+0.5)/count
       const x=a.x+(d.x-a.x)*f,z=a.z+(d.z-a.z)*f
       const dx=b.x+(c.x-b.x)*f-x,dz=b.z+(c.z-b.z)*f-z
+      if(p && (row(Math.max(z,z+dz))<first || row(Math.min(z,z+dz))>last ||
+          col(Math.max(x,x+dx))<from || col(Math.min(x,x+dx))>=to)){
+        if(complete.has(n))length+=s.length/count
+        continue
+      }
       if(!p||Math.hypot(x+dx/2-p.x,z+dz/2-p.z)<t.width){
         let full=true
         const steps=Math.ceil(Math.hypot(dx,dz)/pitch*2)
+        const addresses=cache[n]??=[]
         for(let j=0;j<steps;j++){
+          if(j<addresses.length){
+            const i=addresses[j]
+            if(i<0 || grid[i])continue
+            full=false
+            break
+          }
           const u=(j+.5)/steps,q={x:x+u*dx,z:z+u*dz}
-          if(grid[pixel(q)])continue
+          const index=pixel(q)
           // A boundary sample can round out past the furrow.
           q.x=(col(q.x)+.5)*pitch-half
           q.z=(row(q.z)+.5)*pitch+t.walkStart
-          if(planned(r,q)){full=false;break}
+          const inside=planned(r,q)
+          addresses.push(inside?index:-1)
+          if(inside&&!grid[index]){full=false;break}
         }
         if(full)complete.add(n)
         else complete.delete(n)

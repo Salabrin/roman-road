@@ -42,7 +42,8 @@ test('empty block moves more slowly, refuses a ledge, loaded block stays put and
   expect(apply(r,hammer(t.hammerMs-1))).toBe(false)
   const pieces=layers(r.seed,0)
   for(let i=1;i<=pieces.length;i++){
-    yes(r,hammer(i*t.hammerMs))
+    if(i>1)yes(r,hammer(r.ready.hammer))
+    yes(r,hammer(r.ready.hammer))
     advance(r,450)
     expect(r.loose).toHaveLength(i)
     expect(r.slabs.get(r.loose[i-1].id)).toEqual(pieces[i-1])
@@ -51,6 +52,9 @@ test('empty block moves more slowly, refuses a ledge, loaded block stays put and
   const s=r.loose[0],before=r.slabs.get(s.id)!
   yes(r,take(s.id))
   yes(r,load)
+  yes(r,hammer(r.ready.hammer))
+  expect(r.block.crack).toBeTruthy()
+  expect(r.block.load).toBe(s.id)
   yes(r,hammer(r.ready.hammer))
   expect(r.block.load).toBeNull()
   const halves=r.loose.slice(-2).map(a=>r.slabs.get(a.id)!)
@@ -150,7 +154,7 @@ test('orders replay the block, split, physical slides and placement exactly',()=
     r.physics.putDown(12,{x:3,z:3},0)
     yes(r,take(12))
     yes(r,load)
-    for(let i=0;i<3;i++){
+    for(let i=0;i<4;i++){
       yes(r,hammer(i*t.hammerMs))
       advance(r,1200)
     }
@@ -237,7 +241,7 @@ test('four slabs, never a fifth or a rough stone, come off the top in order',()=
     expect(apply(r,take(600+i))).toBe(i<4)
   }
   expect(r.stack).toEqual([600,601,602,603])
-  expect(walkingSpeed(r,{x:0,z:1},t.speed,1000)).toBe(t.speed)
+  expect(walkingSpeed(r,{x:0,z:1},t.speed,1000)).toBeCloseTo(t.speed*.55)
   yes(r,{tool:'hands',target:'pave',point:{x:0,z:2}})
   expect(r.paving[0].id).toBe(603)
   expect(apply(r,take(605))).toBe(false)

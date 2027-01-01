@@ -1,3 +1,4 @@
+import {obstacles} from '../src/rules/limbs.ts'
 import {test,expect} from 'vitest'
 import {preview} from '../src/rules/line.ts'
 import {apply,start,type Road} from '../src/rules/road.ts'
@@ -16,14 +17,23 @@ test('walk through tufts and brush, around standing stems and stumps',()=>{
   r.plants=[tuft]
   expect(approach()).toBeCloseTo(5)
   r.plants=[bush]
-  expect(approach()).toBeLessThan(3.4)
+  expect(approach()).toBeCloseTo(3.46,2)
+  const n=bush.cuts
   for(const s of stems(bush))cut(r,bush,s,{x:0,z:2})
-  expect(r.brush).toHaveLength(3)
+  expect(r.brush).toHaveLength(n)
   expect(approach()).toBeCloseTo(5)
   r.plants=[tree]
-  for(let n=0;n<3;n++){
-    expect(approach()).toBeLessThan(3.4)
-    cut(r,tree,tree,{x:0,z:2})
+  for(let n=0;tree.cuts;n++){
+    expect(n).toBeLessThan(16)
+    const q={x:0,z:2}
+    const wood=obstacles(tree)
+    for(let step=0;step<60;step++){
+      walkStep(r,q,0,.05)
+      expect(wood.every(o=>Math.hypot(o.x-q.x,o.z-q.z)>=o.radius+t.playerRadius-1e-8)).toBe(true)
+    }
+    expect(q.z).toBeLessThan(5)
+    if(q.z>=4)expect(Math.abs(q.x)).toBeGreaterThan(t.playerRadius)
+    cut(r,tree,stems(tree)[0],{x:0,z:2})
   }
   const stopped=approach()
   expect(stopped).toBeGreaterThan(3.4)

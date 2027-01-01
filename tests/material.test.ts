@@ -113,8 +113,9 @@ test('only reached stems fall, flattened brush masks the bite and gathering clea
   const targets=stems(a)
   hit('rammer')
   expect(r.plants[0].flat).toBe(true)
-  hit('billhook',targets[0]);hit('billhook',targets[0])
-  expect(stems(a)).toEqual(targets.slice(1))
+  hit('billhook',targets[0])
+  expect(stems(a).length).toBeLessThan(targets.length)
+  expect(stems(a).length+r.brush.length).toBe(targets.length)
   for(const q of targets.slice(1)) hit('billhook',q)
   const piece=r.brush[0],q={...piece},k=sample(q)
   hit('rammer',q)
@@ -135,7 +136,7 @@ test('trunk, roots, material contacts and brush replay exactly',()=>{
     const {r,yes,hit,b}=fixture()
     r.plants.push({...p,...t.plants[2]})
     const a=r.plants[0],pull={tool:'hands',target:'pull',id:0} as const
-    for(let n=0;n<3;n++)hit('billhook')
+    for(let n=0;a.cuts;n++){expect(n).toBeLessThan(16);hit('billhook',stems(a)[0])}
     expect(a.stump).toBe(true)
     expect(apply(r,pull)).toBe(false)
     yes({tool:'hands',target:'gather',point:r.brush[0]})

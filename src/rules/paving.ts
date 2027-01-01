@@ -216,10 +216,17 @@ export function covered(road: Road, {vertices}:Laid) {
 export const pavedLength=(r:Road)=>r.line.paved
 export const finished=(r:Road)=>r.line.phase!=='work'
 
+export function loadFactor(r:Road){
+  if(r.block.carried)return t.blockSpeed
+  if(r.held===null)return 1
+  if(r.slabs.has(r.held))return t.slabSpeed-(r.stack.length-1)*t.extraSlabPenalty
+  return (r.raw.get(r.held)?.layers.length??0)>t.layersMax?t.quarrySpeed:t.stoneSpeed
+}
+
 export function walkingSpeed(road: Road, feet: Point, speed: number, elapsedMs: number) {
   const stone = pavedAt(road, feet)
-  if(road.block.carried) return t.speed*t.blockSpeed
-  const target = (stone ? !covered(road,stone) : sandAt(road,feet) && !cover(road,feet)) ? t.speed * (1+t.pavingBoost) : t.speed
+  const pace=t.speed*loadFactor(road)
+  const target = (stone ? !covered(road,stone) : sandAt(road,feet) && !cover(road,feet)) ? pace * (1+t.pavingBoost) : pace
   const delta = t.speed*t.pavingBoost*elapsedMs/t.speedEaseMs
   return speed + Math.max(-delta, Math.min(delta, target-speed))
 }

@@ -1,3 +1,4 @@
+import {grow} from './limbs.ts'
 import {contract,planned,survey,type Survey} from './line.ts'
 import {settleFee} from './joints.ts'
 import { rooted, tangled, gather, discard, canPull, cut, disturb, type Plant, type Bundle } from './clearing.ts'
@@ -95,6 +96,7 @@ export function start(seed: number,end:number=t.gateDistance) {
     const id=block.next++,{height,vertices}=find(id)
     buried.push({...p,id,vertices,height,y:-height/2-t.coverMax,tilt:0,exposure:0})
   }
+  for(const p of plants)grow(p,seed)
   moveGreen(road)
   return road
 }
@@ -117,7 +119,7 @@ export type Road = ReturnType<typeof start>
 export type Order = Survey
   | { tool: 'hammer', facing: Point, timeMs: number }
   | { tool: 'pick', first: number, timeMs: number, point?: Point & { y: number } }
-  | { tool:'billhook', point:Point, from:Point, timeMs:number }
+  | { tool:'billhook', point:Point & {y?:number}, from:Point, timeMs:number }
   | { tool:'hands', target:'gather', point:Point }
   | { tool:'hands', target:'discard', point:Point, from:Point }
   | { tool:'hands', target:'pull', id:number }
@@ -284,7 +286,8 @@ export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
   const seed=nextSeed(road.biteSeed), bite=wedge(p,from,seed)
   const touches=(q:Point)=>dig?bite(q)>0:Math.hypot(p.x-q.x,p.z-q.z)<=radius
   const near=(a:Point)=>Math.abs(a.z-p.z)<=t.cleanupReach+t.slabMax && Math.abs(a.x-p.x)<=t.cleanupReach+t.slabMax
-  const roots=road.plants.filter(a=>(a.cuts||a.stump)&&near(a))
+  const roots=road.plants.filter(a=>(a.cuts||a.stump||a.crown)&&near(a))
+  if(dig)for(const a of roots)if(a.crown&&planned(road,a)&&touches(a))a.crown=false
   const rocks=road.buried.filter(near)
   const loose=road.loose.filter(near).map(s=>({s,has:footprint(s)}))
   const paving=road.paving.filter(near)

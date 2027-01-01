@@ -35,7 +35,7 @@ test('same tilted stone, same socket, zero release speed and no launch on the ne
   expect(r.raw.get(a.id)!.layers).toEqual(layers(42,s.id))
 })
 
-test('six blows release a long block, one layer per hammer blow after scoring',()=>{
+test('six blows release a long block, two blows per seam, no ejection speed',()=>{
   const r=start(42),b=r.boulders[0]
   expect(t.chipsPerStone).toBe(6)
   for(let i=1;i<=6;i++){
@@ -46,9 +46,13 @@ test('six blows release a long block, one layer per hammer blow after scoring',(
   expect(apply(r,{tool:'hands',target:'loose',id:a.id})).toBe(true)
   expect(apply(r,{tool:'hands',target:'load'})).toBe(true)
   for(let i=0;r.block.load!==null;i++){
-    expect(i).toBeLessThanOrEqual(6)
+    expect(i).toBeLessThan(12)
+    expect(!!r.block.crack).toBe(i%2===1)
     expect(apply(r,{tool:'hammer',timeMs:r.ready.hammer,facing:{x:1,z:0}})).toBe(true)
-    expect(r.loose.length).toBe(i)
+    expect(r.loose.length).toBe(Math.floor((i+1)/2))
+    expect(!!r.block.crack).toBe(i%2===0)
+    if(i%2)expect(r.loose.at(-1)!.speed).toBe(0)
+    advance(r,t.hammerMs)
   }
   expect(r.loose.length).toBe(r.raw.get(b.nextStone-1)!.layers.length)
   const counts=new Set<number>()
