@@ -33,3 +33,14 @@ Not found: a source on how spade and rammer strokes should be animated. The prop
 3. **One set of rules for every swing.** The body moves first and the view with it; a wind-up; the tool speeds up into the blow; a short stop when it lands; the tool bounces; the thing struck reacts; swings vary a little so they never loop.
 4. **Each tool as it is really used.** Pick: over the shoulder, top hand slides down, bounces off rock, now and then wedges and is levered out, which is when a stone breaks free. Spade: drive in, lever back, lift and throw, three beats. Rammer: lifted with both hands and dropped under its own weight. Billhook: one hand gathers stems, the other slices them on the pull. Hammer: short blows from the wrist. Tools get believable proportions and silhouettes.
 5. **Clearing, with no mini-game.** Hold to keep cutting. Plants are cut only with the billhook. A cut severs stems near the ground; what is cut falls and lies as brush. Brush is gathered by hand and thrown off the road, and nothing can be dug or rammed under it. A woody shrub leaves a stump, dug round with the spade and pulled out like a buried stone.
+
+## Later the same day: everything should react
+
+> we do a lot of "this thing affects only that thing", for instace - the rammer only affects the ramming layer. So if I hit the bottom layer and some top layer at the same time, the top layer doesn't react. This feels bad. Let's make sure everything deforms and reacts in a more realistic way, while making sure we communicate what's productive and what's not (for instance, maybe we shouldn't allow directly ramming top soil because that doesn't help the player progress? Give me more options and research here)
+
+| Point | Found | Source |
+|---|---|---|
+| A rule set in place of special cases | Breath of the Wild defines what each kind of thing does to each other kind (elements change materials, elements change each other) and applies it everywhere, aiming at "an active and more open-ended play experience". | [Thumbsticks on the GDC 2017 talk](https://www.thumbsticks.com/gdc-17-breath-of-the-wild-science-lies) |
+| Why ramming topsoil does not make a road | Organic matter is unwanted anywhere in a roadway and is removed and replaced; bearing strength depends on soil type as well as compaction. | [Pavement Interactive](https://pavementinteractive.org/?p=8886) |
+
+Proposal: one table of what every tool does to every material, with no tool refused anywhere. Topsoil rammed is dented and packed, and still brown and still not a road. Whether work was useful is read from the ground, as in D44 and D49.
