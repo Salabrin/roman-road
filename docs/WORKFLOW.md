@@ -44,6 +44,7 @@ A note records one stage; it is not a diary. Fix rounds, reviews and play notes 
 |---|---|
 | Documents only | `node scripts/check-docs.mjs` (sizes and links). No claim about the game that was not observed. |
 | Rules or tuning | Tests for the affected behaviour, with a counter-example as well as the happy path. Automated players before and after any tuning change; record each summary line that moved. |
+| Whole-road runs | Suspended by the director on 2027-01-01: "Let's minimize these tests for now, I don't care about the whole road yet". Until he says otherwise, a round runs `npm test`, the build and a short real-control run of what changed. `npm run test:roads` and the whole-road automated player are not run and not reported. |
 | Anything that pays out (pay per tile, later traffic income) | A test that it pays exactly once, including after a reload. |
 | View or panels | Screenshots, then read them: is the thing there, legible, not overlapping, at a desktop window and at a small laptop window (1280x720)? Zero console errors. Phone width is not checked in v1 (DECISIONS A2). |
 | What can be clicked or used | A real key press and mouse click through the game's own controls on the drawn thing, not only a call through a debug handle. |
