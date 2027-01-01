@@ -62,7 +62,8 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     box(cuff, 0, 0, -0.04, 0.134, 0.13, 0.92),
     box('#ddaa55', 0, 0, 0.415, 0.138, 0.137, 0.048)))
   for (const sleeve of sleeves) sleeve.name = 'sleeve'
-  let carried:ReturnType<typeof shape>|undefined,last:number|null=null
+  const load:ReturnType<typeof shape>[]=[]
+  let last:number|null=null
   for (const mesh of [left, right, billhook, pole, blade, pick, hammer, rammer, ...sleeves, ...grips]) {
     mesh.parent = grip
     mesh.renderingGroupId = 1
@@ -93,24 +94,33 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     right.setEnabled(!long)
     for (const part of [...sleeves, ...grips]) part.setEnabled(long)
     const held=road.block.carried?-1:road.held
-    if(last!==held){
-      last=held
-      carried?.dispose()
-      carried=undefined
-      if(held!==null){
-        carried=held===-1?shape(material,...bench(road)):shape(material,stoneFace(road,held))
-        carried.parent=grip
-        carried.renderingGroupId=1
-      }
-    }
     const slab=held!==null && road.slabs.get(held)
     const bearing=slab?angle+camera.rotation.y:0
+    const n=road.stack.length
+    const depth=slab ? 1.20+0.30*(n-1) : held===-1?1.73:1.5
+    const bottom=slab?-0.375-(n-1)*0.157:-0.48
+    if(last!==held){
+      last=held
+      for(const part of load) part.dispose()
+      load.length=0
+      for(const id of road.block.carried?[-1]:road.stack){
+        const mesh=id===-1?shape(material,...bench(road)):shape(material,stoneFace(road,id))
+        mesh.parent=grip
+        mesh.renderingGroupId=1
+        load.push(mesh)
+      }
+    }
+    const carried=load.length>0
     if(carried){
-      // Retain metre dimensions. Move the larger block farther down the sight line.
+      // Retain metre dimensions. The larger loads sit farther down the
+      // sight line, with the hands braced under the bottom stone.
       frame.scaling.setAll(1)
-      carried.rotationQuaternion=Quaternion.RotationAxis(Vector3.Right(),-0.32)
-        .multiply(Quaternion.RotationAxis(Vector3.Up(),-bearing))
-      carried.position.set(0,held===-1?-0.98:slab?-0.399:-0.43,held===-1?1.73:slab?1.12:1.27)
+      const tilt=Quaternion.RotationAxis(Vector3.Right(),-0.32)
+      load.forEach((mesh,i)=>{
+        mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Up(),i===n-1?-bearing:i*0.15))
+        const rise=i*t.bedRise
+        mesh.position.set(0,held===-1?-0.98:bottom+rise*Math.cos(0.32),depth-rise*Math.sin(0.32))
+      })
     }
     pole.scaling.x=pole.scaling.y=1
     if(mining || splitting){
@@ -210,9 +220,11 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       connect(sleeves[1], new Vector3(0.51, -0.59, 0.5), grips[1].position)
       return
     }
-    const dx = held===-1?0.45:slab?Math.max(...slab.vertices.map(p=>Math.abs(p.x*Math.cos(bearing)-p.z*Math.sin(bearing)))):held!==null?0.29:0.71
-    const y=held===-1?-0.6:carried?-0.435:-0.36
-    const z=held===-1?1.31:slab?1.02:carried?1.12:0.80
+    const base=road.slabs.get(road.stack[0])
+    const rotation=n===1?bearing:0
+    const dx = held===-1?0.45:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
+    const y=held===-1?-0.6:carried?bottom-0.035:-0.36
+    const z=held===-1?1.31:carried?depth-0.14:0.80
     left.position.set(-dx,y,z)
     right.position.set(bare ? dx : 0.74,y,z)
     if (!bare) {

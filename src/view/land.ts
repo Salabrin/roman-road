@@ -1,11 +1,11 @@
 import { rockScale } from '../rules/supply.ts'
 import type { Boulder } from '../rules/supply.ts'
-import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
 import { span } from '../rules/bed.ts'
-import { type Road } from '../rules/road.ts'
+import { plantScale, type Road } from '../rules/road.ts'
 import { stoneFace } from './masonry.ts'
 import { box, shape, taper } from './shapes.ts'
 
@@ -72,6 +72,33 @@ export function moveLoose(mesh: Mesh, stone: Road['loose'][number]) {
   mesh.computeWorldMatrix(true)
 }
 
+function foliage(size:number,seed:number){
+  const parts=[]
+  const weed=size===t.plants[0].size, woody=size===t.plants[2].size
+  if(woody) {
+    parts.push(taper('#684733',0,0.46,0,0.27,0.14,1.03),
+      taper('#885535',0.13,0.53,0,0.14,0.09,0.62,-0.66),
+      taper('#70432d',-0.15,0.63,-0.04,0.14,0.09,0.55,0.73))
+  }
+  const count=weed?19:woody?7:12
+  for(let i=0;i<count;i++){
+    const m=Matrix.RotationY(i*2.4+seed)
+    const r=0.5+0.5*Math.sin(seed+i*12.1)
+    if(weed){
+      const y=0.19+0.08*r,x=0.08+0.3*(i%4)/3
+      parts.push(taper(['#a6ae42','#7e9930','#c9b94d'][i%3],x,y,0,0.117,0.01,y*2.55,-x*1.68,4).transform(m))
+      if(i%4===0) parts.push(taper('#e5c363',x*1.75,y*2,0,0.06,0.027,0.16,-x,5).transform(m))
+    }else{
+      const x=i===0?0:0.19+0.19*r
+      const y=(woody?0.84:0.32)+(i===0?0.28:0.14*(1-r))
+      const shade=woody?['#274f37','#36663f','#43733e']:['#55862b','#689735','#407936']
+      parts.push(taper(shade[i%3],x,y-0.11,0,0.24,0.51,0.32,-x,7).transform(m),
+        taper(woody?'#548147':'#83a937',x+0.045,y+0.11,0,0.52,0.18,0.23,-x,7).transform(m))
+    }
+  }
+  return parts
+}
+
 export function drawGround(material: StandardMaterial, road: Road, id: number) {
   const meshes: Mesh[] = []
   function add(mesh: Mesh, kind: Target['kind'], index = 0, x = 0, z = 0) {
@@ -84,16 +111,8 @@ export function drawGround(material: StandardMaterial, road: Road, id: number) {
   const here = (p: { z: number }) => Math.floor(p.z / span) === id
   road.plants.forEach((a, i) => {
     if (!a.cuts || !here(a)) return
-    const flip = a.x < 0 ? 1 : -1
-    const plant = add(shape(material,
-      taper('#708d3c', 0, 0.047, 0, t.rootRadius * 2, t.rootRadius * 1.92, 0.11),
-      taper('#377145', -0.32 * flip, 0.25, 0.05, 0.48, 0.2, 0.5, 0.75 * flip),
-      taper('#508339', 0.3 * flip, 0.23, -0.04, 0.46, 0.17, 0.5, -0.86 * flip),
-      taper('#32623b', 0, 0.37, 0, 0.41, 0.14, 0.74, -0.12 * flip),
-      taper('#72993b', 0, 0.16, -0.32, 0.39, 0.13, 0.34, 0.32 * flip)
-    ), 'clump', i, a.x, a.z)
-    plant.scaling.setAll(a.size)
-    if (a.size === t.plants[2].size && a.cuts === 1) plant.scaling.y *= 0.53
+    const plant = add(shape(material,...foliage(a.size,i)), 'clump', i, a.x, a.z)
+    plant.scaling.setAll(plantScale(a))
   })
   for (const s of road.buried) if (here(s)) {
     const rock = add(shape(material, stoneFace(road,s.id)), 'exposed', s.id, s.x, s.z)

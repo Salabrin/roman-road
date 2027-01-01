@@ -1,6 +1,6 @@
 export const words = {
   title: 'Roman Road',
-  stamp: 'Stage 1 · 17',
+  stamp: 'Stage 1 · 18',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   carried: 'Hands · Stone',
   finished: (count: number, total: number) => `${Number(count.toFixed(1))} / ${total} m`,
@@ -10,7 +10,7 @@ export const words = {
   pick: '5  ·  Pick',
   clear: 'Clear  ·  Click a brush clump',
   ram: 'Ram  ·  Hold, then release in green',
-  large: 'Clear  ·  Click twice for large plants',
+  large: 'Clear  ·  Keep cutting',
   lift: 'Click to lift the stone',
   dig: 'Dig  ·  Hold to dig',
   toss: 'Click to toss  ·  Look down to set down',

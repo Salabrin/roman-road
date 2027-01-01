@@ -156,7 +156,7 @@ export function cues(plain: StandardMaterial, road: Road) {
     }
     if (last !== focus) {
       if (last) tint(last, 0)
-      if (focus) tint(focus, focus.metadata?.kind === 'boulder' ? 0.34 : focus.metadata?.kind === 'block' ? 0.09 : focus.metadata?.kind === 'loose' || focus.metadata?.kind === 'paved' ? 0.13 : 0.72)
+      if (focus) tint(focus, focus.metadata?.kind === 'boulder' ? 0.34 : focus.metadata?.kind === 'clump' ? 0.18 : focus.metadata?.kind === 'block' ? 0.09 : focus.metadata?.kind === 'loose' || focus.metadata?.kind === 'paved' ? 0.13 : 0.72)
       last = focus
     }
     mark.setEnabled(!!point)

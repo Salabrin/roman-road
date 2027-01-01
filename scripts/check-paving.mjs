@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
-const root = 'artifacts/fix16/'
+const root = 'artifacts/fix17/'
 const plain = process.argv.includes('--static')
 const width = Number(process.env.WIDTH || 1280)
 const height = width === 1024 ? 768 : width === 1920 ? 1080 : 720
@@ -28,9 +28,9 @@ if (!plain) await build({
         landscape(material)
       `).replace('  scene.render()', `
         if(window.above){
-          const {x,z,height}=window.above
+          const {x,z,height,yaw=0,pitch=Math.PI/2}=window.above
           camera.position.set(x,height,z)
-          camera.rotation.set(Math.PI/2,0,0)
+          camera.rotation.set(pitch,yaw,0)
           scene.getTransformNodeByName('foreground').setEnabled(false)
         }
         scene.render()
@@ -144,7 +144,7 @@ try {
       }})
     }
   })
-  const stamp = 'Stage 1 · 17 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
+  const stamp = 'Stage 1 · 18 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
   async function open(scene='') {
     if(scene) await page.goto('about:blank')
     await page.goto(host+'/stage/index.html'+scene)
@@ -161,9 +161,11 @@ try {
     await advance(50)
     console.log(stamp,scene)
   }
-  const patch=process.argv.includes('--patch')
+  const finished=process.argv.includes('--finish')
+  const patch=finished || process.argv.includes('--patch')
   const joint=process.argv.includes('--joint')
-  await open(joint?'#joint':patch?'#patch':process.argv.includes('--lumps')?'#lumps':'')
+  const special=['trim','garden','yard'].find(n=>process.argv.includes('--'+n))
+  await open(finished?'#finish':special?'#'+special:joint?'#joint':patch?'#patch':process.argv.includes('--lumps')?'#lumps':'')
   if(plain) {
     if(process.argv.includes('--smoke')){
       for(let i=1;i<=5;i++) await tool(i)
@@ -176,6 +178,58 @@ try {
       assert.equal(await page.locator('#tool span').textContent(),words.tool.hands)
       console.log('replayed',events.length)
     }
+  } else if(special==='garden'){
+    await tool(1)
+    for(const a of (await read()).plants){
+      const kind=a.cuts
+      await stand(a.x,a.z-2.18)
+      await aim(a.x,a.z,[0,0.16,0.29,0.51][kind])
+      await snap('plant'+kind+'-0')
+      for(let i=1;i<=kind;i++){
+        const hit=await aim(a.x,a.z,kind===3?0.22:0.14)
+        assert.equal(hit.target?.kind,'clump')
+        await click(158)
+        await snap('fall'+kind+'-'+i)
+        await tick(560)
+        const remaining=(await read()).plants.find(b=>b.x===a.x)?.cuts??0
+        assert.equal(remaining,kind-i)
+        await snap('plant'+kind+'-'+i)
+      }
+    }
+  } else if(special==='yard'){
+    const {loose}=await read()
+    await tool(4)
+    await stand(0,-3.05)
+    await aim(0,-1.57,0.12)
+    await snap('siblings')
+    for(const [i,a] of loose.entries()){
+      await aim(a.x,a.z,a.y)
+      await click(380)
+      assert.equal((await read()).stack.length,Math.min(i+1,4))
+    }
+    assert.equal((await read()).held,loose[3].id)
+    await aim(0,-1.57)
+    await snap('four')
+    await aim(-0.62,-3)
+    await click(600)
+    assert.equal((await read()).held,loose[2].id)
+    await tool(1)
+    await tick(1800)
+    assert.equal((await read()).stack.length,0)
+    await stand(0,-4.6)
+    await aim(0,-3.05,0.3)
+    await snap('pile')
+  } else if(special==='trim'){
+    await tool(4)
+    const s=await aim(0.078,1.53,-tuning.firmDepth)
+    assert.ok(s.offer.waste.length && !s.offer.reason)
+    await snap('trim')
+    await click(96)
+    await snap('chips')
+    await tick(540)
+    const after=await read()
+    assert.deepEqual(after.last.vertices,s.offer.vertices)
+    await snap('trimmed')
   } else if(joint){
     await tool(4)
     const s=await aim(0.35,1.53,-tuning.firmDepth)
@@ -198,13 +252,25 @@ try {
   } else if(patch){
     await tool(4)
     await tick(750)
-    await snap('standing')
+    const prefix=finished?'finished-':''
+    if(finished){
+      const p=await read()
+      assert.ok(p.metres>=3)
+      console.log('Completed',p.metres,p.count)
+    }
+    await snap(prefix+'standing')
     await page.evaluate(()=>window.above={x:0,z:1.53,height:2.4})
     await tick(100)
-    await snap('above')
+    await snap(prefix+'above')
     await page.evaluate(()=>window.above={x:0,z:1.53,height:0.8})
     await tick(100)
-    await snap('hole')
+    await snap(prefix+'detail')
+    await page.evaluate(()=>window.above={x:-3.24,z:1.45,height:1.75,yaw:Math.PI/2,pitch:0.56})
+    await tick(100)
+    await snap(prefix+'verge')
+    await page.evaluate(done=>window.above={x:2.04,z:done?3.62:3.08,height:0.19,yaw:Math.PI,pitch:0.28},finished)
+    await tick(100)
+    await snap(prefix+'section')
   } else if(process.argv.includes('--lumps')){
     await tool(4)
     const s=await aim(0,0.3,-tuning.firmDepth)
@@ -227,7 +293,7 @@ try {
       return p
     }
     const {plants,b,block}=await read()
-    await act(1,plants[0],180)
+    for(let i=0;i<plants[0].cuts;i++) await act(1,plants[0],180)
     await check(p=>p.plants.length===plants.length-1,'clear')
     await tool(2)
     await stand(-0.6,0.1)
@@ -237,7 +303,7 @@ try {
       await aim(at.x+dx,at.z+dz,0)
       await input('down')
       for(let k=0;k<3;k++){
-        await aim(at.x+dx,at.z+dz,k?-0.34:0)
+        await aim(at.x+dx,at.z+dz,k?-tuning.firmDepth:0)
         await tick(365)
       }
       await input('up')
@@ -285,7 +351,7 @@ try {
     for(let i=0;i<4;i++) await tick(475)
     await input('up')
     await tick(2200)
-    const split=await check(p=>[3,4].includes(p.loose.length)&&p.block.load===null,'split')
+    const split=await check(p=>[2,3].includes(p.loose.length)&&p.block.load===null,'split')
     await stand(block.x+0.65,block.z-2.25)
     await aim(block.x,block.z,0.3)
     await snap('slabs')

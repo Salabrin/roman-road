@@ -105,6 +105,23 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
       })
     }})
   }
+  function cutPlant(start:number,at:Point & {size:number},size:number){
+    const woody=at.size===t.plants[2].size
+    const low=at.size===t.plants[0].size
+    const bits=Array.from({length:12},(_,i)=>shape(material,
+      taper(woody && i%4===0?'#915c32':low?'#b2ad36':i%2?'#618830':'#456930',0,0,0,0.125,0.026,0.35,0,5)))
+    flights.push({start,duration:520,bits,update(p){
+      bits.forEach((bit,i)=>{
+        const a=i*2.4
+        const d=(0.2+0.62*p)*size
+        const x=at.x+d*Math.cos(a),z=at.z+d*Math.sin(a)
+        const y=size*(woody?1.02:low?0.31:0.56)*(1-p*p)+0.48*p*(1-p)
+        bit.position.set(x,surfaceHeight(road,x,z)+y,z)
+        bit.rotation.set(p*5+i,a,p*6)
+        bit.scaling.setAll(size*Math.min(1,4*(1-p)))
+      })
+    }})
+  }
   function puff(start:number,at:Point,dig:boolean){
     const y=surfaceHeight(road,at.x,at.z)
     const bits=Array.from({length:7},(_,i)=>shape(material,crumb(i%2?'#e7b97e':'#b37a48')))
@@ -134,5 +151,5 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
       flights.splice(i, 1)
     }
   }
-  return { chips, scatter, dust, puff, animate }
+  return { chips, cutPlant, scatter, dust, puff, animate }
 }

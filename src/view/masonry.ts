@@ -2,13 +2,13 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { Matrix } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Road } from '../rules/road.ts'
-import { layers, rough } from '../rules/polygon.ts'
+import { layers, rough, roughHeight } from '../rules/polygon.ts'
 import { tuning as t } from '../tuning.ts'
 import { block, box, shape } from './shapes.ts'
 
 export function stoneFace(r:Road,id:number){
   const slab=r.slabs.get(id)
-  return slab?block(id,slab.vertices,slab.height):block(id,rough(r.seed,id),t.stoneHeight,true)
+  return slab?block(id,slab.vertices,slab.height):block(id,rough(r.seed,id),roughHeight(r.seed,id),true)
 }
 
 export function bench(r:Road,working=false){
@@ -32,7 +32,7 @@ export function bench(r:Road,working=false){
         parts.push(block(id,s.vertices,s.height).transform(Matrix.Translation(0,y+s.height/2,0)))
         y+=s.height+0.006
       }
-    }else parts.push(stoneFace(r,id).transform(Matrix.Translation(0,h+(slab?.height??t.stoneHeight)/2,0)))
+    }else parts.push(stoneFace(r,id).transform(Matrix.Translation(0,h+(slab?.height??roughHeight(r.seed,id))/2,0)))
   }
   return parts
 }
@@ -74,7 +74,8 @@ export function sand(material:StandardMaterial,r:Road){
         const key=x+'/'+z+'/'+length
         const i=xyz.length/3
         current.add(key)
-        const lip=t.sandPitch/2
+        // Extend under the bevel so its straight edge hides the sampled joint.
+        const lip=t.sandPitch
         const l=x-lip,u=x+length+lip,v=z+t.sandPitch+lip
         xyz.push(l,top,z-lip,u,top,z-lip,u,top,v,l,top,v)
         indices.push(i,i+1,i+2,i,i+2,i+3)

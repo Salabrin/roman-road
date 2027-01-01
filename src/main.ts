@@ -9,7 +9,7 @@ import { PickWithRay } from '@babylonjs/core/Culling/ray'
 import { Charge } from './rules/charge.ts'
 import { heightAt, walkStep } from './rules/walking.ts'
 import { tools } from './content.ts'
-import { advance, apply, greenHit, plantAt, stoneAt, start } from './rules/road.ts'
+import { advance, apply, greenHit, plantAt, plantScale, stoneAt, start } from './rules/road.ts'
 import type { Order } from './rules/road.ts'
 import { tuning as t } from './tuning.ts'
 import { surface } from './view/surface.ts'
@@ -119,16 +119,21 @@ function aim() {
   const distance = hit?.distance ?? Infinity
   const nearFeet = !!point && point.y < camera.position.y && distance <= t.reach &&
     Math.hypot(point.x - camera.position.x, point.z - camera.position.z) <= t.placeRadius
-  const offer = target?.kind!=='block' && point && inside(point) && tool === 'hands' && road.held !== null && distance <= t.reach ? fit(road,point,angle) : undefined
-  return { offer, target, point, distance, inReach: distance <= t.reach, nearFeet,
+  const add=tool==='hands' && target?.kind==='loose' && distance<=t.reach && road.held!==null &&
+    road.slabs.has(road.held) && road.slabs.has(target.index)
+  const offer = !add && target?.kind!=='block' && point && inside(point) && tool === 'hands' && road.held !== null && distance <= t.reach ? fit(road,point,angle) : undefined
+  return { add, offer, target, point, distance, inReach: distance <= t.reach, nearFeet,
     mesh: hit?.pickedMesh, position, normal: () => hit?.getNormal(true,false) ?? Vector3.Up() }
 }
 
 function work(order: Order) {
   const removed = order.tool === 'hands' && order.target === 'paved'
     ? road.paving.find(p => p.id === order.id) : undefined
+  const plant=order.tool==='billhook'?road.plants[order.clump]:undefined
+  const size=plant?plantScale(plant):0
   const puffs:Point[]=[]
   if (!apply(road, order, puffs)) return false
+  if(plant) effects.cutPlant(performance.now(),plant,size)
   for(const p of puffs) effects.puff(performance.now(),p,order.tool==='spade')
   if(order.tool==='hands' && (order.target==='loose' || removed)) angle=removed?.angle??0
   for (const stone of road.loose) if (!loose.has(stone.id)) {
@@ -236,7 +241,7 @@ function select(index: number) {
   if(road.block.carried && !work({tool:'hands',target:'set',point:camera.position})) return
   if (tool==='hands' && road.held!==null) {
     const {x,z}=camera.position
-    work({tool:'hands',target:'drop',point:{x,z}})
+    work({tool:'hands',target:'pile',point:{x,z}})
   }
   release()
   lastSwing = -Infinity
@@ -310,13 +315,20 @@ canvas.addEventListener('pointerdown', async e => {
   if (tool === 'rammer' && !stroke && inReach && target && point && inside(point) &&
       target.kind !== 'paved' && now >= road.ready.rammer) charge.press(now)
   if (tool === 'hands' && road.held !== null) {
+    if(hit.add && target){
+      work({tool,target:'loose',id:target.index})
+      return
+    }
     if (hit.offer && point) {
-      if (!work({ tool, target: 'pave', point, angle }) && hit.offer.reason==='rough') lastSwing=now
+      if (work({ tool, target: 'pave', point, angle })){
+        for(const p of hit.offer.waste) effects.chips(now,new Vector3(p.x,0,p.z),Vector3.Up())
+        angle=0
+      }else if(hit.offer.reason==='rough') lastSwing=now
       return
     }
     const ray = camera.getForwardRay(camera.maxZ)
     const sight = point ?? ray.origin.add(ray.direction.scale(camera.maxZ))
-    work({ tool, target: 'toss', from: camera.position, point: sight })
+    if(work({ tool, target: 'toss', from: camera.position, point: sight })) angle=0
     return
   }
   if (!target || !inReach || !point) return

@@ -56,7 +56,8 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   const stone = kind === 'paved' || kind === 'loose'
   const carrying = tool === 'hands' && held
   const clear = kind === 'clump' && (tool === 'billhook' || (tool === 'hands' && !held))
-  const lift = tool === 'hands' && !held && stone
+  const add = target?.kind==='loose' && road.held!==null && road.slabs.has(road.held) && road.slabs.has(target.index)
+  const lift = tool === 'hands' && ((!held && stone) || (add && road.stack.length<t.stackLimit))
   const dig = tool === 'spade' && (kind === 'ground' || kind === 'exposed')
   const ram = tool === 'rammer' && kind === 'ground'
   const mine = tool === 'pick' && kind === 'boulder'
@@ -66,7 +67,7 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   let line = ''
   if (finished(road)) line = words.complete
   else if (road.block.carried && inReach) line=words.place
-  else if (carrying && !road.block.carried && !block && !offer) line = nearFeet ? words.place : words.toss
+  else if (carrying && !road.block.carried && !block && !offer && !add) line = nearFeet ? words.place : words.toss
   else if (inReach && target) {
     if (lift) line = words.lift
     else if (clear) line = road.plants[target.index].cuts > 1 ? words.large : words.clear
@@ -76,6 +77,6 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   }
   hint.hidden = !line
   label(hint, line)
-  return { highlight: inReach && (block || kind === 'boulder' || kind === 'exposed' || (!held && stone) || kind === 'clump'),
+  return { highlight: inReach && (block || kind === 'boulder' || kind === 'exposed' || lift || kind === 'clump'),
     mark: inReach && (dig || ram), ready: inReach && (usable || carrying) }
 }
