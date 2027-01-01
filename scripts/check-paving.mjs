@@ -1,3 +1,4 @@
+import { checkView, recordView } from './check-camera.mjs'
 import { build } from 'vite'
 import { execFileSync } from 'node:child_process'
 import { words } from '../src/words.ts'
@@ -10,7 +11,8 @@ import assert from 'node:assert/strict'
 
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
-const root = 'artifacts/fix18/'
+const cameraTest=process.argv.includes('--camera')
+const root = cameraTest?'artifacts/camera/':'artifacts/fix18/'
 const plain = process.argv.includes('--static')
 const width = Number(process.env.WIDTH || 1280)
 const height = width === 1024 ? 768 : width === 1920 ? 1080 : 720
@@ -21,6 +23,7 @@ if (!plain) await build({
   plugins: [{
     name: 'observe', enforce: 'pre',
     transform(code, id) {
+      if(cameraTest && id.endsWith('/src/view/feedback.ts')) return code.replace('tracks.push(print)', 'tracks.push(print); window.lastPrint={x,z,yaw}')
       if (!id.endsWith('/src/main.ts')) return
       return code.replace('landscape(material)', `
         import { observe, prepare } from '../scripts/paving-scenes.ts'
@@ -77,15 +80,21 @@ try {
   const folder = root + (plain ? 'static/' : 'screens/')
   await mkdir(folder, { recursive: true })
   const shot = name => page.screenshot({ path: folder + name + '-' + width + '.png' })
+  if(cameraTest) await page.addInitScript(recordView)
+  let previousView
   const mouse = page.mouse
   const keyboard = page.keyboard
   const key = code => keyboard.press(code)
   const advance = ms => page.clock.fastForward(ms)
-  const file = folder + (process.argv[2]??'--basic') + '-inputs-' + width + '.json'
+  const file = folder + (cameraTest?'--camera':process.argv[2]??'--basic') + '-inputs-' + width + '.json'
   const tape = []
   async function input(command, ...args) {
     tape.push([command,...args])
-    if (command === 'advance') await advance(args[0])
+    if(command==='view'){
+      const [name,yaw,pitch,walk]=args
+      previousView=await checkView(page,name,yaw,pitch,previousView,walk)
+    }
+    else if (command === 'advance') await advance(args[0])
     else if (command === 'shot') await shot(args[0])
     else if (command === 'key') await key(args[0])
     else if (command === 'walk') {
@@ -130,6 +139,44 @@ try {
     await stand(Math.max(-4.94,Math.min(4.94,p.x)),p.z-d)
     return aim(p.x,p.z,p.y??0)
   }
+  async function quarterTurns(name,walkTest=false){
+    if(!cameraTest) return
+    await tick(600)
+    await look(0,0)
+    await input('view',name+' forward',0,0)
+    await look(Math.PI/2,0)
+    await input('view',name+' right',Math.PI/2,0)
+    await snap(name+'-right')
+    if(walkTest){
+      const ms=370,d=tuning.speed*ms/1000
+      await input('walk','KeyW',ms)
+      await tick(55)
+      await input('view','walk east',Math.PI/2,0,d)
+      const print=await page.evaluate(()=>window.lastPrint)
+      const feet=await read()
+      assert.ok(print && Math.abs(print.yaw-Math.PI/2)<0.002,'footprint heading')
+      assert.ok(Math.abs(print.z-feet.z)<0.102 && print.x<=feet.x+0.001 && print.x>feet.x-0.56,'footprint on walking path')
+      await input('walk','KeyS',ms)
+      await tick(55)
+      await input('view','walk back',Math.PI/2,0,-d)
+    }
+    await look(0,0)
+    await look(-Math.PI/2,0)
+    await input('view',name+' left',-Math.PI/2,0)
+    await snap(name+'-left')
+    await look(-Math.PI/2,-0.25)
+    await input('view',name+' up',-Math.PI/2,-0.25)
+    await look(-Math.PI/2,1.1)
+    await input('view',name+' down',-Math.PI/2,1.1)
+    const s=await read()
+    const target=s.point
+    assert.ok(target && s.inReach,name+' aim in reach')
+    const view=await page.evaluate(()=>window.view)
+    const dx=target.x-view.x,dz=target.z-view.z
+    assert.ok(dx<0 && Math.abs(dz)<0.006 && Math.abs(Math.atan2(view.y-target.y,Math.hypot(dx,dz))-view.pitch)<0.002,name+' aim on centre ray')
+    await look(0,0)
+    await input('view',name+' return',0,0)
+  }
   const click = async (ms=80) => {await input('down'); await input('up'); await tick(ms)}
   const act = async (n,p,ms) => {await tool(n); await focus(p); await click(ms)}
   const epoch = new Date('2026-01-01T12:00:00Z')
@@ -144,7 +191,7 @@ try {
       }})
     }
   })
-  const stamp = 'Stage 1 · 19 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
+  const stamp = words.stamp + ' · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
   async function open(scene='') {
     if(scene) await page.goto('about:blank')
     await page.goto(host+'/stage/index.html'+scene)
@@ -171,7 +218,7 @@ try {
       await tick(200)
       assert.equal(await page.locator('#tool b').textContent(),'5')
     }else{
-      const events=JSON.parse(await readFile(root+'screens/--basic-inputs-'+width+'.json','utf8'))
+      const events=JSON.parse(await readFile(root+'screens/'+(cameraTest?'--camera':'--basic')+'-inputs-'+width+'.json','utf8'))
       for(const [command,...args] of events) await input(command,...args)
       assert.equal(await page.locator('#tool b').textContent(),'4')
       assert.equal(await page.locator('#tool span').textContent(),words.tool.hands)
@@ -389,6 +436,28 @@ try {
       console.log('passed',label)
       return p
     }
+    if(cameraTest){
+      // Reproduce the original failure from the starting stance, then
+      // make sure a deep dip cannot take the pitch through vertical.
+      await tool(2)
+      await look(0,1.15)
+      await input('down')
+      for(let i=0;i<30;i++) await tick(40)
+      await input('up')
+      await tick(600)
+      for(const yaw of [0,Math.PI/2,-Math.PI/2]){
+        await look(yaw,0.01)
+        await input('view','repro',yaw,0.01)
+        await snap(yaw===0?'forward':yaw>0?'right':'left')
+      }
+      await look(0,tuning.maxPitch)
+      await input('down')
+      await tick(77)
+      await input('view','pitch limit',0,tuning.maxPitch)
+      await input('up')
+      await tick(500)
+      await input('view','after dip',0,tuning.maxPitch)
+    }
     const {plants,b,block}=await read()
     await tool(1)
     await stand(plants[0].x,plants[0].z-1.16)
@@ -405,12 +474,14 @@ try {
       await tick(117)
     }
     await check(p=>p.plants.length===plants.length-1,'clear')
+    if(cameraTest) await stand(-1.2,0.58)
+    await quarterTurns('billhook',true)
     await tool(2)
     await stand(-0.6,0.1)
     const at={x:-1.68,z:0.9}
     const s=await read()
     for(const dx of [-0.19,0.19]) for(const dz of [-0.19,0.19]){
-      await aim(at.x+dx,at.z+dz,0)
+      const sight=await aim(at.x+dx,at.z+dz,0)
       await input('down')
       for(let k=0;k<3;k++){
         await aim(at.x+dx,at.z+dz,k?-tuning.firmDepth:0)
@@ -419,6 +490,10 @@ try {
           await snap('blade-wind')
           await tick(94)
           await snap('blade-hit')
+          if(cameraTest){
+            const centre=(await read()).impact[0]
+            assert.ok(Math.hypot(centre.x-sight.point.x,centre.z-sight.point.z)<0.001,'spade footprint at aim')
+          }
           await tick(103)
           await snap('blade-back')
           await tick(140)
@@ -428,6 +503,7 @@ try {
     }
     await tick(500)
     await check(p=>p.bite!==s.bite,'dig')
+    await quarterTurns('spade')
     await tool(3)
     await aim(at.x,at.z,-tuning.firmDepth)
     await input('down')
@@ -437,6 +513,19 @@ try {
     await snap("rammer-hit")
     await tick(250)
     await check(p=>p.firm>20,'ram')
+    if(cameraTest){
+      const p=await aim(at.x,at.z,-tuning.firmDepth)
+      await input('down')
+      for(let k=0;k<2;k++){
+        await tick(tuning.meterMs+20)
+        await tick(tuning.strikeMs+25)
+        const centre=(await read()).impact[0]
+        assert.ok(Math.hypot(centre.x-p.point.x,centre.z-p.point.z)<0.025,'rammer footprint at aim')
+        if(!k) await tick(tuning.ramBeatMs-tuning.strikeMs)
+      }
+      await input('up')
+      await quarterTurns('rammer')
+    }
     await tool(5)
     await stand(b.x+2.32,b.z)
     await aim(b.x,b.z,0.85)
@@ -455,6 +544,7 @@ try {
     await input('up')
     await tick(2000)
     const mined=await check(p=>p.loose.length===1,'mine')
+    await quarterTurns('pick')
     await tool(4)
     const rock=mined.loose[0]
     await focus(rock,1.1)
@@ -492,6 +582,7 @@ try {
     await input('up')
     await tick(2200)
     const split=await check(p=>[2,3].includes(p.loose.length)&&p.block.load===null,'split')
+    await quarterTurns('hammer')
     await stand(block.x+0.65,block.z-2.25)
     await aim(block.x,block.z,0.3)
     await snap('slabs')
@@ -538,6 +629,7 @@ try {
     await snap('cut')
     await tick(500)
     await snap('settled')
+    await quarterTurns('hands')
   }
   await writeFile(file,JSON.stringify(tape))
   assert.deepEqual(errors,[])

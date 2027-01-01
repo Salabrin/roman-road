@@ -479,12 +479,12 @@ engine.runRenderLoop(() => {
   const brace=holding===undefined?0:Math.sin(Math.PI*Math.min(1,holding/t.liftMs))
   const dip=0.032*brace+lead*(stroke?.tool==='spade'?0.072:stroke?.tool==='hammer'?0.018:-0.033)+0.09*heave+
     (stroke?.tool==='rammer'?Math.sin(impact*Math.PI)*0.082:0)
-  const turn=lead*(stroke?.tool==='pick'?0.044:0.021)
-  camera.position.y-=dip
-  camera.rotation.z+=turn
-  camera.rotation.x+=dip*0.44
+  // Keep world up fixed. Even temporary roll makes FreeCamera cache a
+  // pitch-dependent up vector which survives subsequent yaw changes.
+  const eye=camera.position.y, pitch=camera.rotation.x
+  camera.position.y=eye-dip
+  camera.rotation.x=clamp(pitch+dip*0.44,-t.maxPitch,t.maxPitch)
   scene.render()
-  camera.rotation.x-=dip*0.44
-  camera.rotation.z-=turn
-  camera.position.y+=dip
+  camera.rotation.x=pitch
+  camera.position.y=eye
 })

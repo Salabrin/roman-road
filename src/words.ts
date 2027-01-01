@@ -1,6 +1,6 @@
 export const words = {
   title: 'Roman Road',
-  stamp: 'Stage 1 · 19',
+  stamp: 'Stage 1 · 20',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   carried: 'Hands · Stone',
   finished: (count: number, total: number) => `${Number(count.toFixed(1))} / ${total} m`,
