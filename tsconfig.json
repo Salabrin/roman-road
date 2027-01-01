@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "types": ["vite/client"],
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true
+  },
+  "exclude": ["scripts/player.ts", "scripts/stretch.ts", "scripts/scenes.ts", "tests/roads.test.ts"],
+  "include": ["src", "tests", "scripts/*.ts"]
+}

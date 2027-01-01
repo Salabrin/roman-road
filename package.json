@@ -1,0 +1,24 @@
+{
+  "name": "roman-road",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run --exclude tests/roads.test.ts",
+    "test:roads": "vitest run tests/roads.test.ts",
+    "bot": "node scripts/stretch.ts",
+    "check:view": "node scripts/check-paving.mjs"
+  },
+  "dependencies": {
+    "@babylonjs/core": "9.40.0",
+    "cannon-es": "0.20.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

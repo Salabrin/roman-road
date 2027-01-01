@@ -83,4 +83,35 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+### Stage 1 · 17
+
+Merged main through `4c32410` into the stage branch. Rules and tests are in `3c7bc76` and the integrated build is `c778dd7`. The stamp appends the checked-out commit at build time. No publication or PR.
+
+**Director's clarifications.** Keep full-width layers. Vary their thickness to conserve the rough prism's volume. Cutting an existing slab conserves its area and thickness. Sand fills through 12 cm and the minimum cut is also 12 cm. Both are in tuning. These answers supersede the area test for layers and the two different gap limits above.
+
+**Builder choices.** The block starts between the first outcrop and the road. Use hands (4) to load, hold to strike, release to put the hammer back. The first blow scores a rough stone, then one layer slides off per blow. A loaded slab takes one strike across the facing direction. A final chip that cannot be halved stays in hand. A cut too narrow from one side can require approaching from another side. The empty block moves at 58% speed and allows 8.5 cm of relief across its base.
+
+- Seeded clipped corners and unequal chords give five to seven sides. Loose slabs use convex prisms in Cannon. Rough collision shapes and dirt masks use boxes. Fit tests actual slab polygons, including the projected outline of a tilted loose slab. The same metre-scale mesh is carried and laid. The top sits 8.8 cm above the bed, with excess thickness seated below it.
+- Wheel or Q/E turns by 5°. Preview and order share the same fit test, including up to 20 cm of slide, 15° of turn and a nominal 3.2 cm joint. If there is no eligible flush alignment, a legal free aim stays put. A small lump can exceed 8 cm only up to 20 cm and only over at most 15% of the sampled footprint. Wall cleanup respects obstructions.
+- Sand uses a 1 cm sampled mask and a 12 cm diameter disc to distinguish narrow channels from open earth. Sand rises over 460 ms. Lifting recomputes the local mask. Metres sum the full-width centimetre rows. Widths near the limit are subject to sampling. Matching limits do not guarantee that a particular cut polygon will fit an irregular opening.
+- Supply uses actual layer area with a seeded 10–15% reserve per half, rounded up to whole rough stones. Digging still gives 1–4 per 3.6 m. On seed 42, 23 buried stones give 79 slabs and the outcrops give 367 and 348 slabs from 106 and 101 stones. Total 794 slabs, 195.79 m² against 172.8 m². Diameters were 51.3–74.5 cm and thicknesses 8.9–12.6 cm. This is a material budget, not proof of completing a road.
+
+### Casual patch
+
+Both Chrome sizes returned the same result from `scripts/patch.ts`. From seed 42 the script cleared, dug toward the shoulders, revisited conspicuous rises and rammed about three metres. It mined and split 13 stones, offered slabs at uneven aims, retried and used leftovers and 19 further cuts on the largest 20 enclosed gaps. It uses normal rules orders and elapsed time, with direct targets and estimated straight-line travel. This is a short simulation, separate from the mouse and keyboard check. Time starts after bed preparation and includes mining, splitting, travel, pickup and retries.
+
+| Pass | Offers | Laid | Refused | Overlap | Edge | Time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Whole slabs | 50 | 39 | 11 | 5 | 6 | 7m 00s |
+| Filling holes | 53 | 8 | 45 | 38 | 7 | 4m 34s |
+| Total | 103 | 47 | 56 | 43 | 13 | 11m 34s |
+
+No ground refusals. **The patch was not finished.** The first pass left 36 enclosed holes. Smaller pieces turned to fit and automatic sand closed five original holes completely. Some pieces divided larger openings. 32 enclosed holes remained. Bare ground in the first three metres, including open margins, fell from 3.59 to 3.17 m². Only 1 cm spanned the whole width, so the one-decimal HUD still read 0 m. Compared with the mock the joints and palette are close where slabs meet, but the casual run has many more exposed pockets. Hole fitting was the hardest part.
+
+### Checks, failures and limits
+
+- `npm test` passed 64 tests in 24.87 s. Includes both sides of the press limits, wall cleanup, block state and timing, exact replay, layer geometry and volume, splitting, stack and toss, true fit, road sides and ends, 11/12/14 cm joints, progress, filling and reopening a hole, dirt, speed and supply. Production build, document check (104 links), whitespace and rules boundary passed. Checked all 12 rules files for imports, browser, rendering, clocks and unseeded randomness. The production bundle contains no observer. A broad audio search matched Babylon engine getters. No audio context was constructed.
+- Local Chrome at 1280×720 and 1024×768, `node scripts/check-paving.mjs` with WIDTH set and each of `--basic`, `--joint`, `--lumps`, `--patch`. The fresh start used pointer lock, mouse, wheel and keys with a controlled clock. Cleared, dug, rammed, mined, carried rough stone, loaded, interrupted and resumed splitting, moved the empty block, carried and turned a slab, laid, lifted and cut it again. Checked key 6 does nothing and both teaching lines, including no repeat on lifting. No browser warnings or errors on the passing runs.
+- Separate controlled scenes reconstructed two high samples near the far lip from the director's picture. The offer succeeded and both flattened. The joint preview moved 4.52 cm and turned 6.64°. Click matched the preview vertices exactly, sand rose and lifting removed it. Inspected the captures beside both references. Local evidence under `artifacts/fix16/` includes `road-wide.jpg`, `road-narrow.jpg`, `block-wide.jpg`, `block-narrow.jpg`, `details.jpg`, original PNGs in `screens/` and run logs. Observer captures carry the implementation stamp.
+- Early failures included mismatched vertex attributes on loading the block (added UVs), a test dropping stones beyond the map, a timeout on an enlarged pile and a joint test aimed at edges outside the turn limit. Changed the test sites and used a 30-stone outcrop for the quick depletion replay with the four-second sleep assertion. The spread-out full supply sleeps. In a separate stress probe mining all 106 stones from one outcrop into a single pile, one rough stone was still awake at 20 s and drifted about 2 cm between seconds 4 and 20. No mining or sleep tuning changed.
+- By instruction, did not run or repair `npm run test:roads` or the whole-road player. Both depend on removed rectangle dimensions, point readiness and dressing APIs. The old stretch and capture scenes import that player too. Those TypeScript entries are excluded from the build. The old files are intact and `npm run check:view` now uses the short paving checks. No end-to-end road, whole-road timing, exhaustive hole solvability, other browsers, performance benchmark or human acceptance check.

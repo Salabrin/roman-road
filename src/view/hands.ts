@@ -1,0 +1,264 @@
+import { stoneMesh } from './mineral.ts'
+import { roots, foliage } from './land.ts'
+import { heads, swing as strike } from './strike.ts'
+import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
+import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
+import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { bench, stoneFace } from './masonry.ts'
+import type { Road } from '../rules/road.ts'
+import { box, shape, taper } from './shapes.ts'
+import { tuning as t } from '../tuning.ts'
+import type { Tool } from '../content.ts'
+
+export function hands(camera: FreeCamera, material: StandardMaterial) {
+  const grip = new TransformNode('grip', material.getScene())
+  // Map one reference composition into the current projection. Only the
+  // foreground rig moves. The world retains its vertical FOV and aim ray.
+  const frame = new TransformNode('foreground', material.getScene())
+  frame.parent = camera
+  grip.parent = frame
+  const skin = '#dc9666', cuff = '#913f31', wood = '#945731', iron = '#586478', edge = '#ced7da'
+  function hand(side: number) {
+    const mesh = shape(material,
+      box('#ddaa55', 0.018 * side, -0.045, -0.025, 0.13, 0.036, 0.136, 0.43 * side, 0.64),
+      box(skin, 0, 0.026, 0, 0.134, 0.13, 0.13, 0.26 * side),
+      box('#f5af7a', -0.05 * side, 0.047, -0.052, 0.061, 0.085, 0.052, -0.55 * side))
+    mesh.name = 'hand'
+    mesh.parent = grip
+    return mesh
+  }
+  const left = hand(-1), right = hand(1)
+  const billhook = shape(material,
+    box(wood, 0, 0.06, 0, 0.05, 0.4, 0.05),
+    box('#634535', 0, 0.21, 0, 0.069, 0.08, 0.065),
+    box(iron, -0.005, 0.347, 0, 0.094, 0.22, 0.032),
+    box(edge, -0.055, 0.347, 0, 0.02, 0.22, 0.033),
+    box(iron, -0.048, 0.455, 0, 0.18, 0.076, 0.034, 0.16),
+    box(edge, -0.134, 0.407, 0, 0.048, 0.11, 0.033, -0.43))
+  // Every part, including the cuffs, is in camera space. The two grips
+  // interpolate along the same shaft that terminates at the working face.
+  const pole = shape(material, box(wood, 0, 0, 0, 0.069, 0.069, 1))
+  const disc = (color: string,z: number,d: number,h: number) =>
+    taper(color,0,z,0,d,d,h,0,24).transform(Matrix.RotationX(Math.PI/2))
+  const rammer = shape(material,
+    disc('#7b4229', -t.ramHeight/2, t.ramWidth-0.04, t.ramHeight),
+    disc(iron, -0.065, t.ramWidth, 0.13),
+    disc('#c88445', -t.ramHeight, t.ramWidth-0.04, 0.04),
+    disc('#573629', -t.ramHeight-0.021, 0.31, 0.035),
+    box('#573629', 0, 0, -t.ramHeight - 0.02, 0.14, 0.14, 0.07))
+  const {pick,hammer}=heads(material)
+  const blade = shape(material,
+    box(iron, 0, 0, -t.spadeHeight / 2, t.spadeWidth, 0.075, t.spadeHeight),
+    box(edge, 0, 0, -0.032, t.spadeWidth, 0.083, 0.064),
+    box('#485166', 0, 0.055, -0.39, 0.11, 0.09, 0.32),
+    box(edge, 0, 0, -t.spadeHeight, t.spadeWidth, 0.096, 0.04))
+  const clod = shape(material, box('#a85a30', 0, 0.13, -0.23, 0.32, 0.2, 0.27, 0.14))
+  clod.parent = blade
+  clod.renderingGroupId = 1
+  const grips = [-1, 1].map(side => shape(material,
+    box(skin, 0, 0, 0, 0.16, 0.16, 0.16, side * 0.18),
+    box('#f5af7a', -side * 0.06, 0.03, -0.067, 0.08, 0.09, 0.07, -side * 0.5)))
+  const sleeves = grips.map(() => shape(material,
+    box(cuff, 0, 0, -0.04, 0.134, 0.13, 0.92),
+    box('#ddaa55', 0, 0, 0.415, 0.138, 0.137, 0.048)))
+  for (const sleeve of sleeves) sleeve.name = 'sleeve'
+  const load:ReturnType<typeof shape>[]=[]
+  let last:number|null=null
+  for (const mesh of [left, right, billhook, pole, blade, pick, hammer, rammer, ...sleeves, ...grips]) {
+    mesh.parent = grip
+    mesh.renderingGroupId = 1
+  }
+  function connect(mesh: typeof pole, a: Vector3, b: Vector3) {
+    const v = b.subtract(a)
+    mesh.scaling.z = v.length()
+    mesh.position.copyFrom(Vector3.Lerp(a, b, 0.5))
+    mesh.rotation.set(-Math.asin(v.y / mesh.scaling.z), Math.atan2(v.x, v.z), 0)
+  }
+  const ease = (x: number) => x * x * (3 - 2 * x)
+  return (tool: Tool|'hammer', road: Road, angle:number, ready: number, swing: number, action?: { contact?: Vector3, glance?: boolean, wedged?:boolean,variation:number, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
+    frame.scaling.set(0.78 * camera.getEngine().getAspectRatio(camera) / (16 / 9), 0.72, 1)
+    const bare = tool === 'hands'
+    const digging = tool === 'spade'
+    const mining = tool === 'pick'
+    const low = (1 - ready) * t.lowPose * 0.31
+    const splitting=tool==='hammer'
+    const long = digging || mining || splitting || tool === 'rammer'
+    hammer.setEnabled(splitting)
+    pick.setEnabled(mining)
+    billhook.setEnabled(tool === 'billhook')
+    pole.setEnabled(long)
+    blade.setEnabled(digging)
+    clod.setEnabled(digging && !!action && !action.glance && action.age >= t.digContactMs && action.age < t.castMs)
+    rammer.setEnabled(tool === 'rammer')
+    left.setEnabled(!long)
+    right.setEnabled(!long)
+    for (const part of [...sleeves, ...grips]) part.setEnabled(long)
+    const bundle=road.armful.length
+    const held=bundle?-1-bundle:road.block.carried?-1:road.held
+    const slab=held!==null && road.slabs.get(held)
+    const bearing=slab?angle+camera.rotation.y:0
+    const n=bundle?1:road.stack.length
+    const depth=slab ? 1.20+0.30*(n-1) : held===-1?1.73:1.5
+    const bottom=slab?-0.375-(n-1)*0.157:-0.48
+    if(last!==held){
+      last=held
+      for(const part of load) part.dispose()
+      load.length=0
+      for(const id of bundle?[-2]:road.block.carried?[-1]:road.stack){
+        const mesh=id===-2?shape(material,...road.armful.flatMap((a,j)=>(a.roots?roots():foliage(a.kind,a.id)).map(v=>v.transform(Matrix.RotationZ(j%2?1.12:-1.12).multiply(Matrix.Translation(j%2?0.25:-0.25,-0.1,j*0.1)))))):
+          id===-1?stoneMesh(material,...bench(road)):stoneMesh(material,stoneFace(road,id))
+        if(bundle) mesh.scaling.setAll(0.52)
+        mesh.parent=grip
+        mesh.renderingGroupId=1
+        load.push(mesh)
+      }
+    }
+    const carried=load.length>0
+    if(carried){
+      // Retain metre dimensions. The larger loads sit farther down the
+      // sight line, with the hands braced under the bottom stone.
+      frame.scaling.setAll(1)
+      const tilt=Quaternion.RotationAxis(Vector3.Right(),-0.32)
+      load.forEach((mesh,i)=>{
+        mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Up(),i===n-1?-bearing:i*0.15))
+        const rise=i*t.bedRise
+        mesh.position.set(0,held===-1?-0.98:bottom+rise*Math.cos(0.32),depth-rise*Math.sin(0.32))
+      })
+    }
+    pole.scaling.x=pole.scaling.y=1
+    if(mining || splitting){
+      grip.position.setAll(0)
+      // The point is in world space. Express it in the same reference
+      // projection as the hands, including a moving camera during windup.
+      const target=action?.contact ? Vector3.TransformCoordinates(action.contact,camera.getViewMatrix()).divide(frame.scaling)
+        : new Vector3(0,0,2)
+      const {head,rotation,scale,shaft,handle,slide}=strike(mining,action?.age??0,target,low,action?.variation??0,!!action?.wedged,!!action?.glance)
+      const iron=mining?pick:hammer
+      iron.position.copyFrom(head)
+      iron.rotationQuaternion=rotation
+      iron.scaling.setAll(scale)
+      connect(pole,handle.subtract(shaft.scale(0.13*scale)),head)
+      pole.scaling.x=pole.scaling.y=scale
+      grips[1].position.copyFrom(handle)
+      grips[0].position.copyFrom(Vector3.Lerp(handle,head,slide))
+      grips[0].setEnabled(mining)
+      sleeves[0].setEnabled(mining)
+      connect(sleeves[0],new Vector3(-0.44,-0.66,0.56),grips[0].position)
+      connect(sleeves[1],new Vector3(0.58,-0.62,0.50),handle)
+      for(const hand of grips) hand.scaling.setAll(scale)
+      return
+    }
+    for(const hand of grips) hand.scaling.setAll(1)
+    if (long) {
+      grip.position.set(0, -low, 0)
+      const head = digging ? blade : rammer
+      const rest = new Vector3(0.75, -0.25, 1.84)
+      const tip = rest.clone()
+      const handle = new Vector3(0.46, -0.31, 0.72)
+      const raised = new Vector3(0.46, 0.64, 1.92)
+      let tilt = 0.58
+      if (raising !== undefined) {
+        tip.copyFrom(Vector3.Lerp(rest, raised, ease(Math.min(1, Math.max(0,raising-24) / t.liftMs))))
+        handle.y += 0.34 * (tip.y - rest.y)
+      } else if (action) {
+        const { age } = action
+        const distance = Math.max(1.45, action.distance)
+        const contact = new Vector3(0, 0, distance)
+        if (digging) {
+          // Drive along the sight line. Pivot the shaft around the buried
+          // blade, then lift the loaded blade and flick the soil clear.
+          const lever = new Vector3(0.05, 0.07, distance - 0.12)
+          const loaded = new Vector3(-0.36, 0.53, 1.53)
+          const wind=73+action.variation*10
+          const liftBack=ease(Math.max(0,Math.min(1,(age-23)/(wind-23))))
+          const drive=Math.min(1,Math.max(0,(age-wind)/(t.digContactMs-wind)))**2.3
+          const raised=rest.add(new Vector3(0.04*action.variation,0.37,-0.25).scale(liftBack))
+          const pry = ease(Math.max(0, Math.min(1, (age - t.digContactMs-38) / (t.leverMs - t.digContactMs-38))))
+          const lift = ease(Math.max(0, Math.min(1, (age - t.leverMs) / (t.castMs - t.leverMs))))
+          const back = ease(Math.max(0, (age - t.castMs) / (t.strokeMs - t.castMs)))
+          tip.copyFrom(Vector3.Lerp(raised, contact, drive))
+          tip.copyFrom(Vector3.Lerp(tip, lever, pry))
+          tip.copyFrom(Vector3.Lerp(tip, loaded, lift))
+          tip.copyFrom(Vector3.Lerp(tip, rest, back))
+          handle.y += (0.42 * drive - 0.56 * pry + 0.24 * lift) * (1 - back)
+          handle.x -= 0.21 * pry * (1 - back)
+          if (action.glance && age >= t.digContactMs) {
+            const recoil = Math.sin(Math.PI * Math.max(0, (age - t.digContactMs-40) / (t.strokeMs - t.digContactMs-40)))
+            tip.copyFrom(Vector3.Lerp(contact, rest, Math.max(0, (age - t.digContactMs-40) / (t.strokeMs - t.digContactMs-40))))
+            tip.x += recoil * 0.66
+            tip.y += recoil * 0.38
+          }
+          tilt += (0.28 * drive - 0.82 * pry) * (1 - back)
+        } else {
+          const strike = action.hard ? t.fastStrikeMs : t.strikeMs
+          const beat = action.hard ? t.fastBeatMs : t.ramBeatMs
+          const height = Math.min(1, (action.holdMs ?? 0) / t.liftMs)
+          raised.x+=action.variation*0.068
+          const start = Vector3.Lerp(rest, raised, ease(height))
+          const rise = 0.46 * strike * (1 - height)
+          if (age < rise) tip.copyFrom(Vector3.Lerp(start, raised, ease(age / rise)))
+          else if (age <= strike) tip.copyFrom(Vector3.Lerp(raised, contact, ((age - rise) / (strike - rise)) ** (2.3+0.2*action.variation)))
+          else {
+            const rebound=Math.max(0,(age-strike-46)/(beat-strike-46))
+            tip.copyFrom(Vector3.Lerp(contact,rest,ease(rebound)))
+            tip.y+=(action.glance?0.39:0.15)*Math.sin(Math.PI*rebound)
+          }
+          handle.y += 0.34 * (tip.y - rest.y)
+        }
+        handle.x -= 0.07 * (1 - tip.x / rest.x)
+      }
+      const scale = 0.62 + 0.38 * Math.max(0,1-tip.x/rest.x)
+      rammer.scaling.set(scale,scale,1)
+      const axis = tip.subtract(handle)
+      const end = handle.subtract(axis.normalizeToNew().scale(0.08))
+      connect(pole, end, tip.subtract(axis.normalizeToNew().scale(digging ? 0.32 : 0.2)))
+      head.position.copyFrom(tip)
+      head.rotation.copyFrom(pole.rotation)
+      if (digging) {
+        // Angle the blade below the shaft, keeping the socket on its end.
+        const socket = axis.normalizeToNew().scale(0.39)
+        head.rotation.x += tilt
+        const dir = new Vector3(Math.sin(head.rotation.y) * Math.cos(head.rotation.x),
+          -Math.sin(head.rotation.x), Math.cos(head.rotation.y) * Math.cos(head.rotation.x))
+        head.position.addInPlace(dir.scale(0.39).subtract(socket))
+      }
+      grips[1].position.copyFrom(handle)
+      grips[0].position.copyFrom(Vector3.Lerp(handle, tip, 0.4))
+      connect(sleeves[0], new Vector3(-0.45, -0.66, 0.56), grips[0].position)
+      connect(sleeves[1], new Vector3(0.51, -0.59, 0.5), grips[1].position)
+      return
+    }
+    const base=road.slabs.get(road.stack[0])
+    const rotation=n===1?bearing:0
+    const dx = bundle?0.17:held===-1?0.45:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
+    const y=held===-1?-0.6:carried?bottom-0.035:-0.36
+    const z=held===-1?1.31:carried?depth-0.14:0.80
+    left.position.set(-dx,y,z)
+    right.position.set(bare ? dx : 0.74,y,z)
+    if (!bare) {
+      const age=action?.age??0
+      const wind=142+11*(action?.variation??0)
+      const reach=ease(Math.max(0,Math.min(1,(age-26)/(wind-26))))
+      const slice=Math.max(0,Math.min(1,(age-wind)/(t.hookContactMs-wind)))**2.4
+      const back=ease(Math.max(0,(age-t.hookContactMs-46)/(t.hookMs-t.hookContactMs-46)))
+      const extend=reach*(1-back),pull=slice*(1-back)
+      left.position.addInPlace(new Vector3(0.49,0.44,0.81).scale(extend))
+      // Let the wrist roll off stone after the short contact stop.
+      const deflect=action?.glance?Math.sin(back*Math.PI):0
+      right.position.y+=0.19*deflect
+      right.position.addInPlace(new Vector3(-0.15*extend-0.45*pull,0.23*extend,0.85*extend-0.46*pull))
+      billhook.position.copyFrom(right.position)
+      billhook.scaling.setAll(1.04)
+      billhook.rotation.set(0.41+0.38*extend,-0.2,0.035+0.28*extend+0.96*pull-0.36*deflect)
+    }
+    for(const arm of sleeves) arm.setEnabled(true)
+    connect(sleeves[0],new Vector3(-0.53,-0.76,0.45),left.position)
+    connect(sleeves[1],new Vector3(0.53,-0.76,0.45),right.position)
+    grip.position.set(-swing*0.045,-swing*(carried?0.18:0.09)-low*(bare && held!==null?0.16:0.47),swing*0.18)
+  }
+}
+
+export function swingAt(age: number) {
+  return Math.sin(Math.PI * Math.min(Math.max(0,age-22) / (t.swingMs-22), 1)**0.74)
+}

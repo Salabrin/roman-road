@@ -1,0 +1,36 @@
+* { box-sizing: border-box }
+body { margin: 0; overflow: hidden; color: #fffaeb; font: 600 clamp(15px, 1.15vw, 19px) system-ui, sans-serif; user-select: none }
+canvas { display: block; width: 100vw; height: 100vh }
+canvas:focus { outline: none }
+body > :is(div, small) { position: absolute; pointer-events: none }
+.plate, small { background: #14272be8; border-radius: 6px; padding: .62em 1em; white-space: pre; box-shadow: 0 2px 0 #0002 }
+.plate { top: 24px }
+#tool { left: 24px; padding-left: .65em }
+#tool b { display: inline-block; background: #ffcf68; color: #14272b; text-align: center; width: 1.55em; border-radius: 3px; margin-right: .7em }
+#count { right: 24px; font-variant-numeric: tabular-nums }
+#look, #hint { left: 50%; transform: translateX(-50%) }
+#hint { top: auto; bottom: 7% }
+#look { font-size: .9em }
+small { right: 14px; bottom: 12px; font-size: 12px; font-weight: 500; padding: 4px 8px }
+#aim, #meter { left: 50%; transform: translateX(-50%) }
+#aim { top: 50%; transform: translate(-50%, -50%); width: 6px; height: 6px; border-radius: 50%; background: #fff9; box-shadow: 0 0 0 1px #14272b80 }
+#aim.active { width: 21px; height: 21px; border: 3px solid #ffdf79; background: none; box-shadow: 0 0 0 2px #2b211bdb, inset 0 0 0 1px #2b211bdb }
+#meter { top: calc(50% + 36px); width: clamp(190px, 17vw, 290px); height: 20px; background: #1b2b32; border: 3px solid #fff2ce; border-radius: 5px; box-shadow: 0 2px 6px #0006 }
+#meter i, #meter b { position: absolute }
+#meter i { inset-block: 0; background: #61e97e }
+#meter b { width: 5px; margin-left: -2.5px; top: -7px; bottom: -7px; border-radius: 3px; background: white; box-shadow: 0 0 0 2px #152733 }
+#teach { top: 16%; left: 50%; transform: translateX(-50%); background: #ffdf92; color: #28251c }
+#look, #teach, #hint { white-space: normal; width: max-content; max-width: 90vw; text-align: center }
+#hint { bottom: 9% }
+#wider { display: none }
+@media (max-width: 860px), (max-aspect-ratio: 5/4) {
+  .plate { top: 12px; padding: .45em .65em }
+  #tool { left: 12px }
+  #count { right: 12px }
+  #look { top: 56px }
+  #teach { top: 112px }
+  #hint { top: auto; bottom: 10% }
+}
+@media (aspect-ratio < 1) {
+  #wider { display: grid; inset: 0; background: #14272b; place-items: center; z-index: 3 }
+}

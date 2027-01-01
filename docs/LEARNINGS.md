@@ -4,6 +4,7 @@ Mistakes already paid for. One row each, placed where it applies. The first rows
 
 | Where it applies | What happened | What to do |
 |---|---|---|
+| Browser input | An iframe drag test cut the starting clump while the parent still had the mouse. | Wait for the canvas, cut a different clump, then turn back and check that the starting one is still there. |
 | Checks | IdleLauncher's test suite grew to about three hours. | A stage's checks take minutes. If they would take much longer, say so before running them. |
 | Planning | IdleLauncher ran about twelve weeks without a store page or demo. | A playable build comes first, and a public demo follows as soon as the loop holds. |
 | Design | In this genre's reviews, repetition is the main reason for a thumbs-down, and unlocks that only raise a number are the most repeated dealbreaker. | Variety comes from the ground and the player's changing role. An upgrade must change the work. |

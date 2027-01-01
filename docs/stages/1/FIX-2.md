@@ -53,4 +53,33 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+Built for planner review on `stage/1-one-tile`. Merged main at `6ac86ce` and verified STATUS matches main. Rules, tests and bot came first (`f06cd0c`). Played and captured **Stage 1 · 04 · 6f8ef8d**. A rebuild after this results-only change will show the new short commit.
+
+### Builder choices
+
+- The first click fixes the tile and point. The blade sinks for 400 ms and stays seated for 850 ms. Its stop, a gold reticle and “Click now to heave” mark the window. The second click sends the original point and elapsed time to the rules. Early takes 18%, seated takes a full bite and timeout lifts empty. The lever and return take 300 ms. No meter.
+- Each scoop sums the actual change in ground height over the affected area, split by the drive's nearer verge (right on a tie). Compaction adds nothing. The view throws clods and raises that side's low bank on landing. Its height scales with the square root of cumulative volume. Neither bank nor particles take clicks.
+- The outlined pad on the right marks the local pile. Clicking the pad or a stone already on it while carrying puts the lifted stone there. The last stone must be down before ramming. The billhook and laying rules are unchanged.
+- One blow per 375 ms beat, two at the centre to firm it. The first bot run exceeded the pace target. Widened the rammer core from 1.07 to 1.40 and radius from 1.48 to 1.76 so four overlapping areas cover the bed. No fixed targets. The bot waits 500 ms to heave and budgets a turn for each pickup and each deposit. Kept the old aim, turn, switch and travel costs.
+- Scatter allows 128 attempts per group. Impossible spacing raises an explicit error instead of hanging or silently omitting a stone.
+
+### Checks and failures
+
+- `npm test` passed 14/14. Covered the window boundaries, local excavation and volume, single blows, exact replay, job order, carrying one at a time, wrong pile, empty hands, slot ownership and 240/240 tiles across six seeds. Impossible spacing stopped at 128 attempts. On the opening tile, instant heaves took 30 attempts versus six seated, or 9.0 versus 4.2 seconds including return and excluding aiming.
+- The first test run passed 8/12. With the wider rammer the old six-point route reached the threshold on blow 11 and the rules rejected blow 12. Updated the successful route to four areas and added a separate regression test requiring rejection of that extra blow.
+- `npm run bot` played ten fresh tiles through orders only. These are the merged baseline, first pass with carrying and final wider rammer in order.
+
+  ```text
+  351 orders sent, 59.84 simulated seconds per tile, 10 tiles finished
+  471 orders sent, 62.24 simulated seconds per tile, 10 tiles finished
+  431 orders sent, 58.94 simulated seconds per tile, 10 tiles finished
+  ```
+
+- `npm run build` passed. Served the built files from a plain static subfolder. The sandbox initially denied localhost. Reran with local access. The first Chrome run failed a pile removal assertion because the low check ray hit a nearer row. The check now clears near rows first and verifies the same ray before and after pickup. `node scripts/check-view.mjs` passed in Chrome through Playwright, including three consecutive paved tiles, pointer lock, wheel, keys, Escape, timeout and looking away before heaving. Zero console warnings, errors, exceptions or external requests.
+- Played the opening minute and finished a separate whole tile using Chrome keyboard and mouse input through Playwright, choosing actions from live screenshots inside a local opaque frame with right-drag look. A 30 ms heave barely dented the soil. Turned away and heaved at the original drive, carried one stone midway and five later. A 155 ms ram hold left the bed unchanged. One blow darkened a patch. Paved all six slots and walked across the bank. Inspection pauses preclude a pace measurement.
+- Inspected 13 views at each of 1280×720 and 1920×1080, including the start, each job partly done, seated blade, dirt in flight, bank, carried stone, impact and three finished tiles. Adjusted the bank to join the separate mounds and delayed the dirt launch until the blade starts lifting. A further frame sequence showed two rises and drops, dust on each impact and the same patch going from loose to partly packed to firm. Local evidence is under `artifacts/fix2/` in `screens/`, `motion/`, `live/` and the check logs.
+- `node scripts/check-docs.mjs` passed with these results in place.
+
+### Limits
+
+No blocking fault observed. The hands and active tools use simple stand-ins and the upper grip can leave the frame at the top of a close strike. Stones still grow to fit paving slots. No sound added. Did not check other browsers, the private hosted page, the 40th-tile message in Chrome or human ten-tile pace and satisfaction. Planner review and the director's play verdict remain pending.

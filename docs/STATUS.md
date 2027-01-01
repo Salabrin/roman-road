@@ -4,7 +4,7 @@ Updated 2027-01-01 by the planner.
 
 ## What exists
 
-- Stage 1 is built on `stage/1-one-tile` in the private `Salabrin/roman-road` repository, with fix rounds 1 to 18. The road is one 36 m strip with no tiles: clear, dig 20 cm to a pale floor in spade-sized bites, ram it flat in round prints, split rough stones into irregular slabs at a movable mason's block, and pack the slabs with sand filling the joints anywhere they fit; stone comes from digging and from two outcrops. Dug dirt is thrown, lands as real soil and spreads into mounds the player walks over. There is no sound for now. Build stamp **Stage 1 · 20 · 846d057**. Director acceptance is pending. `main` still holds the documents.
+- **Stage 1 is accepted** (D55) and merged into `main` at build **Stage 1 · 20 · 846d057**. One 36 m strip: cut plants and clear brush, dig 20 cm to a pale floor, ram it flat, mine rough stone, split it into irregular slabs at a movable mason's block, and pack the slabs with sand and packing stones in the joints. Every tool reacts with every material. No sound.
 
 ## Play link
 
@@ -12,13 +12,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 20 ·
 
 ## Next
 
-- The director plays build 20 and gives notes.
-- Stage 2 is "A contract and a line" (D39); its note is written after the stage 1 verdict.
+- The planner proposes the shape of stage 2, "A contract and a line" (D39), and writes its note once the director agrees.
 
 ## Waiting on the director
 
-1. Play the road and judge whether the ground now feels dug, whether the jobs feel different and whether the work stays satisfying.
-2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
+1. Answer the stage 2 proposal.
 
 Open design questions, none blocking stage 1:
 
@@ -30,4 +28,4 @@ Open design questions, none blocking stage 1:
 
 ## Known wrong
 
-A casual scripted paving run finished 1.68 m of 3: holes now fill, but rigid slabs are often refused beside others and at the road's edge. Native verges still cannot be dug. Whole-road tests and the automated player are suspended and no longer match the game. The planner has not seen this build running. See the [review](stages/1/REVIEW-FIX-18.md).
+Carried from stage 1: slabs are sometimes refused at the road's edge and beside others; native verges cannot be dug; whole-road tests and the automated player are suspended and no longer match the game; the planner has never seen a build running. See the [last review](stages/1/REVIEW-FIX-18.md).

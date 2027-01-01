@@ -55,4 +55,34 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2027-01-01 · **Stage 1 · 18** on `stage/1-one-tile`. Rules and tests in `9e9d6ce`, view and short checks in `d022c50`. The unchanged casual run improved but **missed the three-metre target**. A separate, carefully aimed continuation finished the patch.
+
+### Decisions
+
+- A 20 cm floor and 20 cm slabs put the top at grade everywhere. The sand surface sits 4 mm below the top. A full bite takes 14.5 cm of native ground, so fresh ground still takes two deliberate strokes. Loose spoil retains its 31 cm bite.
+- Each rough stone yields two or three independently seeded convex slabs. The rough prism is 40 or 60 cm tall with the mean footprint area of its layers, conserving volume before cuts. Rough collisions still use a box. Buried stones can extend below the new floor. Exposure measures the reachable sides, and lifting leaves a socket no deeper than the floor.
+- Try sliding first. For overlap, cut straight along road or neighbour faces allowing the 3.2 cm joint. At corners keep the largest viable convex piece. Test at least 50% of the offered area and 12 cm minimum width between parallel supports, then check ground under that piece. The preview shows it, chips fly on laying and lifting keeps the cut.
+- Loose slabs stack in pickup order. The top supplies the outline, block, throw, set-down or lay. Use empty hands to lift laid stone. Changing tool drops the pile. Rough stones travel singly. No speed penalty.
+- Yellow tuft, round bush and branching woody shrub take one, two and three cuts respectively. Each hit sheds pieces and reduces height and spread. The original root patch lasts to the final cut.
+
+### Same casual run
+
+`scripts/patch.ts` is unchanged from `bd20bf2`, seed 42. Both sizes gave identical numbers. These are rules orders from a fresh start, one slab per trip with estimated straight-line travel. The clock starts after bed preparation and includes quarrying, splitting, carrying, offers, retries and cutting.
+
+| Round | Offers | Laid | Refused | Overlap | Edge | Ground | Enclosed holes left | Full-width metres | Simulated time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 103 | 47 | 56 | 43 | 13 | 0 | 32 | 0.01 | 11m 34s |
+| 17 | 74 | 55 | 19 | 18 | 1 | 0 | 13 | 1.02 | 11m 12s |
+
+The first 40 placements took 439.561 s. The script added 15 small pieces, closing 11 of 24 holes. It quarried 17 rough stones and made 20 extra cuts in all. Bare ground including open margins fell from 2.00 to 1.45 m². Total 672.119 s. Overlap and edge are the refusal reasons after sliding and trimming could not produce an acceptable fit.
+
+**Separate completion check.** `--finish` continues the same run with seed-specific aims selected by offline search. The opt-in replay in `scripts/finish-patch.ts` uses rules orders. It extends digging and ramming past the far lip, frees a buried stone, mines seven more rough stones, makes 15 more cuts and uses spares. Four lifts (two replacements and two reorientations) and 27 more placements give 78 slabs in place. Both sizes reached 3.00 m with all 144,000 one-centimetre samples covered by stone or sand. No extra time is claimed. This shows one solution with precise targets. The casual script still struggles to fit small holes.
+
+### Checks, failures and limits
+
+- `npm test` passed 69 tests in two files, including grade, single and multiple cuts, both sides of the half-area limit, minimum width, convexity, no overlap, distinct layers, volume, stack order and limit, shrinking plants and exact replay. Production build, document sizes and 110 links, rules import and browser boundary checks passed. No observer or audio construction in the production bundle.
+- Local Chrome at 1280×720 and 1024×768 with `node scripts/check-paving.mjs`. The fresh `--basic` run used pointer lock, keys, mouse and wheel with a controlled clock. Cleared, dug, rammed, mined, carried rough stone, loaded, interrupted and resumed hammering, moved the block, turned, laid, lifted and cut a slab. Verified hints and inactive key 6.
+- At both sizes checked controlled scenes for the trim outline matching the laid vertices and flying chips, four pickups and a refused fifth, setting down one and dropping the rest on tool change, all six plant hits, joint slide, filling and reopening, and pressing the two high samples flat. No browser warnings or errors on passing runs.
+- Inspected screenshots against the shallow-road picture and the paving reference. The road now meets the verge. The fixed aims still give straighter rows and some wider sandy pockets than the reference. Local evidence under `artifacts/fix17/` includes `road.jpg`, `road-narrow.jpg` (reference, above, verge, edge section and details), `trims.jpg`, `stacks.jpg`, `plants1280.jpg`, `plants1024.jpg`, PNGs in `screens/` and logs. Observer captures show implementation stamps.
+- Early checks caught the shared spade bite slowing bank clearance. Separated it. A stroke centred on an exposed socket can still clip the rim. The check measures the floor at the centre. The first two-neighbour fixture slid clear, so moved the aim deeper to exercise both cuts. Tightened the bevel and extended sand under it after a close-up showed steps. Rechecked the captures.
+- Whole-road player and `npm run test:roads` remain suspended and untouched. No whole-road timing, exhaustive solvability or supply proof, human completion time, other browsers, performance benchmark or director acceptance.

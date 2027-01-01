@@ -56,4 +56,34 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+Built on `stage/1-one-tile` after merging main `ea507da`. Verified **Stage 1 · 09 · 53efe9c**. A rebuild after this results-only commit uses the new short hash. Planner review and director play are pending.
+
+### Rulings and builder decisions
+
+- The director clarified that any aim at an in-reach empty paving place counts as an offer. A refusal keeps the stone in hand. Elsewhere, including the shoulder, the old set-down and toss controls apply. The director also asked that 92% cleanup protect obstructed patches and finish the traces once clear.
+- Split the road into five stretches of eight. Put one outcrop near the third or fourth seam of each stretch with seeded offsets and side, clear of the heaps. Each covers its stretch's deficit plus a share of the seeded road surplus. On seed 42 the yields are 34, 33, 30, 29 and 38, with 100 stones underground. A full outcrop is 2.52 m across and 2.48 m high. The player slides around its shrinking circle with 0.18 m clearance. Only the pick looks through loose stones. The alternating, fanned releases use a 4.9 m/s base speed along the road. Hand throws are unchanged.
+- Track excavation separately from compaction at each bed sample. Pressing shallow soil lowers it up to 0.045 m without making trench depth. Digging removes the firmness of only the soil cut away. Each of six places checks its own samples for depth and firmness and checks for obstructions. The tile finishes on the sixth stone. Ticks follow current readings independently and the completion effects remember first crossings. Kept the billhook and allowed empty hands to clear plants.
+- The spade deflects and the plant shakes. The rammer gives a hard synthesized knock and the stone jumps in place. A rejected offer kicks up dark clay on shallow ground or pale clods on loose ground. No refusal text. Kept the completion line on tile 1 and removed the next-job instruction.
+
+### Checks
+
+- Node 24.22.1, `npm test` passed 37/37. Covered free order, local blockers, protected cleanup, one early place, depletion, collision, mining through stones, support, settling and exact replay including a rolling obstruction across different frame batches. Across 4,000 tiles on 100 seeds the counts for yields 1 through 4 were 997, 982, 1,010 and 1,011.
+- Seeds 0, 1, 13, 42, 123456789 and 4294967295 gave 267, 275, 269, 264, 271 and 274 stones. All 240 prefix checks passed with at most four tiles of look-ahead. Rules orders finished all 40 tiles in reverse order on each seed with 240 distinct stones.
+- `npm run bot` played from scratch in the old order. The first line is the baseline and the second is the corrected run.
+
+  ```text
+  439 orders sent, 55.17 simulated seconds per tile, 10 tiles finished
+  449 orders sent, 68.64 simulated seconds per tile, 10 tiles finished, 70.44 seconds walking with stone
+  ```
+
+  Timed just the walking legs with a stone held. The same counter in a local copy of 08 gave 16.07 s across ten tiles. On 09 it was 70.44 s, about 7.04 s per tile or 10.3% of simulated time. The bot used 22 dug and 38 mined stones, approaching loose mined stones via the road edge. Walking excludes aiming, tool changes and working.
+- `npm run build` passed without warnings. Served the static build at a nested path in Chrome. `node scripts/check-view.mjs` used keyboard, wheel, pointer lock, mouse and Escape with controlled time. Rammed before digging, offered the same stone to shallow and loose ground, paved one place before clearing, dug on tile 2 while tile 1 still had plants, then finished both. Carried six mined stones and exchanged dug stones between tiles. Verified that hands targeted the two-stone pile and the pick struck the rock through that pile at the same aim. Checked the three refusals, a toss and pickup, automatic and green hits, eight completion sounds and the tile 1 lines. No console warnings, errors, external requests or WebAssembly requests. The build contains only HTML, CSS and JavaScript. No audio files.
+- Inspected 1280×720 and 1920×1080 captures in local `artifacts/fix7/screens/`, including the start, each partial job, finished road, whole, half-mined, last-stone and depleted outcrop, spread, pile, refusals, single place and mixed neighbours. Separately played 63 s of the opening from live screenshots through Chrome's sandboxed frame using right drag. Rammed, dug and rammed again, walked into the rock, backed up, mined, lifted a shed stone and saw the refusal keep it in hand on grass.
+- `node scripts/check-view.mjs --speed` mined all five outcrops with 492 pick impacts. With 164 stones loose and 100 still buried, walked at 1280×720 in local Chrome. 300 distinct animation frames took 5.171 s wall time. Rendering timeline intervals were 17.2 ms median, 22.9 ms p95 and 33.9 ms maximum.
+- `node scripts/check-docs.mjs` passed with these results. STATUS, DECISIONS, DESIGN and ROADMAP match main. LEARNINGS is unchanged from the incoming stage branch.
+
+### Failures and limits
+
+- Initial test failures included stale order assertions, a missed import and a support fixture dropping stones beyond the map with the larger yield. Updated the expectations for local work and used in-bounds drops. The first bot estimate of 64.62 s per tile cut through outcrops on diagonal walks. Added a route check and walked via the verge. Earlier refusal captures hid most of the held stone and showed the mixed beds from the wrong side. Raised the carry pose and moved the camera.
+- No blocking fault seen in these runs. Collision uses a circle around the faceted outcrop, so a small gap can show. Loose stones can still stack after landing. The pick ignores them. Stone stand-ins still expand to fill places.
+- Did not check the hosted page, other devices or browsers, cross-runtime replay, speaker output, all 40 tiles through browser controls, or human ten-tile pace and satisfaction. No contracts, line layout, processing or carrying aids.
