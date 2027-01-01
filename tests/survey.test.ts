@@ -99,3 +99,45 @@ test('a nearby aim cannot stretch a cord to a gate just beyond ten metres',()=>{
   expect(set(r,0,t.gateDistance)).toBe(true)
   expect(r.line.closed).toBe(false)
 })
+
+test('pull into the carried bundle, rewind the cord and repair only the two adjacent stretches',()=>{
+  function replay(){
+    const r=take(), l=r.line
+    const pull=(id:number)=>apply(r,{tool:'hands',target:'unplant',id})
+    for(const z of [0,8,16,24,32,t.gateDistance])expect(set(r,0,z)).toBe(true)
+    const held=l.poles
+    expect(held).toBeGreaterThan(0)
+    expect(pull(5)).toBe(true)
+    expect(l.closed).toBe(false)
+    expect(l.poles).toBe(held+1)
+    expect(preview(r,{x:0,z:39}).a).toEqual({x:0,z:32})
+    expect(pull(4)).toBe(true)
+    expect(l.poles).toBe(held+2)
+    expect(preview(r,{x:0,z:32}).a).toEqual({x:0,z:24})
+    expect(set(r,0,32)).toBe(true)
+    expect(set(r,0,t.gateDistance)).toBe(true)
+    const before=l.stretches
+    expect(pull(2)).toBe(true)
+    expect(l.poles).toBe(held+1)
+    expect(l.stretches).toEqual([before[0],before[3],before[4]])
+    expect(l.missing).toBe(2)
+    expect(pull(3)).toBe(false)
+    expect(set(r,1,16)).toBe(true)
+    expect(l.closed).toBe(true)
+    expect(l.stretches).toHaveLength(5)
+    expect(l.poles).toBe(held)
+    expect(pull(0)).toBe(false)
+    expect(apply(r,{tool:'hands',target:'leave',point:{x:1,z:37.5}})).toBe(true)
+    expect(apply(r,{tool:'spade',timeMs:0,point:{x:0,z:37.5},from:{x:1,z:37.5}})).toBe(true)
+    expect(apply(r,{tool:'hands',target:'bundle',id:0})).toBe(true)
+    expect(l.dug.has(4)).toBe(true)
+    const revision=l.revision
+    expect(pull(4)).toBe(false)
+    expect(pull(5)).toBe(false)
+    expect(l.revision).toBe(revision)
+    expect(l.poles).toBe(held)
+    expect(l.bundles).toHaveLength(0)
+    return l
+  }
+  expect(replay()).toEqual(replay())
+})

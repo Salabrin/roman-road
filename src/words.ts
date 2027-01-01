@@ -1,6 +1,6 @@
 export const words = {
   title: 'Roman Road',
-  stamp: 'Stage 2 · 03',
+  stamp: 'Stage 2 · 04',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   contract: 'ROAD CONTRACT',
   route:'South Gate  →  North Gate',
@@ -10,6 +10,7 @@ export const words = {
   poles:'4  ·  Hands   /   Take ranging poles',
   takePoles:'Take ranging poles',
   survey:'Hands · Poles',
+  teachPull:'Aim at a pole and click to pull it up.',
   remove:'Pull up pole',
   locked:'Set in worked ground',
   reason:{start:'start at the gate',short:'too short',sharp:'too sharp',cross:'crosses the line',site:'off the site'},

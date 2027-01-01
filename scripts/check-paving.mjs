@@ -16,7 +16,8 @@ const cameraTest=process.argv.includes('--camera') || process.argv.includes('--s
 const root='artifacts/stage2/'
 const direct=process.argv.includes('--direct'),finish=process.argv.includes('--finish')
 const loop=process.argv.includes('--loop'),survey=process.argv.includes('--survey')
-const tapeName=loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
+const pull=process.argv.includes('--pull')
+const tapeName=pull?'pull':loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
 const finishTape=finish?JSON.parse(await readFile(root+'tape.json','utf8')):[]
 const last=finishTape.at(-2)
 const plain = process.argv.includes('--static')
@@ -109,7 +110,11 @@ try {
   const tape = []
   async function input(command, ...args) {
     tape.push([command,...args])
-    if(command==='progress')assert.equal(await page.locator('#count').textContent(),args[0])
+    if(command==='poleCue'){
+      assert.equal(await page.locator('#hint').textContent(),args[0])
+      assert.equal(await page.locator('#tool span').textContent(),words.survey+' × '+args[1])
+      assert.ok(!await page.locator('#stretch').isVisible())
+    }else if(command==='progress')assert.equal(await page.locator('#count').textContent(),args[0])
     else if(command==='view'){
       const [name,yaw,pitch,walk]=args
       previousView=await checkView(page,name,yaw,pitch,previousView,walk)
@@ -249,9 +254,9 @@ try {
     }else{
       const events=JSON.parse(await readFile(root+'screens/'+tapeName+'-inputs-'+width+'.json','utf8'))
       for(const [command,...args] of events) await input(command,...args)
-      if(!loop)assert.match(await page.locator('#count').textContent(),direct?/39\.6 m/:/44\.[34] m/)
+      if(!loop&&!pull)assert.match(await page.locator('#count').textContent(),direct?/39\.6 m/:/44\.[34] m/)
       if(!direct&&!survey&&!loop)assert.equal(await page.locator('#tool b').textContent(),'4')
-      if(!direct&&!survey&&!loop)assert.equal(await page.locator('#tool span').textContent(),words.tool.hands)
+      if(!direct&&!survey&&!loop&&!pull)assert.equal(await page.locator('#tool span').textContent(),words.tool.hands)
       console.log('replayed',events.length)
     }
   }else if(finish){
@@ -337,7 +342,75 @@ try {
       await click()
       return check(s=>Math.hypot(s.nodes.at(-1).x-x,s.nodes.at(-1).z-z)<.04,name)
     }
-    if(loop){
+    if(pull){
+      const held=tuning.bundle-3
+      const second=await plant(-3.25,5.5,'second')
+      await tick(80)
+      await taught(words.teachPull)
+      await snap('teach-pull')
+      const third=await plant(-5.5,11,'third')
+      const [gate,b,c]=third.nodes
+      assert.ok(!await teach.isVisible())
+      await go(-6.5,8.15)
+      const aimPole=async(p,id,locked=false)=>{
+        await aim(p.x,p.z,1.54)
+        const hit=await check(s=>s.target?.kind==='pole'&&s.target.index===id&&s.inReach&&!s.anchor,'pole '+id)
+        await input('poleCue',locked?words.locked:words.remove,held)
+        assert.equal(hit.mark.lift>0,!locked)
+        await tick(100)
+        const next=await read()
+        assert.notEqual(next.mark.flag,hit.mark.flag)
+        assert.equal(next.target.index,id)
+      }
+      await aimPole(c,2)
+      await snap('marked')
+      await click()
+      const back=await check(s=>s.poles===held+1&&!s.piles.length&&s.nodes.length===2,'last returned')
+      assert.deepEqual(back.nodes,second.nodes)
+      await input('progress',await page.locator('#count').textContent())
+      await go(-7.1,10.3)
+      const cord=await aim(-4.8,8.95)
+      assert.deepEqual(cord.anchor,b)
+      assert.ok(await label.isVisible())
+      await snap('rewound')
+      await click()
+      const replaced=await check(s=>s.poles===held&&s.nodes.length===3,'replant last')
+      await go(-2.4,2.95)
+      await aim(replaced.nodes[2].x,replaced.nodes[2].z,.3)
+      await check(s=>!s.mark&&s.target?.kind!=='pole'&&s.anchor,'distant pole leaves preview')
+      await aimPole(b,1)
+      await click()
+      const gap=await check(s=>s.missing===1&&s.poles===held+1&&!s.spans.length,'interior open')
+      assert.deepEqual(gap.nodes[2],replaced.nodes[2])
+      await input('progress',await page.locator('#count').textContent())
+      const repair=await aim(-3.1,5.4)
+      assert.deepEqual(repair.anchor,gate)
+      await snap('repair')
+      await click()
+      const fixed=await check(s=>s.missing===-1&&s.spans.length===2&&s.poles===held,'interior repaired')
+      assert.deepEqual(fixed.nodes[2],replaced.nodes[2])
+      await tool(2)
+      await tick(100)
+      await aim(-1.4,2)
+      await click(500)
+      await tool(4)
+      await tick(80)
+      const pile=(await read()).piles[0]
+      await go(pile.x,pile.z-1.25)
+      await aim(pile.x,pile.z,.16)
+      await click()
+      await check(s=>s.poles===held,'bundle after digging')
+      await go(-2.4,2.95)
+      await aimPole(fixed.nodes[1],1,true)
+      await click(Math.round(tuning.refusalMs/12))
+      const refused=await check(s=>s.mark.lift===0&&s.mark.tilt>.05&&s.poles===held,'locked shake')
+      assert.deepEqual(refused.nodes,fixed.nodes)
+      await input('poleCue',words.locked,held)
+      await snap('locked-shake')
+      await tick(tuning.refusalMs)
+      await check(s=>s.mark.tilt===0&&s.mark.lift===0&&s.missing===-1&&s.spans.length===2,'locked stays')
+      await snap('locked-still')
+    }else if(loop){
       for(const [x,z] of [[0,6],[0,11],[-2.5,14.5],[-6,15.5],[-9.5,14]])await plant(x,z,'curl'+z)
       await reject(-14,11,'site')
       for(const [x,z] of [[-11.5,10.5],[-10.9,6.5],[-7.9,3.5],[-3.9,3.2]])await plant(x,z,'curl'+z)

@@ -82,6 +82,9 @@ function measure(r:Road){
   l.length=l.stretches.reduce((v,s)=>v+s.length,0)
   l.closed=l.missing<0 && l.nodes.at(-1)!.z===l.end && l.nodes.at(-1)!.x===0
 }
+export function poleLocked(r:Road,i:number){
+  return r.line.dug.has(i)||r.line.dug.has(i-1)
+}
 export type Survey={tool:'hands'} & ({target:'accept'|'poles'}|{target:'unplant'|'bundle',id:number}|
   {target:'plant'|'leave',point:Point})
 export function survey(r:Road,o:Survey){
@@ -113,8 +116,8 @@ export function survey(r:Road,o:Survey){
     measure(r)
   }else if(o.target==='unplant'){
     const i=o.id
-    if(l.poles||l.missing>=0||!l.nodes[i]||!i||l.dug.has(i)||l.dug.has(i-1))return false
-    l.poles=1
+    if(l.missing>=0||!l.nodes[i]||!i||poleLocked(r,i))return false
+    l.poles++
     if(i===l.nodes.length-1){
       l.nodes.pop()
       l.stretches=l.nodes.length>1?layout(l.nodes):[]

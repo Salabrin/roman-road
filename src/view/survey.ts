@@ -6,7 +6,7 @@ import {CreatePlane} from '@babylonjs/core/Meshes/Builders/planeBuilder'
 import type {Mesh} from '@babylonjs/core/Meshes/mesh'
 import type {FreeCamera} from '@babylonjs/core/Cameras/freeCamera'
 import {box,shape,taper} from './shapes.ts'
-import {cartAt,preview} from '../rules/line.ts'
+import {cartAt,preview,poleLocked} from '../rules/line.ts'
 import {heightAt} from '../rules/walking.ts'
 import {spanView} from './cord.ts'
 import {mag,sub} from '../rules/polygon.ts'
@@ -83,10 +83,14 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
   const sign=tablet(mat,r),drive=cart(mat)
   const gold='#ffd260',wood='#73452b'
   const stretch=document.querySelector<HTMLElement>('#stretch')!
-  function post(p:Point,gate:boolean,index:number){
+  const red='#c13021',ivory='#ffedd0'
+  function pennant(y:number){
+    return [box(red,.4,y,0,.8,.43,.055),box(gold,.76,y,0,.08,.43,.06),
+      box(ivory,.26,y,0,.18,.18,.063,Math.PI/4)]
+  }
+  function post(p:Point,gate:boolean,index:number,moving=false){
     const destination=gate&&index===1
     const h=destination?7.4:gate?3.1:2.9
-    const red='#c13021',ivory='#ffedd0'
     const flag=destination?[
       box(wood,0,h,0,2.6,.105,.105),
       box(gold,0,h-1.46,0,2.15,2.87,.09),
@@ -95,11 +99,8 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
       box(red,0,h-1.4,0,.68,.68,.15,Math.PI/4),
       box(gold,0,h-1.4,0,.32,.32,.17,Math.PI/4),
       box(gold,1.05,h-1.46,.59,.075,2.87,1.25),box(red,1.05,h-1.42,.59,.09,2.65,1.08)
-    ]:gate?[]:[
-      box(red,.4,h-.215,0,.8,.43,.055),
-      box(gold,.76,h-.215,0,.08,.43,.06),
-      box(ivory,.26,h-.215,0,.18,.18,.063,Math.PI/4)]
-    const mesh=shape(mat,box(wood,0,h/2,0,gate ? .15 : .085,h,gate ? .15 : .085),
+    ]:gate||moving?[]:pennant(h-.215)
+    const mesh=shape(mat,box(moving?'#d58e33':wood,0,h/2,0,gate ? .15 : .085,h,gate ? .15 : .085),
       ...[0,1,2].flatMap(i=>[box(ivory,0,.68+i*.52,0,.17,.46,.17),box(red,0,.69+i*.52,0,.18,.23,.18)]),
       box(gold,0,h+.06,0,.19,.13,.19),...flag)
     mesh.position.set(p.x,0,p.z)
@@ -108,6 +109,32 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
     return mesh
   }
   const gates=[post({x:0,z:0},true,0),post({x:0,z:l.end},true,1)]
+  // Keep the stationary pole as the hit target. Only its drawing lifts
+  // or shakes, so the pointer can stay on a stripe or the flag's edge.
+  const moving=post({x:0,z:0},false,-1,true)
+  const cloth=shape(mat,...pennant(0))
+  cloth.parent=moving
+  cloth.position.y=2.9-.215
+  moving.isPickable=false
+  moving.setEnabled(false)
+  let shake:{id:number,start:number}|undefined
+  function refuse(id:number,start:number){shake={id,start}}
+  function mark(aimed:number|undefined,now:number){
+    if(shake && now-shake.start>=t.refusalMs)shake=undefined
+    const id=shake?.id??aimed
+    const pole=stakes.find(m=>m.metadata.index===id)
+    for(const m of stakes)m.visibility=m===pole?0:1
+    moving.setEnabled(!!pole)
+    if(!pole || id===undefined)return
+    const locked=poleLocked(r,id)
+    moving.position.copyFrom(pole.position)
+    if(!locked)moving.position.y=.18
+    const age=shake?(now-shake.start)/t.refusalMs:0
+    const wobble=.095*Math.sin(age*Math.PI*6)*(1-age)
+    moving.rotation.set(-Math.sin(camera.rotation.y)*wobble,0,-Math.cos(camera.rotation.y)*wobble)
+    cloth.rotation.y=.44*Math.sin(now*.013)
+    cloth.rotation.z=.14*Math.sin(now*.019)
+  }
   function pile(p:Point,index:number,count:number){
     const mesh=shape(mat,...Array.from({length:count},(_,i)=>{
       const y=.052+.083*Math.floor(i/4),z=(i%4-1.5)*.09
@@ -156,8 +183,7 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
     const near=toEnd<=t.reach && (v.snap||Math.hypot(toEnd,eye.y-heightAt(r,v.b))<=t.reach)
     return {...v,near}
   }
-  function draw(v:ReturnType<typeof target>){
-    sign()
+  function sync(){
     if(bundles!==l.bundles.length){
       bundles=l.bundles.length
       for(const m of piles.splice(0))m.dispose()
@@ -165,6 +191,7 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
     }
     if(revision!==l.revision){
       revision=l.revision
+      shake=undefined
       for(const m of [...furrows.splice(0),...stakes.splice(0)])m.dispose()
       l.nodes.forEach((p,i)=>{
         if(i===l.missing)return
@@ -183,6 +210,10 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
         furrows.push(m)
       }
     }
+  }
+  function draw(v:ReturnType<typeof target>,aimed:number|undefined,now:number){
+    sign()
+    mark(aimed,now)
     marker.setEnabled(false)
     for(const span of spans)span.hide()
     stretch.hidden=true
@@ -220,7 +251,7 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
     const p=drive(r)
     document.body.classList.add('delivered')
     scene.getTransformNodeByName('foreground')!.setEnabled(false)
-    for(const mesh of [...gates,...stakes,marker])mesh.setEnabled(false)
+    for(const mesh of [...gates,...stakes,marker,moving])mesh.setEnabled(false)
     spans.forEach(span=>span.hide())
     camera.position.set(p.x-3.6*Math.sin(p.yaw),3.6,p.z-3.6*Math.cos(p.yaw))
     camera.rotation.set(.6,p.yaw,0)
@@ -245,5 +276,5 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
     }
     summary.hidden=false
   }
-  return {target,wrongStart,draw,end}
+  return {sync,target,wrongStart,refuse,draw,end}
 }

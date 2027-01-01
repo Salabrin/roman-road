@@ -111,17 +111,23 @@ function aim() {
   // triangles the default admits hits centimetres inside the trench.
   const ray = camera.getForwardRay(camera.maxZ)
   ray.epsilon = 1e-7
+  survey.sync()
   const surveying=!!road.line.poles
-  const pulling=tool==='hands' && !road.stack.length && !road.armful.length && !road.block.carried && !surveying
+  const freeHands=tool==='hands' && !road.stack.length && !road.armful.length && !road.block.carried
   let hit=PickWithRay(scene,ray,m=>{
     if(!m.isPickable||!m.isEnabled()||!m.isVisible)return false
     const k=m.metadata?.kind
+    if(k==='pole')return freeHands && road.line.missing<0
     if(surveying&&!road.line.closed)return k==='ground'||(k==='gate'&&!road.line.nodes.length&&m.metadata.index===0)
     if(k==='gate')return false
     if(k==='tablet'&&road.line.accepted)return false
-    if(k==='pole'||k==='bundle'||k==='poles')return pulling||(!road.line.poles&&tool!=='hands'&&k==='poles')
+    if(k==='bundle'||k==='poles')return !surveying && (freeHands || (tool!=='hands'&&k==='poles'))
     return true
   })
+  // Beyond hand reach the ground behind the pole still guides the cord.
+  if(surveying && !road.line.closed && hit?.pickedMesh?.metadata?.kind==='pole' && hit.distance>t.reach){
+    hit=PickWithRay(scene,ray,m=>m.isPickable && m.isEnabled() && m.isVisible && m.metadata?.kind==='ground')
+  }
   if(tool==='pick' && hit?.pickedMesh?.metadata?.kind==='loose'){
     const beyond=PickWithRay(scene,ray,m=>m.isPickable && m.isEnabled() && m.isVisible && m.metadata?.kind!=='loose')
     if(beyond?.pickedMesh?.metadata?.kind==='boulder' && beyond.distance<=t.reach) hit=beyond
@@ -145,7 +151,7 @@ function aim() {
   const add=tool==='hands' && target?.kind==='loose' && distance<=t.reach && road.held!==null &&
     road.slabs.has(road.held) && road.slabs.has(target.index)
   const offer = !add && target?.kind!=='block' && point && planned(road,point) && tool === 'hands' && road.held !== null && distance <= t.reach ? fit(road,point,angle) : undefined
-  const proposal=survey.target(point)
+  const proposal=target?.kind==='pole'?undefined:survey.target(point)
   return { add, offer, target, point, proposal, distance, inReach: proposal?.near ?? (distance <= t.reach), nearFeet,
     mesh: hit?.pickedMesh, position, normal: () => hit?.getNormal(true,false) ?? Vector3.Up() }
 }
@@ -348,6 +354,10 @@ canvas.addEventListener('pointerdown', async e => {
     if(work({tool:'hands',target:'accept'}))select(3)
     return
   }
+  if(tool==='hands' && target?.kind==='pole' && inReach){
+    if(!work({tool,target:'unplant',id:target.index}))survey.refuse(target.index,now)
+    return
+  }
   if(tool==='hands' && road.line.poles){
     if(point && hit.proposal?.legal && inReach)work({tool,target:'plant',point})
     else if(!road.line.nodes.length)survey.wrongStart()
@@ -401,7 +411,6 @@ canvas.addEventListener('pointerdown', async e => {
   if (tool !== 'hands') return
   if(kind==='poles')work({tool,target:'poles'})
   if(kind==='bundle')work({tool,target:'bundle',id:index})
-  if(kind==='pole')work({tool,target:'unplant',id:index})
   if(kind==='brush') work({tool,target:'gather',point})
   if(kind==='stump') work({tool,target:'pull',id:index})
   if (kind === 'loose' || kind === 'paved') work({ tool, target: kind, id: index })
@@ -471,7 +480,7 @@ engine.runRenderLoop(() => {
   drawSand(now)
   drawBlock(stroke?.tool==='hammer')
   const hit = aim()
-  survey.draw(hit.proposal)
+  survey.draw(hit.proposal,hit.inReach && hit.target?.kind==='pole'?hit.target.index:undefined,now)
   const next=repeat(pressing,!!stroke,tool,road.block.load!==null)
   if(next==='charge' && hit.inReach && now>=road.ready.rammer) charge.press(now)
   if(next==='swing') begin(now,hit)

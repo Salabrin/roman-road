@@ -1,3 +1,4 @@
+import { poleLocked } from '../rules/line.ts'
 import { canPull, bush } from '../rules/clearing.ts'
 import { tuning as t } from '../tuning.ts'
 import { tools } from '../content.ts'
@@ -44,12 +45,17 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   label(look, fallback ? words.drag : words.look)
   look.hidden = locked
 
-  teach.classList.toggle('surveying',!!l.poles)
+  const kind = target?.kind
+  if(l.nodes.length>2)taught.add(words.teachPull)
+  teach.classList.toggle('surveying',!!l.poles && kind!=='pole')
   if(!l.accepted){
     label(teach,words.teach)
     teach.hidden=false
   } else if(l.missing<0 && !l.stretches.length && !held && !road.armful.length){
     label(teach,!l.poles?words.supply:!l.nodes.length?words.first:words.next)
+    teach.hidden=false
+  } else if(l.poles && l.nodes.length===2 && !taught.has(words.teachPull)){
+    label(teach,words.teachPull)
     teach.hidden=false
   } else if (road.held!==null) {
     const line=road.slabs.has(road.held)?words.turn:words.split
@@ -61,7 +67,6 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
       timer=window.setTimeout(()=>{teach.hidden=true},t.teachHammerMs)
     }
   } else teach.hidden=true
-  const kind = target?.kind
   aim.hidden=kind==='tablet'
   const stone = kind === 'paved' || kind === 'loose'
   const carrying = tool === 'hands' && held
@@ -80,7 +85,7 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   if (finished(road)) line = words.complete
   else if(kind==='tablet')line=''
   else if(kind==='poles'||kind==='bundle')line=l.accepted&&!l.poles?(tool==='hands'?words.takePoles:words.poles):''
-  else if(kind==='pole'&&tool==='hands'&&!l.poles)line=l.dug.has(target!.index)||l.dug.has(target!.index-1)?words.locked:words.remove
+  else if(kind==='pole'&&tool==='hands'&&inReach)line=poleLocked(road,target!.index)?words.locked:words.remove
   else if(l.poles)line=l.closed?words.place:''
   else if(bundle) line=words.discard
   else if (road.block.carried && inReach) line=words.place
