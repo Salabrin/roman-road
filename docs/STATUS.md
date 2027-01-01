@@ -5,19 +5,19 @@ Updated 2027-01-01 by the planner.
 ## What exists
 
 - **Stage 1 is accepted** (D55) and on `main`: the hand work of clearing, digging, ramming, mining, splitting stone and packing slabs.
-- **Stage 2 is built, not accepted**, on `stage/2-contract-line`, build **Stage 2 · 01 · 9602dd7**: a contract tablet, two settlements 39.6 m apart, a line laid out with poles and furrows, work only inside it, woods on the direct line, a fixed fee paid as the road advances, a cart and a summary.
+- **Stage 2 is built, not accepted**, on `stage/2-contract-line`, build **Stage 2 · 02 · 3cf7d32**: a contract tablet, two settlements 39.6 m apart, a line laid out with poles and furrows, work only inside it, woods on the direct line, a fixed fee paid as the road advances, a cart and a summary.
 
 ## Play link
 
-https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 01 · 9602dd7**. It is a private Claude page, updated at the same address for every build (DECISIONS A4).
+https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 02 · 3cf7d32**. It is a private Claude page, updated at the same address for every build (DECISIONS A4).
 
 ## Next
 
-- [Stage 2 fix round 1](stages/2/FIX-1.md) goes to the builder: a ten metre cord, the first pole planted by the player, a full preview of the stretch, solid plants (D57). Then the planner reviews and updates the play link.
+- [Stage 2 fix round 2](stages/2/FIX-2.md) goes to the builder: less labour and stones that keep their shape (D58). Then the planner reviews and updates the play link.
 
 ## Waiting on the director
 
-1. Give the fix round 1 prompt to the builder, then play stage 2 again.
+1. Give the fix round 2 prompt to the builder, then play again.
 
 Open design questions, none blocking stage 1:
 
