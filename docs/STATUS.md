@@ -13,11 +13,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 02 ·
 
 ## Next
 
-- The director plays build 02 ([review](stages/2/REVIEW-FIX-1.md)): ten metre cord, first pole planted by the player, full preview, solid plants (D57).
+- [Stage 2 fix round 2](stages/2/FIX-2.md) goes to the builder: less labour and stones that keep their shape (D58). Then the planner reviews and updates the play link.
 
 ## Waiting on the director
 
-1. Play stage 2 build 02: lay out a line with several poles.
+1. Give the fix round 2 prompt to the builder, then play again.
 
 Open design questions, none blocking stage 1:
 
