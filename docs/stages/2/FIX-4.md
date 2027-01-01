@@ -60,4 +60,32 @@ Write results in a "Results" section at the end of this file, with the lag cause
 
 ## Results
 
-To be filled in by the builder.
+2027-01-01 · Stage 2 · 05 · gameplay commit `05274ed`. Built for director review.
+
+### Fifty touching slabs
+
+Measured before changing the game. `node scripts/lag.mjs <label>` builds a local timed copy, sets up a seed 42 closed line with a prepared bed and stock, and lays 50 slabs by orders. Headless Chrome then uses pointer lock and real mouse input to lift and relay slab 2024 eight times, 500 ms apart. No simulated clock. Each pair below is the lower median / maximum in ms between successive render completions across the 16 click frames.
+
+| Window | Build 04 | Build 05 |
+| --- | --- | --- |
+| 1280 × 720 | 55.5 / 82.5 | 10.6 / 17.4 |
+| 1024 × 768 | 53.0 / 72.0 | 11.4 / 16.5 |
+
+- The old local joint rebuild alone cost 16.6 / 16.7 ms median at the two sizes, including 5.9 / 6.0 ms sampling progress. A ground-band mesh rebuild added 4.6 / 4.8 ms. The frame loop took another 28.9 / 26.6 ms including 3.7 / 4.0 ms redrawing joints. Paying took at most 0.1 ms. Only a line change rebuilds every slab for pay. No active loose bodies in this scene.
+- Kept the 1 cm grid and disc tests. Accumulate interval endpoints, restrict proximity checks, cache section addresses and prepare one disposable neighbour mask after 120 ms of steady aim. A change invalidates it. An immediate click calculates it inline. Separate slab and plant meshes, update contact shade locally, skip unchanged ground uploads and redraw changed strips of sand on the following frame. Wait 60 ms into the lift to draw the outline. Orders still apply immediately.
+- Before the aim cache the first lift still exceeded 20 ms. In the final timed run (`4a342ac`, before the cross-cut drawing adjustment) all 1,452 recorded intervals per window were under 20 ms, including preparation and the following frames. Lift maxima were 17.4 / 16.5 ms and relay maxima 17.1 / 14.4 ms. Idle medians were 5.9 ms before and 5.7 ms after. Local logs and raw samples are under `artifacts/stage2/` with prefixes `before05` and `releaseLag05`. These are local browser timings. GPU presentation and other machines can differ.
+- Tests compare build 04 digests of the entire joint grid and ordered runs before, during and after lifting, with and without preparation. Both matched exactly. Paved length readings were 4.70 → 3.98 → 4.70 m and coins held at 56.
+
+### Decisions and checks
+
+- The director approved automatic feeding to the lip including the last slab, cutting the remaining lower sections after a high cut, and removing a grass crown and digging in the same spade stroke. I used alternating positions along the lip to leave room to fall. The slab starts slightly inclined with zero launch speed. One blow cracks only the active seam, the second releases it. Six slabs took twelve blows with a pause to watch the first settle, then continuous hammering. A slab cut across also cracked then parted in two.
+- Seeded stems and forks carry the same geometry into fallen, gathered and thrown brush. I used plain colours, a height-sensitive blade sweep and collision samples on standing wood. The seed 42 high-then-low sequences at both sizes took 2 blows for tussock grass (2 pieces), 3 for rockrose (15 pieces) and 11 for lentisk including the trunk (7 pieces). These counts depend on aim. Crown removal also works from the planned side at a furrow.
+- The dug stone already used one shape. Its apparent jump came from instantly moving closer to the eye. I interpolated position and rotation over 300 ms and lowered the carrying pose. Mesh dimensions were 0.59961 × 0.60000 × 0.55909 m with unit scale buried, free, carried and set down. Measured settled walking factors were 1 for empty hands, poles and brush, 0.9 dug, 0.85 / 0.75 / 0.65 / 0.55 with one to four slabs, 0.5 quarry and 0.4 bench. The rules test also checks easing and the multiplicative paving bonus.
+- `npm test` passed 97/97. `npm run test:roads` passed 1/1 in 79.4 s with the timeout increased from 90 to 300 s. Fresh short bent contract, 1,356 orders, 117 placements, 6.88 m, 480 coins, cart and summary. Two of 70 casual offers refused at the edge. Exact replay includes plants, brush, block, soil, bed, loose stones, paving, slabs, joints and line. TypeScript and Vite passed.
+- `scripts/check-paving.mjs --labour` used keyboard and mouse from a fresh start with a read-only observer and controlled clock at both sizes. Carried stone, quarry block and four-slab turns measured ±89.954° with zero roll and centred aim. Replayed all 743 steps per size on the uninstrumented production build with `--static --labour`. No browser errors or warnings. Reviewed local captures under `artifacts/stage2/static/` with width suffixes for `uncut`, `crack`, `part`, `fall`, `across`, `halves`, each plant whole/half/cut, `dug`, `lifting`, `dug-held` and `lowering`.
+
+### Failures and limits
+
+The old fixed shrub-distance assertion failed with asymmetric limbs. It now checks clearance against standing wood while walking. Early runs also caught missing mesh data, an invalid outline buffer, aim missing low stubs and the cross-cut test releasing before contact. Fixed and reran. The new gravity check initially assumed the slab landed in 450 ms, then assumed it had settled at 900 ms. It was still bouncing. The check now verifies tipping by 450 ms, falling below the bench by 900 ms and resting flat by 1,350 ms.
+
+The pole bundle partly obscures the fallen rockrose in this route. Cut pieces can lie over one another. I did not check every seed or approach, rapid clicks without an aim pause for frame cost, the older standalone survey routes, other browsers or hardware, phone sizes, the hosted page or subjective feel. No whole-road timing or final bark and leaf surface work.
