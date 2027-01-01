@@ -12,11 +12,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 20 ·
 
 ## Next
 
-- The planner proposes the shape of stage 2, "A contract and a line" (D39), and writes its note once the director agrees.
+- The [stage 2 note](stages/2/NOTE.md), "A contract and a line", goes to the builder on a new branch `stage/2-contract-line` (D56). Then the planner reviews and updates the play link.
 
 ## Waiting on the director
 
-1. Answer the stage 2 proposal.
+1. Give the stage 2 prompt to the builder.
 
 Open design questions, none blocking stage 1:
 
