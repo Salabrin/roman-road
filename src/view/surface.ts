@@ -4,6 +4,7 @@ import { RawTexture } from '@babylonjs/core/Materials/Textures/rawTexture'
 import { Constants } from '@babylonjs/core/Engines/constants'
 import { Vector2 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
+import { packedMap } from './packed.ts'
 import { clodMap } from './clods.ts'
 import { cells, rows, step, stride } from '../rules/bed.ts'
 import type { Road } from '../rules/road.ts'
@@ -60,6 +61,7 @@ const fragmentSource = `
   uniform highp sampler2D soil;
   uniform sampler2D grain;
   uniform sampler2D clods;
+  uniform sampler2D packedEarth;
   uniform vec2 size;
   uniform float pitch;
   uniform float rowOffset;
@@ -122,7 +124,12 @@ const fragmentSource = `
     base*=1.-.085*firm;
     float sand=.16*crumbs.x+.085*grit.x+.09*broad.y-.12*smoothstep(.23,.46,crumbs.y);
     float mineral=.14*grit.y+.07*broad.x-.22*smoothstep(.24,.47,grit.z);
-    float textureLight=mix(sand,mineral,pale)*(1.-.76*firm);
+    // Fine sand, broad patches of moisture and mineral flecks stay
+    // flush. The faint light/dark pair follows actual print edges.
+    float chips=texture2D(packedEarth,ground/3.1).r-.502;
+    float damp=texture2D(grain,ground*.012).x-.5;
+    float packedLight=.17*grit.y+.13*crumbs.z+.105*broad.x+.13*damp+chips;
+    float textureLight=mix(mix(sand,mineral,pale),packedLight,firm);
     float diffuse=dot(normal,normalize(vec3(-.62,.78,-.43)));
     float light=.56+.55*diffuse;
     // A raised lip on the sunward side shades the trench floor.
@@ -132,14 +139,15 @@ const fragmentSource = `
       mix(texture2D(soil,(sun+vec2(0.,1.))/size).r,texture2D(soil,(sun+1.)/size).r,f.x),f.y)-h;
     light*=1.-.28*smoothstep(.14,.35,wall);
     light*=mix(1.,.92+.17*lumps.a-.36*lumps.b,rough);
-    float printEdge=1.-smoothstep(.033,.09,field.a);
-    light-=.023*printEdge*firm;
+    float rim=1.-smoothstep(.032,.055,field.a);
+    float crease=1.-smoothstep(.009,.029,abs(field.a-.066));
+    light+=firm*(.064*rim-.044*crease);
     gl_FragColor=vec4(base*(light+textureLight),1.);
   }`
 
 // Use the same spline and procedural grain for a sparse second surface.
 // Empty samples tuck underneath the exposed bed, paving or grass.
-function deposits(scene:Scene,road:Road,grain:RawTexture,clods:RawTexture) {
+function deposits(scene:Scene,road:Road,grain:RawTexture,clods:RawTexture,pressed:RawTexture) {
   const layer=road.soil
   const data=new Float32Array(layer.depth.length*4)
   const half=weights(0.5)
@@ -152,9 +160,9 @@ function deposits(scene:Scene,road:Road,grain:RawTexture,clods:RawTexture) {
       Constants.TEXTURE_NEAREST_SAMPLINGMODE,Constants.TEXTURETYPE_FLOAT)
     image.wrapU=image.wrapV=Constants.TEXTURE_CLAMP_ADDRESSMODE
     const mat=new ShaderMaterial('deposits',scene,{vertexSource,fragmentSource},{
-      attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain','clods']
+      attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain','clods','packedEarth']
     })
-    mat.setTexture('clods',clods).setTexture('soil',image).setTexture('grain',grain).setVector2('size',new Vector2(columns,rows+5))
+    mat.setTexture('packedEarth',pressed).setTexture('clods',clods).setTexture('soil',image).setTexture('grain',grain).setVector2('size',new Vector2(columns,rows+5))
       .setFloat('rowOffset',apronRows-offset+2).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
     const mesh=new Mesh('spoil',scene)
     mesh.metadata={kind:'ground',index:id}
@@ -226,7 +234,7 @@ for (let r=0;r<rows*subdivisions;r++) for (let c=0;c<width-1;c++) {
 
 export function surface(scene: Scene, road: Road) {
   const material = new ShaderMaterial('soil',scene,{vertexSource,fragmentSource},{
-    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain','clods'],
+    attributes:['position'], uniforms:['worldViewProjection','size','pitch','floorDepth','rowOffset'], samplers:['soil','grain','clods','packedEarth'],
   })
   const data = new Float32Array(cells.length*4)
   const soil = RawTexture.CreateRGBATexture(data,stride,t.along+1,scene,false,false,
@@ -242,10 +250,13 @@ export function surface(scene: Scene, road: Road) {
   const relief=clodMap(seed)
   const clods=RawTexture.CreateRGBATexture(relief.pixels,relief.size,relief.size,scene,true,false,Constants.TEXTURE_TRILINEAR_SAMPLINGMODE)
   clods.wrapU=clods.wrapV=Constants.TEXTURE_WRAP_ADDRESSMODE
-  material.setTexture('clods',clods).setTexture('soil',soil).setTexture('grain',grain)
+  const inclusions=packedMap(road.seed)
+  const pressed=RawTexture.CreateRTexture(inclusions.pixels,inclusions.size,inclusions.size,scene,true,false,Constants.TEXTURE_TRILINEAR_SAMPLINGMODE,Constants.TEXTURETYPE_UNSIGNED_BYTE)
+  pressed.wrapU=pressed.wrapV=Constants.TEXTURE_WRAP_ADDRESSMODE
+  material.setTexture('packedEarth',pressed).setTexture('clods',clods).setTexture('soil',soil).setTexture('grain',grain)
     .setVector2('size',new Vector2(stride,t.along+1)).setFloat('rowOffset',0).setFloat('pitch',step).setFloat('floorDepth',t.firmDepth)
 
-  const overlay=deposits(scene,road,grain,clods)
+  const overlay=deposits(scene,road,grain,clods,pressed)
   const {bed} = road
   const strips = Array.from(bed.revisions,(_,id)=>{
     const mesh = new Mesh('bed',scene)
