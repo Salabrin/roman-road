@@ -66,11 +66,13 @@ export function rockFace(s: Embedded, p: Point) {
   if (bottom < top) return { top, bottom }
 }
 
-export function exposure(bed: Bed, s: Embedded) {
-  let count = 0, sum = 0, covered = false
+export function exposure(bed: Bed, s: Embedded, accepts:(q:Point)=>boolean=()=>true) {
+  let count = 0, sum = 0, covered = false, touched=false
   patch(s, t.stoneWidth / 2 + step * 2, t.stoneLength / 2 + step * 2, (i, p) => {
+    if(!accepts(p))return
     const face = rockFace(s, p)
     if (face) {
+      touched=true
       if (bed.depth[i] < -face.top) covered = true
     } else {
       // Only the flank above the hard floor can be dug free.
@@ -79,7 +81,7 @@ export function exposure(bed: Bed, s: Embedded) {
       count++
     }
   })
-  s.exposure = sum / count
+  s.exposure = touched && count ? sum / count : 0
   return !covered && s.exposure >= t.releaseShare
 }
 
@@ -93,7 +95,7 @@ export function update(bed: Bed, i: number, height?: number) {
   const dent=bed.packed[i] ? t.dent*bed.firmness[i] : 0
   const texture=bed.clods[i]?t.pickClod:0
   bed.heights[i] = height ?? -bed.depth[i]-dent + (1-bed.firmness[i]) *
-    ((bed.skimmed[i]?0:bed.relief[i])+texture) + bed.rim[i]
+    ((bed.skimmed[i]||bed.packed[i]?0:bed.relief[i])+texture) + bed.rim[i]
   const row = Math.floor(i / stride), col=i%stride
   for(let z=Math.max(0,Math.floor((row-3)/rows));z<=Math.min(lastRow/rows-1,Math.floor((row+3)/rows));z++)
     for(let x=Math.max(0,Math.floor((col-3)/t.across));x<=Math.min((stride-1)/t.across-1,Math.floor((col+3)/t.across));x++)

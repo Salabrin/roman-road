@@ -19,6 +19,13 @@ function project(r:Road,p:Point,x:number,z:number) {
   const q={x:Math.max(-t.walkX,Math.min(t.walkX,p.x+x)),
     z:Math.max(t.walkStart,Math.min(t.length+t.walkPast,p.z+z))}
   outsideRocks(q,r.boulders)
+  for(const h of r.line.houses){
+    const dx=q.x-h.x,dz=q.z-h.z
+    const x=1.8+t.playerRadius-Math.abs(dx),z=2+t.playerRadius-Math.abs(dz)
+    if(x<=0||z<=0)continue
+    if(x<z)q.x+=Math.sign(dx||1)*x
+    else q.z+=Math.sign(dz||1)*z
+  }
   return q
 }
 

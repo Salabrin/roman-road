@@ -1,3 +1,4 @@
+import {planned} from './line.ts'
 import { tuning as t } from '../tuning.ts'
 import { patch, type Point } from './bed.ts'
 import { cover } from './soil.ts'
@@ -24,7 +25,7 @@ export const tangled=(r:Road,q:Point)=>r.brush.some(a=>near(a,q,t.brushRadius))
 export function freeRoots(r:Road,a:Plant){
   let total=0, free=0
   patch(a,t.roots,t.roots,(i,q)=>{
-    if(!near(a,q,t.roots) || near(a,q,t.rootCore)) return
+    if(!planned(r,q) || !near(a,q,t.roots) || near(a,q,t.rootCore)) return
     total++
     free+=Math.max(0,Math.min(1,(r.bed.depth[i]-cover(r,q))/t.firmDepth))
   })

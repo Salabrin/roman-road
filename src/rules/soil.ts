@@ -49,10 +49,7 @@ export function clearCover(r:Road,i:number) {
 function stops(r:Road,p:Point) {
   // Same visible buildings as the stone colliders. No clipping at
   // the edge of the playable area or the end of the bed.
-  const x=Math.abs(p.x)
-  if ((x>=5.4 && x<=9 && Math.abs(p.z-2.6)<=2) ||
-      (x>=2.25 && x<=5.15 && Math.abs(p.z-t.length-3)<=1.5) ||
-      (x>=3.4 && x<=7 && Math.abs(p.z-t.length-4)<=2)) return true
+  if((p.z<0||p.z>r.line.end)&&r.line.houses.some(h=>Math.abs(h.x-p.x)<=1.8&&Math.abs(h.z-p.z)<=2))return true
   return r.plants.some(a=>a.cuts && Math.abs(a.z-p.z)<1 &&
     (a.x-p.x)**2+(a.z-p.z)**2 <= (a.size*t.rootRadius)**2) ||
     r.boulders.some(b=>(b.x-p.x)**2+(b.z-p.z)**2 <= (t.boulderRadius*rockScale(b))**2)
@@ -197,13 +194,20 @@ export function settle(r:Road) {
 
 function relax(r:Road,dirty:Set<number>) {
   const s=r.soil,next=new Set<number>()
+  const bases=new Map<number,number>()
+  const base=(i:number)=>{
+    if(s.depth[i])return s.base[i]
+    const h=bases.get(i)??foundation(r,i)
+    bases.set(i,h)
+    return h
+  }
   for(const i of s.active) {
     dirty.add(Math.min(s.revisions.length-1,Math.floor(i/columns/rows)))
     for (const offset of neighbours) {
       const j=i+offset
       if (!points[j] || Math.abs(points[i].x-points[j].x)>step*1.1 || !(s.depth[i] || s.depth[j])) continue
-      const a = s.depth[i] ? s.base[i] : foundation(r,i)
-      const b = s.depth[j] ? s.base[j] : foundation(r,j)
+      const a = base(i)
+      const b = base(j)
       if (!Number.isFinite(a+b)) continue
       const diff = a+s.depth[i]-b-s.depth[j]
       const high = diff>0 ? i:j, low = high===i ? j:i

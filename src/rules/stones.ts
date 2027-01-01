@@ -49,7 +49,7 @@ export class Stones {
   #remainder = 0
 
   #seed:number
-  constructor(seed:number) {
+  constructor(seed:number,houses:(Point & {h:number})[]) {
     this.#seed=seed
     const world = this.#world
     const solver = new GSSolver()
@@ -68,10 +68,8 @@ export class Stones {
       world.addBody(new Body({ material, position: new Vec3(x, y, z), shape: new Box(new Vec3(w / 2, h / 2, d / 2)) }))
     for (const sign of [-1, 1]) {
       block(sign * (side + 0.5), 2, (far + near) / 2, 1, 6, far - near)
-      block(sign * 7.2, 1.35, 2.6, 3.6, 2.7, 4)
-      block(sign * 3.7, 5, end + 3, 2.9, 10, 2.9)
-      block(sign * 5.2, 3, end + 4, 3.6, 6, 4)
     }
+    for(const h of houses)block(h.x,h.h/2,h.z,3.6,h.h,4)
     for (const z of [near - 0.5, far + 0.5]) block(0, 2, z, side * 2, 6, 1)
     for (let i = -apronRows/rows; i < (t.along+apronRows) / rows; i++) this.#dirty.add(i)
   }
@@ -117,7 +115,21 @@ export class Stones {
       const shape=new Heightfield(data,{elementSize:step*skip})
       body.addShape(shape,new Vec3(first*step-extent,0,span/2),rotation)
     }
-    field(0,stride-1,1)
+    const band=id+apronRows/rows
+    if(!road.bed.revisions[band]&&!road.soil.revisions[band]){
+      body.addShape(new Box(new Vec3(extent,.5,span/2)),new Vec3(0,-.5,0))
+    }else{
+      for(let first=0;first<stride-1;first+=rows){
+        let flat=true, worked=false
+        for(let c=first;c<=first+rows&&!worked;c++)for(let j=0;j<=rows;j++){
+          const i=(band*rows+j)*stride+c
+          if(road.bed.heights[i]){flat=false;worked=true;break}
+          if(road.soil.depth[i])flat=false
+        }
+        if(flat)body.addShape(new Box(new Vec3(span/2,.5,span/2)),new Vec3(first*step-extent+span/2,-.5,0))
+        else field(first,first+rows,worked?1:2)
+      }
+    }
     for (const s of road.paving) if (Math.floor(s.z / span) === id)
       body.addShape(prism(s.vertices.map(v=>({x:v.x-s.x,z:v.z-s.z})),t.bedRise),
         new Vec3(s.x,-t.firmDepth+t.bedRise/2+(s.rise??0),s.z-center))

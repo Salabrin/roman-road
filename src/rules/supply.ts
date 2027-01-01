@@ -10,23 +10,18 @@ export function rockScale(b: Boulder) {
   return b.remaining ? 0.23 + 0.77 * b.remaining / b.capacity : 0
 }
 
-// Count material by distance only at generation. Each rock covers its
-// catchment's shortfall and is reachable within lookAhead of its start.
+// Budget the direct route from outcrops alone. Found stone is a bonus.
 export function supply(buried: Point[], random: () => number, seed:number) {
   const margin=t.extraMin+random()*(t.extraMax-t.extraMin)
   const yieldOf=(id:number)=>layers(seed,id).reduce((sum,s)=>sum+areaOf(s.vertices),0)
   const rocks: Boulder[] = []
   let nextStone = buried.length
   for (let first = 0; first < t.outcrops; first++) {
-    const from = t.length * first / t.outcrops, to = t.length * (first + 1) / t.outcrops
-    const target=t.width*(to-from)*(1+margin)
+    const target=t.width*t.gateDistance/t.outcrops*(1+margin)
     let area=0,capacity=0
-    buried.forEach((s,id)=>{if(s.z>=from && s.z<to) area+=yieldOf(id)})
     while(area<target) area+=yieldOf(nextStone+capacity++)
-    const left = random() < 0.5
-    const x = left ? t.leftRockX - random() * t.shoulderSpread
-      : t.boulderX + (2 * random() - 1) * t.shoulderSpread
-    const z = from + t.lookAhead - random() * t.boundarySpread
+    const x=8+random()*t.shoulderSpread
+    const z=6+first*24-random()*t.boundarySpread
     rocks.push({ first, x, z, capacity, remaining: capacity, hits: 0, nextStone })
     nextStone += capacity
   }

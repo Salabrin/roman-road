@@ -6,7 +6,7 @@ import { step, type Point } from './bed.ts'
 import { box, at, cut, layers, edges, shift, type Slab } from './polygon.ts'
 
 export function mason(b:Boulder,firstId:number){
-  return {x:Math.sign(b.x)*(t.width/2+t.blockWidth),y:0,z:b.z-2.05,
+  return {x:b.x-Math.sign(b.x)*1.75,y:0,z:b.z-2.05,
     load:null as number|null,carried:false,hits:0,next:firstId}
 }
 

@@ -1,16 +1,20 @@
+import {patch} from '../src/rules/bed.ts'
+import {start} from './straight.ts'
 import { test, expect } from 'vitest'
-import { start, apply, advance, type Road, type Order } from '../src/rules/road.ts'
+import { apply, advance, type Road, type Order } from '../src/rules/road.ts'
 import { areaOf, layers, cut, width, overlap, at, box, rough, roughHeight } from '../src/rules/polygon.ts'
 import { fit, pavedLength, walkingSpeed, pavedAt } from '../src/rules/paving.ts'
-import { sandAt, rebuild } from '../src/rules/joints.ts'
+import { sandAt, pixel, rebuild } from '../src/rules/joints.ts'
 import { tuning as t } from '../src/tuning.ts'
 
 function ready(){
   const r=start(42)
   r.plants.length=r.buried.length=0
-  r.bed.depth.fill(t.firmDepth)
-  r.bed.firmness.fill(1)
-  r.bed.heights.fill(-t.firmDepth)
+  patch({x:0,z:t.length/2},t.width/2,t.length/2,i=>{
+    r.bed.depth[i]=t.firmDepth
+    r.bed.firmness[i]=1
+    r.bed.heights[i]=-t.firmDepth
+  })
   return r
 }
 function yes(r:Road,o:Order){expect(apply(r,o),JSON.stringify(o)).toBe(true)}
@@ -116,6 +120,7 @@ test('joints fill to the limit, a wider hole stops full-width progress, lifting 
   for(const x of [-1.35,1.35]) add(x,1,2.1,1)
   add(0,0.6,0.54,0.2)
   add(0,1.4,0.54,0.2)
+  for(const x of [-1.6,-.8,.8,1.6])rebuild(r,{x,z:1})
   rebuild(r,{x:0,z:1})
   expect(sandAt(r,{x:0.29,z:0.6})).toBe(true)
   expect(sandAt(r,{x:0,z:1})).toBe(false)
@@ -135,7 +140,7 @@ test('sand through 12 cm, packing to 25 cm, then bare',()=>{
     for(const x of [-0.25-d/2,0.25+d/2]) r.paving.push({x,z:1,id:r.paving.length,angle:0,vertices:at(box(0.5,0.5),{x,z:1},0)})
     rebuild(r,{x:0,z:1})
     expect(sandAt(r,{x:0,z:1})).toBe(d<=t.packLimit)
-    expect(r.joints.grid[100*480+240]).toBe(d<=0.12?2:d<=0.25?3:0)
+    expect(r.joints.grid[pixel({x:0,z:1})]).toBe(d<=0.12?2:d<=0.25?3:0)
   }
 })
 

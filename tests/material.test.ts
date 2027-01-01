@@ -1,5 +1,6 @@
+import {start} from './straight.ts'
 import { test, expect } from 'vitest'
-import { start, apply, advance, type Order } from '../src/rules/road.ts'
+import { apply, advance, type Order } from '../src/rules/road.ts'
 import { freeRoots, stems, canPull } from '../src/rules/clearing.ts'
 import { update, patch, sample } from '../src/rules/bed.ts'
 import { soilIndex } from '../src/rules/soil.ts'

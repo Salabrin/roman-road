@@ -1,19 +1,23 @@
 import { tuning as t } from '../tuning.ts'
 import { distance, type Laid } from './polygon.ts'
-import { inside, type Point } from './bed.ts'
+import {planned} from './line.ts'
+import { type Point } from './bed.ts'
 import type { Road } from './road.ts'
 
-const pitch=t.sandPitch,half=t.width/2
-export const cols=Math.round(t.width/pitch), rows=Math.round(t.length/pitch)
+const pitch=t.sandPitch,half=t.walkX
+export const cols=Math.round(half*2/pitch), rows=Math.round((t.length+t.walkPast-t.walkStart)/pitch)
 const radius=Math.ceil(t.packLimit/(2*pitch))
 const col=(x:number)=>Math.floor((x+half)/pitch)
-const row=(z:number)=>Math.floor(z/pitch)
+const row=(z:number)=>Math.floor((z-t.walkStart)/pitch)
 export type Run={x:number,z:number,length:number,packing:boolean}
 export function joints(){
   return {grid:new Uint8Array(cols*rows),runs:new Map<number,Run[]>(),complete:new Set<number>(),revision:0}
 }
+export function pixel(p:Point){
+  return Math.min(rows-1,row(p.z))*cols+Math.min(cols-1,col(p.x))
+}
 export function sandAt(r:Road,p:Point){
-  return inside(p) && r.joints.grid[Math.min(rows-1,row(p.z))*cols+Math.min(cols-1,col(p.x))]>=2
+  return r.joints.grid[pixel(p)]>=2
 }
 
 // The polygons decide fit exactly. Only joint widths and the length
@@ -44,70 +48,123 @@ function spans(poly:Laid,z:number){
 }
 
 export function rebuild(r:Road,p:Point){
-  const {grid,runs,complete}=r.joints
+  const {grid,runs}=r.joints
   const reach=t.slabMax+t.packLimit
   const first=Math.max(0,row(p.z-reach)),last=Math.min(rows-1,row(p.z+reach))
-  const start=Math.max(0,first-2*radius),end=Math.min(rows-1,last+2*radius)
-  const local=r.paving.filter(s=>Math.abs(s.z-p.z)<2*reach+t.packLimit)
-  const solid=new Uint8Array((end-start+1)*cols)
-  for(const s of local){
-    const zs=s.vertices.map(a=>a.z)
-    for(let j=Math.max(start,row(Math.min(...zs)));j<=Math.min(end,row(Math.max(...zs)));j++){
-      const [lo,hi]=spans(s,(j+0.5)*pitch)
-      if(lo<hi) solid.fill(1,(j-start)*cols+lo,(j-start)*cols+hi)
+  const start=first-2*radius,end=last+2*radius
+  const left=col(p.x-reach)-2*radius,right=col(p.x+reach)+2*radius
+  const width=right-left+1
+  const local=r.paving.filter(s=>Math.abs(s.z-p.z)<2*reach+t.packLimit && Math.abs(s.x-p.x)<2*reach+t.packLimit)
+  const solid=new Uint8Array((end-start+1)*width)
+  const outside=new Uint8Array(solid.length)
+  const point={x:0,z:0}
+  for(let j=start;j<=end;j++){
+    const base=(j-start)*width
+    point.z=t.walkStart+(j+0.5)*pitch
+    for(let i=left;i<=right;i++){
+      point.x=(i+0.5)*pitch-half
+      if(!planned(r,point)) outside[base+i-left]=solid[base+i-left]=1
+    }
+    for(const s of local){
+      const [lo,hi]=spans(s,point.z)
+      const a=Math.max(lo,left),b=Math.min(hi,right+1)
+      if(a<b)solid.fill(1,base+a-left,base+b-left)
     }
   }
   // Two closing passes separate sand, packing and reachable open earth.
   function openings(disc:typeof sand){
-    const radius=(disc.length-1)/2
     const blocked=new Uint8Array(solid.length),open=new Uint8Array(solid.length)
     function expand(source:Uint8Array,out:Uint8Array,value:number){
       for(let j=start;j<=end;j++){
-        const base=(j-start)*cols
-        for(let i=0;i<cols;){
+        const base=(j-start)*width
+        for(let i=0;i<width;){
           if(source[base+i]!==value){i++;continue}
           const left=i
-          while(i<cols && source[base+i]===value) i++
+          while(i<width && source[base+i]===value) i++
           for(const d of disc){
             const dz=value?d.dz:-d.dz
             if(j+dz<start || j+dz>end) continue
-            const offset=base+dz*cols
-            out.fill(1,offset+Math.max(0,left-(value?d.left:d.right)),offset+Math.min(cols,i+(value?d.right:d.left)))
+            const offset=base+dz*width
+            out.fill(1,offset+Math.max(0,left-(value?d.left:d.right)),offset+Math.min(width,i+(value?d.right:d.left)))
           }
         }
       }
     }
     expand(solid,blocked,1)
-    for(let j=start;j<=end;j++){
-      const b=(j-start)*cols
-      if(j<Math.ceil(radius) || j>=rows-Math.floor(radius)) blocked.fill(1,b,b+cols)
-      blocked.fill(1,b,b+Math.ceil(radius))
-      blocked.fill(1,b+cols-Math.floor(radius),b+cols)
-    }
     expand(blocked,open,0)
     return open
   }
   const gaps=openings(sand), open=openings(pack)
+  const from=Math.max(0,left+2*radius),to=Math.min(cols,right-2*radius+1)
   for(let j=first;j<=last;j++){
-    const b=(j-start)*cols,line:Run[]=[]
-    let full=true
-    for(let i=0;i<cols;i++){
-      const stone=solid[b+i]
-      const filled=!stone && !open[b+i] && (j>=radius && j<rows-radius || i>=radius && i<cols-radius ||
-        local.some(s=>distance(s.vertices,{x:i<radius?-half:half,z:j<radius?0:t.length})<=t.packLimit))
-      const packing=!!gaps[b+i]
-      grid[j*cols+i]=stone?1:filled?(packing?3:2):0
-      if(!filled && !stone) full=false
-      if(!filled) continue
-      const x=i*pitch-half
+    const base=(j-start)*width-left,z=t.walkStart+j*pitch
+    const line:Run[]=[]
+    for(const old of runs.get(j)??[]){
+      const x0=from*pitch-half,x1=to*pitch-half,end=old.x+old.length
+      if(old.x<x0-1e-7)line.push({...old,length:Math.min(end,x0)-old.x})
+      if(end>x1+1e-7)line.push({...old,x:Math.max(old.x,x1),length:end-Math.max(old.x,x1)})
+    }
+    for(let i=from;i<to;i++){
+      const k=base+i,x=i*pitch-half,packing=!!gaps[k]
+      // The rolling disc above sets the gap limit. This proximity guard
+      // excludes unworked corners without clipping a diagonal joint.
+      const filled=!solid[k] && !open[k] && local.some(s=>Math.abs(s.x-x)<t.slabMax+t.packLimit &&
+        Math.abs(s.z-z)<t.slabMax+t.packLimit && distance(s.vertices,{x,z})<=t.packLimit*Math.SQRT2)
+      grid[j*cols+i]=outside[k]?0:solid[k]?1:filled?(packing?3:2):0
+      if(!filled)continue
       const lastRun=line.at(-1)
       if(lastRun && lastRun.packing===packing && Math.abs(lastRun.x+lastRun.length-x)<1e-7) lastRun.length+=pitch
-      else line.push({x,z:j*pitch,length:pitch,packing})
+      else line.push({x,z,length:pitch,packing})
     }
-    if(line.length) runs.set(j,line)
+    if(line.length)runs.set(j,line)
     else runs.delete(j)
-    if(full) complete.add(j)
-    else complete.delete(j)
   }
   r.joints.revision++
+  progress(r,p)
+}
+
+// Sample each full-width section between the two mitres, so neither
+// the inside nor the outside of a bend is counted twice.
+function progress(r:Road,p?:Point){
+  const {complete,grid}=r.joints,l=r.line
+  let n=0,length=0
+  for(const s of l.stretches){
+    const count=Math.ceil(s.length/pitch-1e-7),[a,b,c,d]=s.poly
+    for(let k=0;k<count;k++,n++){
+      const f=(k+0.5)/count
+      const x=a.x+(d.x-a.x)*f,z=a.z+(d.z-a.z)*f
+      const dx=b.x+(c.x-b.x)*f-x,dz=b.z+(c.z-b.z)*f-z
+      if(!p||Math.hypot(x+dx/2-p.x,z+dz/2-p.z)<t.width){
+        let full=true
+        const steps=Math.ceil(Math.hypot(dx,dz)/pitch*2)
+        for(let j=0;j<steps;j++){
+          const u=(j+.5)/steps,q={x:x+u*dx,z:z+u*dz}
+          if(grid[pixel(q)])continue
+          // A boundary sample can round out past the furrow.
+          q.x=(col(q.x)+.5)*pitch-half
+          q.z=(row(q.z)+.5)*pitch+t.walkStart
+          if(planned(r,q)){full=false;break}
+        }
+        if(full)complete.add(n)
+        else complete.delete(n)
+      }
+      if(complete.has(n))length+=s.length/count
+    }
+  }
+  l.paved=complete.size===n?l.length:length
+}
+
+export function settleFee(r:Road,changed=false){
+  const l=r.line
+  if(changed){
+    r.joints.complete.clear()
+    if(r.paving.length)r.joints.grid.fill(0)
+    r.joints.runs.clear()
+    r.joints.revision++
+    for(const slab of r.paving)rebuild(r,slab)
+    progress(r)
+  }
+  if(!l.closed||l.phase!=='work')return
+  l.coins=Math.max(l.coins,Math.floor(t.fee*l.paved/l.length+1e-8))
+  if(l.paved===l.length) l.phase='cart'
 }

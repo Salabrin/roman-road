@@ -1,15 +1,15 @@
 import { rooted } from './clearing.ts'
 import { tuning as t } from '../tuning.ts'
-import { inside, patch, update, step, stride, cells, type Point } from './bed.ts'
+import {planned,borders} from './line.ts'
+import { patch, update, step, stride, cells, type Point } from './bed.ts'
 import { cover, clearCover, soilIndex, squeeze } from './soil.ts'
 import type { Road } from './road.ts'
 import type { Loose } from './stones.ts'
 import { at, box, contains, distance, dot, edges, overlap, unit, rough, shift, sub, turn, type Laid } from './polygon.ts'
-import { sandAt, rows } from './joints.ts'
+import { sandAt } from './joints.ts'
 import { blockCorners } from './masonry.ts'
 
 const eps=1e-8
-const borders=edges(at(box(t.width,t.length),{x:0,z:t.length/2},0))
 
 // Project the three half-axes of the tumbling box onto the road. Test
 // both the rectangle normals and the normals of the projected edges.
@@ -38,7 +38,7 @@ export function under(v:Point[],visit:(i:number,p:Point)=>void){
 }
 
 function refusal(r:Road,v:Point[],neighbours:Laid[],blockers:Point[]){
-  if(v.some(p=>!(Math.abs(p.x)<=t.width/2+eps && p.z>=-eps && p.z<=t.length+eps))) return 'edge'
+  if(v.some(p=>!r.line.stretches.some(s=>distance(s.poly,p)<=t.overhang+eps)))return 'edge'
   if(neighbours.some(s=>overlap(v,s.vertices))) return 'overlap'
   if(!r.block.carried && overlap(v,blockCorners(r))) return 'block'
   if(r.plants.some(a=>rooted(a,a) && Math.abs(a.z-v[0].z)<2 && distance(v,a)<=(a.stump?t.rootCore:a.size*t.rootRadius)) || r.brush.some(a=>distance(v,a)<=t.brushRadius)) return 'plant'
@@ -81,12 +81,14 @@ export function fit(r:Road,aim:Point,angle=0){
   const neighbours=r.paving.filter(s=>Math.hypot(s.x-aim.x,s.z-aim.z)<2*t.slabMax+t.slide)
   function check(p:Point,a:number,vertices=at(outline,p,a)){
     const blockers:Point[]=[]
-    const reason=!piece?'rough':!inside(aim)?'edge':refusal(r,vertices,neighbours,blockers)
+    const reason=!piece?'rough':!planned(r,aim)?'edge':refusal(r,vertices,neighbours,blockers)
     return {x:p.x,z:p.z,angle:a,vertices,blockers,reason}
   }
   const raw=check(aim,angle)
-  if(!piece || !inside(aim) || !Number.isFinite(angle)) return raw
-  const faces=[...borders,...neighbours.flatMap(s=>edges(s.vertices).map(({a,b})=>{
+  if(!piece || !planned(r,aim) || !Number.isFinite(angle)) return raw
+  // Edge forgiveness measures the offered shape before automatic alignment.
+  if(raw.reason==='edge')return raw
+  const faces=[...borders(r),...neighbours.flatMap(s=>edges(s.vertices).map(({a,b})=>{
     const dir=unit(sub(a,b))
     return {a:b,b:a,dir,inward:turn(dir)}
   }))]
@@ -113,7 +115,7 @@ export function fit(r:Road,aim:Point,angle=0){
         for(const step of [-d,d]){
           if(step<c.lo || step>c.hi) continue
           const v=at(outline,shift(c.p,c.dir,step),c.angle)
-          if(v.every(inside) && !neighbours.some(s=>overlap(v,s.vertices))) continue
+          if(v.every(p=>planned(r,p)) && !neighbours.some(s=>overlap(v,s.vertices))) continue
           const gap=Math.sign(step)*Math.max(0,d-t.joint)
           const corner=check(shift(c.p,c.dir,gap),c.angle)
           return corner.reason?snapped:corner
@@ -139,6 +141,7 @@ export function readiness(road: Road, vertices:Point[], blockers:Point[] = []) {
   let brown=false,total=0, high=false, shallow=false, peak=0
   const unready=new Set<number>(), tall:number[]=[], low=new Set<number>()
   under(vertices,(i,q)=>{
+    if(!planned(road,q))return
     total++
     const dirt=cover(road,q), gap=t.firmDepth-road.bed.depth[i]
     if(road.bed.packed[i]){brown=true;blockers.push(q);shallow=true}
@@ -186,6 +189,7 @@ export function pressFlat(road: Road, vertices:Point[]) {
   const bed = road.bed
   let displaced=0
   under(vertices,(i,q) => {
+    if(!planned(road,q))return
     displaced+=cover(road,q)
     clearCover(road,soilIndex(q))
     bed.depth[i] = t.firmDepth
@@ -203,8 +207,8 @@ export function covered(road: Road, {vertices}:Laid) {
   return dirty
 }
 
-export const pavedLength=(r:Road)=>r.joints.complete.size*t.sandPitch
-export const finished=(r:Road)=>r.joints.complete.size===rows
+export const pavedLength=(r:Road)=>r.line.paved
+export const finished=(r:Road)=>r.line.phase!=='work'
 
 export function walkingSpeed(road: Road, feet: Point, speed: number, elapsedMs: number) {
   const stone = pavedAt(road, feet)

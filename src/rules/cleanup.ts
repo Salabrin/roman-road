@@ -1,3 +1,4 @@
+import {planned} from './line.ts'
 import { tuning as t } from '../tuning.ts'
 import { area, cells, patch, rockFace, step, stride, update, type Point } from './bed.ts'
 import { clearCover, cover, soilIndex } from './soil.ts'
@@ -14,7 +15,7 @@ export function finishPatches(road: Road, at: Point, ram: boolean, blocked: (p:P
     bed.depth[i]<t.firmDepth || cover(road,cells[i])>0
   const pending=new Set<number>()
   patch(at,radius,radius,(i,p)=>{
-    if ((p.x-at.x)**2+(p.z-at.z)**2<=radius**2 && unfinished(i)) pending.add(i)
+    if ((p.x-at.x)**2+(p.z-at.z)**2<=radius**2 && planned(road,p) && unfinished(i)) pending.add(i)
   })
   let volume=0, count=0
   const rocks=road.buried.filter(s=>Math.abs(s.z-at.z)<radius+t.stoneLength)
@@ -32,7 +33,7 @@ export function finishPatches(road: Road, at: Point, ram: boolean, blocked: (p:P
       if(Math.max(right-left,last-first)+step>t.cleanupWidth) enclosed=false
       for(const offset of adjacent){
         const j=i+offset
-        if(!cells[j] || Math.abs(cells[j].x-x)>step*1.1) {
+        if(!cells[j] || !planned(road,cells[j]) || Math.abs(cells[j].x-x)>step*1.1) {
           // A trench wall bounds a small soil remnant just like finished floor.
           if(ram) enclosed=false
           continue
