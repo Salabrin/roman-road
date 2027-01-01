@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { start, apply, advance, plantScale, type Road, type Order } from '../src/rules/road.ts'
+import { start, apply, advance, type Road, type Order } from '../src/rules/road.ts'
 import { areaOf, layers, cut, width, overlap, at, box, rough, roughHeight } from '../src/rules/polygon.ts'
 import { fit, pavedLength, walkingSpeed, pavedAt } from '../src/rules/paving.ts'
 import { sandAt, rebuild } from '../src/rules/joints.ts'
@@ -129,12 +129,13 @@ test('joints fill to the limit, a wider hole stops full-width progress, lifting 
   expect(pavedLength(r)).toBeCloseTo(gap)
 })
 
-test('a 12 cm enclosed joint fills but 14 cm stays bare',()=>{
-  for(const d of [0.11,0.12,0.14]){
+test('sand through 12 cm, packing to 25 cm, then bare',()=>{
+  for(const d of [0.11,0.12,0.14,0.25,0.26,0.30]){
     const r=ready()
     for(const x of [-0.25-d/2,0.25+d/2]) r.paving.push({x,z:1,id:r.paving.length,angle:0,vertices:at(box(0.5,0.5),{x,z:1},0)})
     rebuild(r,{x:0,z:1})
-    expect(sandAt(r,{x:0,z:1})).toBe(d<=t.sandLimit)
+    expect(sandAt(r,{x:0,z:1})).toBe(d<=t.packLimit)
+    expect(r.joints.grid[100*480+240]).toBe(d<=0.12?2:d<=0.25?3:0)
   }
 })
 
@@ -196,38 +197,22 @@ test('flush joints close at both ends and reopen on lifting',()=>{
   }
 })
 
-test('trim keeps half after the joint, never less, and lifting does not restore waste',()=>{
-  for(const extra of [0.02,0,-0.001]){
-    const r=ready()
-    offer(r,901,box(0.6,0.6))
-    yes(r,{tool:'hands',target:'pave',point:{x:0,z:2}})
-    const point={x:0.3+t.joint+extra,z:2}
-    offer(r,902,box(0.6,0.6))
-    const f=fit(r,point)
-    expect(apply(r,{tool:'hands',target:'pave',point})).toBe(extra>=0)
-    if(extra<0){
-      expect(r.held).toBe(902)
-      expect(areaOf(r.slabs.get(902)!.vertices)).toBeCloseTo(0.36)
-      continue
-    }
-    const laid=r.paving[1]
-    expect(laid.vertices).toEqual(f.vertices)
-    expect(Math.min(...f.vertices.map(p=>p.x))).toBeCloseTo(0.3+t.joint)
-    expect(areaOf(f.vertices)).toBeCloseTo((0.3+extra)*0.6)
-    expect(overlap(r.paving[0].vertices,f.vertices)).toBe(false)
-    yes(r,{tool:'hands',target:'paved',id:902})
-    expect(areaOf(r.slabs.get(902)!.vertices)).toBeCloseTo(areaOf(f.vertices))
-  }
-})
-
-test('a corner cuts both boundaries, but a narrow remnant is rejected',()=>{
+test('slabs stay rigid through slide, lay and lift, deep overlaps and corners refuse',()=>{
   const r=ready()
-  offer(r,900,box(0.72,0.72))
-  const p={x:2.16,z:0.24}
-  const f=fit(r,p,0.28)
-  expect(f.waste.length).toBeGreaterThan(0)
-  expect(f.reason).toBeUndefined()
-  expect(f.vertices.every(v=>v.x<=2.4-t.joint+1e-8 && v.z>=t.joint-1e-8)).toBe(true)
+  offer(r,901,box(0.6,0.6))
+  yes(r,{tool:'hands',target:'pave',point:{x:0,z:2}})
+  const v=layers(42,10)[0].vertices
+  const before=structuredClone(v)
+  offer(r,902,v)
+  for(const point of [{x:0.19,z:2},{x:2.39,z:0.01}]){
+    expect(apply(r,{tool:'hands',target:'pave',point})).toBe(false)
+    expect(r.held).toBe(902)
+  }
+  yes(r,{tool:'hands',target:'pave',point:{x:0.7,z:2},angle:0.1})
+  const p=r.paving[1]
+  expect(p.vertices).toEqual(at(before,p,p.angle))
+  yes(r,{tool:'hands',target:'paved',id:902})
+  expect(r.slabs.get(902)!.vertices).toEqual(before)
   const small=ready()
   offer(small,901,box(0.16,0.6))
   for(const x of [-0.3275,0.3275]){
@@ -263,23 +248,7 @@ test('four slabs, never a fifth or a rough stone, come off the top in order',()=
   expect(r.loose.at(-1)!.y).toBeGreaterThan(r.loose.at(-2)!.y)
 })
 
-test('one, two and three cuts each reduce the remaining plant and protect roots until bare',()=>{
-  const r=start(42)
-  for(const n of [1,2,3]){
-    const clump=r.plants.findIndex(a=>a.cuts===n)
-    const a=r.plants[clump]
-    for(let i=0;i<n;i++){
-      expect(apply(r,{tool:'spade',point:a,from:{x:0,z:0},timeMs:r.ready.spade})).toBe(false)
-      const prior=plantScale(a)
-      yes(r,{tool:'billhook',clump})
-      expect(plantScale(a)).toBeLessThan(prior)
-    }
-    expect(plantScale(a)).toBe(0)
-    expect(apply(r,{tool:'billhook',clump})).toBe(false)
-  }
-})
-
-test('multi-face trims remain convex, clear both neighbours and replay with the same stack',()=>{
+test('multi-face placements remain convex, clear both neighbours and replay with the same stack',()=>{
   function run(){
     const r=ready()
     for(const [x,z,w,h] of [[-0.43,2,0.6,1.5],[0.2,1.5,0.65,0.6]]){
@@ -287,9 +256,9 @@ test('multi-face trims remain convex, clear both neighbours and replay with the 
     }
     offer(r,920)
     offer(r,921,box(0.72,0.72))
-    const point={x:0.08,z:2.01}
+    const point={x:0.32,z:2.23}
     const preview=fit(r,point)
-    expect(preview.waste.length).toBe(3)
+    expect(preview.reason).toBeUndefined()
     yes(r,{tool:'hands',target:'pave',point})
     const v=r.paving[2].vertices
     expect(v).toEqual(preview.vertices)

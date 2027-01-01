@@ -1,3 +1,4 @@
+import { stems, canPull } from '../src/rules/clearing.ts'
 // A short paving trial. Fixed, imprecise aims, no search over placements.
 // The three metres are worked in the rules from seed 42 like the rest of the road.
 import { apply, advance, type Road, type Order } from '../src/rules/road.ts'
@@ -44,7 +45,34 @@ export function trial(r:Road){
     wait(Math.ceil(1000*d/t.speed))
     feet={x:p.x,z:p.z}
   }
-  for(const [clump,a] of r.plants.entries()) if(a.z<4.5) while(a.cuts) doIt({tool:'billhook',clump})
+  // Only the untimed clearing has changed since round 17.
+  function tidy(a:Point){
+    const from={x:a.x,z:a.z}
+    const point={x:Math.sign(a.x||1)*4.8,z:a.z}
+    while(r.brush.some(b=>Math.abs(b.x)<=t.width/2+0.4)){
+      const b=r.brush.find(b=>Math.abs(b.x)<=t.width/2+0.4)!
+      if(r.armful.length) doIt({tool:'hands',target:'discard',from,point})
+      doIt({tool:'hands',target:'gather',point:b})
+      doIt({tool:'hands',target:'discard',from:{x:Math.sign(b.x||1)*1.2,z:b.z},point:{x:Math.sign(b.x||1)*4,z:b.z}})
+    }
+    if(r.armful.length) doIt({tool:'hands',target:'discard',from,point})
+  }
+  for(const [id,a] of r.plants.entries()) if(a.z<4.5){
+    while(a.cuts) {
+      const point=stems(a)[0]
+      const from={x:point.x+(point.x-a.x)*3,z:point.z+(point.z-a.z)*3-0.3}
+      doIt({tool:'billhook',point,from,timeMs:time},t.hookMs)
+    }
+    tidy(a)
+    if(a.stump){
+      for(const dx of [-0.25,0.25]) for(const dz of [-0.17,0.17]) for(let j=0;j<2&&!canPull(r,a);j++){
+        const point={x:a.x+dx,z:a.z+dz}
+        doIt({tool:'spade',point,from:{x:point.x-Math.sign(a.x),z:point.z},timeMs:time},t.strokeMs)
+      }
+      doIt({tool:'hands',target:'pull',id})
+      tidy(a)
+    }
+  }
   function dig(point:Point){
     const from={x:point.x-Math.sign(point.x)*1.3,z:point.z}
     apply(r,{tool:'spade',point,from,timeMs:time})

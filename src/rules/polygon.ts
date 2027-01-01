@@ -2,7 +2,7 @@ import { tuning as t } from '../tuning.ts'
 import type { Point } from './bed.ts'
 
 export type Slab={vertices:Point[],height:number}
-export type Laid=Point & {id:number,angle:number,vertices:Point[]}
+export type Laid=Point & {id:number,angle:number,vertices:Point[],rise?:number}
 export const dot=(a:Point,b:Point)=>a.x*b.x+a.z*b.z
 export const sub=(a:Point,b:Point)=>({x:a.x-b.x,z:a.z-b.z})
 export const shift=(a:Point,b:Point,n:number)=>({x:a.x+b.x*n,z:a.z+b.z*n})
@@ -97,7 +97,7 @@ export function layers(seed:number,id:number):Slab[]{
 }
 export function rough(seed:number,id:number){
   // The parent prism has the mean cross section and the combined
-  // height. Its volume equals the sum of the layers before trimming.
+  // height. Its volume equals the sum of the layers before cutting.
   const pieces=layers(seed,id)
   const v=fracture(seed,id,-1)
   const mean=pieces.reduce((s,p)=>s+areaOf(p.vertices),0)/pieces.length

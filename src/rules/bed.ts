@@ -25,6 +25,7 @@ export function makeGround(phase: number) {
     // blow overlaps it. Visual detail only, never tested for firmness.
     impression: new Float32Array(cells.length).fill(step*2),
     active: new Set<number>(), rim: new Float64Array(cells.length),
+    packed:new Uint8Array(cells.length),clods:new Uint8Array(cells.length), skimmed:new Uint8Array(cells.length),
     relief, heights: Float64Array.from(relief), depth: new Float64Array(cells.length),
     firmness: new Float64Array(cells.length), revisions: new Uint32Array(t.along / rows),
   }
@@ -83,7 +84,10 @@ export function area(i: number) {
 }
 
 export function update(bed: Bed, i: number, height?: number) {
-  bed.heights[i] = height ?? -bed.depth[i] + (1 - bed.firmness[i]) * bed.relief[i] + bed.rim[i]
+  const dent=bed.packed[i] ? t.dent*bed.firmness[i] : 0
+  const texture=bed.clods[i]?t.pickClod:0
+  bed.heights[i] = height ?? -bed.depth[i]-dent + (1-bed.firmness[i]) *
+    ((bed.skimmed[i]?0:bed.relief[i])+texture) + bed.rim[i]
   const row = Math.floor(i / stride)
   for (let j = Math.max(0, Math.floor((row - 2) / rows)); j <= Math.min(bed.revisions.length-1, Math.floor((row+2)/rows)); j++)
     bed.revisions[j]++
@@ -111,8 +115,8 @@ export function wedge(at: Point, from: Point, seed: number) {
 }
 
 export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blocked: (p: Point) => boolean,
-  from: Point, seed: number) {
-  const radius = power ? ramRadius + step : digRadius
+  from: Point, seed: number, pick=false) {
+  const radius = pick?t.pickRadius:power ? ramRadius + step : digRadius
   const bite = wedge(at, from, seed)
   let volume = 0, moved = false
   const lip: [number, number][] = []
@@ -122,12 +126,27 @@ export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blo
     const before = bed.depth[i]
     const face = rocks.map(s => rockFace(s,p)).find(Boolean)
     if (face && before >= -face.top) return
-    if (power) {
-      if (bed.firmness[i] === 1) return
+    if(pick){
+      if(before===t.firmDepth && bed.firmness[i]) bed.skimmed[i]=1
+      bed.packed[i]=0
+      bed.clods[i]=1
+      bed.firmness[i]=bed.rim[i]=0
+      bed.impression[i]=step*2
+      update(bed,i)
+    } else if (power) {
+      if (bed.firmness[i] === 1) {
+        if(dist<=ramRadius){
+          bed.impression[i]=Math.abs(dist-ramRadius)
+          update(bed,i)
+        }
+        return
+      }
       if (dist > ramRadius) {
         lip.push([i, t.ramRim * (1 - (dist-ramRadius)/step)])
         return
       }
+      bed.packed[i]=Number(before<t.firmDepth)
+      bed.clods[i]=0
       bed.firmness[i] = Math.min(1, bed.firmness[i] + power / t.blows)
       bed.rim[i] = 0
       update(bed,i)
@@ -138,8 +157,25 @@ export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blo
           lip.push([i, -weight * (t.lip+before)])
         return
       }
-      if (before === t.firmDepth) return
-      const depth = Math.min(t.firmDepth, before + weight*t.bite)
+      if (before === t.firmDepth) {
+        // Only the original loose skin has mass to throw. Reopening
+        // a compacted print never replenishes it.
+        if(bed.firmness[i]){
+          bed.firmness[i]=Math.max(0,bed.firmness[i]-weight*t.pry)
+          bed.clods[i]=1
+        }else {
+          if(!bed.skimmed[i]) volume+=area(i)*bed.relief[i]
+          bed.clods[i]=0
+        }
+        bed.skimmed[i]=1
+        bed.impression[i]=step*2
+        bed.rim[i]=0
+        update(bed,i)
+        moved=true
+        return
+      }
+      const depth = Math.min(t.firmDepth, before + weight*t.bite*(bed.clods[i]?t.pickBonus:1))
+      bed.packed[i]=bed.clods[i]=0
       const reached = face && depth >= -face.top
       bed.depth[i] = reached ? Math.min(t.firmDepth,-face.bottom) : depth
       bed.impression[i] = step*2
@@ -196,6 +232,7 @@ export function slump(bed: Bed, blocked: (p: Point) => boolean) {
       const amount = Math.min((t.firmDepth-bed.depth[hi])*a, excess/(1/a+1/b))
       bed.depth[hi] = Math.min(t.firmDepth, bed.depth[hi]+amount/a)
       bed.depth[lo] -= amount/b
+      bed.packed[lo]=0
       bed.impression[lo] = step*2
       bed.firmness[lo] = bed.rim[lo] = 0
       update(bed,hi)

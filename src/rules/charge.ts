@@ -23,3 +23,10 @@ export class Charge {
     return age
   }
 }
+
+// Re-arm held work after recovery. A released meter cannot produce a
+// second blow on mouse-up. Hands repeat only at a loaded block.
+export function repeat(held:boolean,busy:boolean,tool:string,loaded:boolean) {
+  if(!held || busy || (tool==='hands' && !loaded)) return
+  return tool==='rammer'?'charge':'swing'
+}

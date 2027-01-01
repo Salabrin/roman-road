@@ -1,9 +1,10 @@
+import { rooted } from './clearing.ts'
 import { tuning as t } from '../tuning.ts'
 import { inside, patch, update, step, stride, cells, type Point } from './bed.ts'
 import { cover, clearCover, soilIndex, squeeze } from './soil.ts'
 import type { Road } from './road.ts'
 import type { Loose } from './stones.ts'
-import { areaOf, clip, width, at, box, contains, distance, dot, edges, overlap, unit, rough, shift, sub, turn, type Laid } from './polygon.ts'
+import { at, box, contains, distance, dot, edges, overlap, unit, rough, shift, sub, turn, type Laid } from './polygon.ts'
 import { sandAt, rows } from './joints.ts'
 import { blockCorners } from './masonry.ts'
 
@@ -40,7 +41,7 @@ function refusal(r:Road,v:Point[],neighbours:Laid[],blockers:Point[]){
   if(v.some(p=>!(Math.abs(p.x)<=t.width/2+eps && p.z>=-eps && p.z<=t.length+eps))) return 'edge'
   if(neighbours.some(s=>overlap(v,s.vertices))) return 'overlap'
   if(!r.block.carried && overlap(v,blockCorners(r))) return 'block'
-  if(r.plants.some(a=>a.cuts && Math.abs(a.z-v[0].z)<2 && distance(v,a)<=a.size*t.rootRadius)) return 'plant'
+  if(r.plants.some(a=>rooted(a,a) && Math.abs(a.z-v[0].z)<2 && distance(v,a)<=(a.stump?t.rootCore:a.size*t.rootRadius)) || r.brush.some(a=>distance(v,a)<=t.brushRadius)) return 'plant'
   if(r.loose.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,projectLoose(s,r.slabs.get(s.id)?.vertices))) ||
     r.buried.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,at(box(t.stoneWidth,t.stoneLength),s,0)))) return 'stone'
   const {ready,total,high,shallow}=readiness(r,v,blockers)
@@ -71,42 +72,6 @@ function projectLoose(s:Loose,outline=box(s.width,s.length)){
   return [...chain(points),...chain(points.reverse())]
 }
 
-// A corner can touch several faces. Try the outward half-planes of
-// each neighbour and keep the largest convex remnant that clears all
-// of them. Area and minimum width only decrease with further cuts.
-function trim(vertices:Point[],neighbours:Laid[]){
-  const minimum=areaOf(vertices)*t.trimShare
-  let best:Point[]|undefined, kept=0
-  function viable(v:Point[]){
-    return v.length>=3 && areaOf(v)+eps>=Math.max(minimum,kept) && width(v)+eps>=t.cutMin
-  }
-  let v=vertices
-  for(const f of borders){
-    if(!vertices.some(p=>dot(sub(p,f.a),f.inward)<-eps)) continue
-    v=clip(v,f.a,f.inward,t.joint)
-    if(!viable(v)) return
-  }
-  const touching=neighbours.filter(s=>overlap(vertices,s.vertices))
-  function visit(v:Point[],index:number){
-    if(index===touching.length){
-      const area=areaOf(v)
-      if(area>kept){best=v;kept=area}
-      return
-    }
-    const poly=touching[index].vertices
-    if(!overlap(v,poly)){
-      visit(v,index+1)
-      return
-    }
-    for(const f of edges(poly)){
-      const next=clip(v,f.a,{x:-f.inward.x,z:-f.inward.z},t.joint)
-      if(viable(next)) visit(next,index+1)
-    }
-  }
-  visit(v,0)
-  return best
-}
-
 // Align two directed edges, then slide along their common tangent.
 // Test each candidate against every neighbour before offering it.
 export function fit(r:Road,aim:Point,angle=0){
@@ -114,10 +79,10 @@ export function fit(r:Road,aim:Point,angle=0){
   const piece=id===null?undefined:r.slabs.get(id)
   const outline=piece?.vertices??rough(r.seed,id??0)
   const neighbours=r.paving.filter(s=>Math.hypot(s.x-aim.x,s.z-aim.z)<2*t.slabMax+t.slide)
-  function check(p:Point,a:number,vertices=at(outline,p,a),waste:Point[]=[]){
+  function check(p:Point,a:number,vertices=at(outline,p,a)){
     const blockers:Point[]=[]
     const reason=!piece?'rough':!inside(aim)?'edge':refusal(r,vertices,neighbours,blockers)
-    return {x:p.x,z:p.z,angle:a,vertices,blockers,reason,waste}
+    return {x:p.x,z:p.z,angle:a,vertices,blockers,reason}
   }
   const raw=check(aim,angle)
   if(!piece || !inside(aim) || !Number.isFinite(angle)) return raw
@@ -167,19 +132,16 @@ export function fit(r:Road,aim:Point,angle=0){
       }
     }
   }
-  if(raw.reason!=='overlap' && raw.reason!=='edge') return raw
-  const remnant=trim(raw.vertices,neighbours)
-  if(!remnant) return raw
-  const waste=raw.vertices.filter(p=>!contains(remnant,p))
-  return check(aim,angle,remnant,waste)
+  return raw
 }
 
 export function readiness(road: Road, vertices:Point[], blockers:Point[] = []) {
-  let total=0, high=false, shallow=false, peak=0
+  let brown=false,total=0, high=false, shallow=false, peak=0
   const unready=new Set<number>(), tall:number[]=[], low=new Set<number>()
   under(vertices,(i,q)=>{
     total++
     const dirt=cover(road,q), gap=t.firmDepth-road.bed.depth[i]
+    if(road.bed.packed[i]){brown=true;blockers.push(q);shallow=true}
     const h=Math.max(Math.abs(gap+dirt),Math.abs(road.bed.heights[i]+t.firmDepth+dirt))
     peak=Math.max(peak,h)
     if (h>t.bumpLimit+eps) {
@@ -190,7 +152,7 @@ export function readiness(road: Road, vertices:Point[], blockers:Point[] = []) {
   })
   // Small rises are compressed even when taller than the ordinary
   // eight-centimetre ceiling. Count every tall sample, including islands.
-  high=peak>t.pressLimit+eps || tall.length>total*t.pressShare+eps
+  high=brown || peak>t.pressLimit+eps || tall.length>total*t.pressShare+eps
   if(!high) for(const i of tall) unready.delete(i)
   const remaining:number[]=[]
   for (const seed of unready) {
@@ -227,6 +189,7 @@ export function pressFlat(road: Road, vertices:Point[]) {
     displaced+=cover(road,q)
     clearCover(road,soilIndex(q))
     bed.depth[i] = t.firmDepth
+    bed.packed[i]=bed.clods[i]=0
     bed.firmness[i] = 1
     bed.rim[i] = 0
     update(bed,i)

@@ -10,7 +10,7 @@ import { readiness, fit, footprint, pavedAt, pavedLength, walkingSpeed, covered 
 import { ground, cover, soilIndex, extent, launch, columns, points as samples } from '../src/rules/soil.ts'
 import { areaOf, at, box, layers } from '../src/rules/polygon.ts'
 function clear(road:Road,end:number){
-  for(const [clump,p] of road.plants.entries()) if(p.z<end+3) while(p.cuts) play(road,[{tool:'billhook',clump}])
+  road.plants=road.plants.filter(a=>a.z>=end+3)
 }
 
 const points = [0.9, 2.7].flatMap(z => [-1.6, 0, 1.6].map(x => ({ x, z })))
@@ -366,7 +366,8 @@ test('stone blocks cutting and early lift, exposes gradually, settles and leaves
     const depth = r.bed.depth[i]
     expect(depth).toBe(t.firmDepth)
     expect(apply(r,take(s.id))).toBe(false)
-    expect(apply(r,dig(t.strokeMs,s))).toBe(false)
+    play(r,[dig(t.strokeMs,s)])
+    expect(r.impact[0].material).toBe("rock")
     const around = [-0.4,0.4].flatMap(dx => [-0.27,0.27].map(dz => ({x:s.x+dx,z:s.z+dz})))
     for (const point of around) play(r,[dig(r.ready.spade,point)])
     expect(s.exposure).toBeGreaterThan(0.2)
@@ -394,14 +395,14 @@ test('plant protection and scatter limit', () => {
   expect(() => scatter(()=>0,2,0,100,0,[])).toThrow(RangeError)
   const road=start(42), a=road.plants[1]
   expect(a.cuts).toBe(3)
-  play(road,[{tool:'billhook',clump:1}])
-  play(road,[{tool:'billhook',clump:1}])
-  expect(apply(road,dig(0,a))).toBe(false)
-  play(road,[dig(0,{x:a.x-0.8,z:a.z})])
+  const hook=():Order=>({tool:'billhook',point:a,from:{x:a.x,z:a.z-1},timeMs:road.ready.billhook})
+  play(road,[hook()])
+  play(road,[hook()])
+  play(road,[dig(0,a),dig(t.strokeMs,{x:a.x-0.8,z:a.z})])
   expect(road.bed.depth[sample(a)]).toBe(0)
-  play(road,[{tool:'billhook',clump:1},dig(t.strokeMs,a)])
-  expect(road.bed.depth[sample(a)]).toBeGreaterThan(0)
-  expect(apply(road,{tool:'billhook',clump:1})).toBe(false)
+  play(road,[hook(),dig(t.strokeMs*2,a)])
+  expect(a.stump).toBe(true)
+  expect(road.bed.depth[sample(a)]).toBe(0)
 })
 
 test('local strokes respect cooldown, edges, roots, depth and firmness independently', () => {
@@ -425,7 +426,8 @@ test('local strokes respect cooldown, edges, roots, depth and firmness independe
   }
   expect(firmness[sample({x:0,z:7})]).toBe(0)
   expect(soilTotal(r)).toBeGreaterThan(0)
-  expect(apply(r,dig(r.ready.spade,{x:2.41,z:8}))).toBe(false)
+  play(r,[dig(r.ready.spade,{x:2.41,z:8})])
+  expect(depth[sample({x:2.4,z:8})]).toBeGreaterThan(0)
 })
 
 test('the entire supply can sleep without drifting', { timeout: 30000 }, () => {
@@ -448,8 +450,9 @@ test('a loose stone masks both tools until lifted and repeated digging leaves th
   clear(r,4)
   r.physics.toss(500,p,{...p,y:0})
   advance(r,3000)
-  expect(apply(r,dig(0,p))).toBe(false)
-  expect(apply(r,pound(0,p))).toBe(false)
+  play(r,[dig(0,p),pound(0,p)])
+  expect(r.bed.depth[sample(p)]).toBe(0)
+  expect(r.bed.firmness[sample(p)]).toBe(0)
   play(r,[take(500)])
   for(let i=0;i<10;i++) apply(r,dig(i*t.strokeMs,p))
   patch(p,0.16,0.16,i => expect(r.bed.depth[i]).toBe(t.firmDepth))
@@ -526,7 +529,7 @@ test('round stamps have a rim, full green pressure or two ordinary blows, leavin
     })
     if (!green) play(r,[pound(cycle,p)])
     expect(r.bed.rim.some(v=>v>0)).toBe(true)
-    expect(r.bed.heights[sample(p)]).toBe(0)
+    expect(r.bed.heights[sample(p)]).toBe(-t.dent)
   }
 })
 
@@ -614,8 +617,8 @@ test('the throw follows stance and movement, groups tightly and conserves volume
       expect(soilTotal(r)).toBeCloseTo(removed,10)
       expect(r.soil.landed).toBeCloseTo(removed,10)
       expect(r.soil.flights).toHaveLength(0)
-      expect(apply(r,dig(2000,{x:sign*3.7,z:6}))).toBe(false)
-      expect(apply(r,pound(2000,{x:sign*4.9,z:6}))).toBe(false)
+      play(r,[dig(2000,{x:sign*3.7,z:6}),pound(2000,{x:sign*4.9,z:6})])
+      expect(r.impact.some(a=>a.material==='dirt')).toBe(true)
       expect(positions.every(x=>x<=extent && x>t.width/2)).toBe(true)
       return positions
     }
@@ -830,7 +833,8 @@ test('both ends and both sides admit landings, rethrows and no cuts into native 
       advance(r,1600)
       expect(cover(r,at(d+t.throwRange))).toBeGreaterThan(0)
       expect(soilTotal(r)).toBeCloseTo(volume,10)
-      expect(apply(r,dig(r.ready.spade,at(d+1)))).toBe(false)
+      play(r,[dig(r.ready.spade,at(d+1))])
+      expect(r.impact[0].material).toBe("verge")
     }
     expect(soilTotal(r)).toBeCloseTo(r.bed.depth.reduce((v,h,i)=>v+h*area(i),0),9)
   }

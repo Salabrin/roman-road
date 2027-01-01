@@ -133,7 +133,7 @@ export class Stones {
     }
     for (const s of road.paving) if (Math.floor(s.z / span) === id)
       body.addShape(prism(s.vertices.map(v=>({x:v.x-s.x,z:v.z-s.z})),t.bedRise),
-        new Vec3(s.x,-t.firmDepth+t.bedRise/2,s.z-center))
+        new Vec3(s.x,-t.firmDepth+t.bedRise/2+(s.rise??0),s.z-center))
     for (const s of road.buried) if (Math.floor(s.z / span) === id)
       body.addShape(new Box(new Vec3(t.stoneWidth / 2, s.height / 2, t.stoneLength / 2)),
         new Vec3(s.x, s.y, s.z - center), body.quaternion.clone().setFromEuler(0, 0, s.tilt))
@@ -263,6 +263,16 @@ export class Stones {
     this.loose.push({ id, x, y, z, height, width, length, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })
     this.#active = true
     return body
+  }
+
+  jostle(id:number,p:Point,ram:boolean) {
+    const b=this.#bodies.get(id)
+    if(!b) return
+    const angle=Math.atan2(b.position.x-p.x,b.position.z-p.z)
+    const speed=t.rockKick*(ram?0.45:1)
+    b.wakeUp()
+    b.velocity.set(speed*Math.sin(angle),ram?-speed:speed,speed*Math.cos(angle))
+    this.#active=true
   }
 
   take(id: number) {

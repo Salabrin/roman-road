@@ -26,7 +26,7 @@ export type Flight = Point & { volume:number, age:number, duration:number }
 
 export function soil() {
   return {
-    depth:new Float64Array(count), base:new Float64Array(count),
+    packed:new Float32Array(count), depth:new Float64Array(count), base:new Float64Array(count),
     active:new Set<number>(), revisions:new Uint32Array(soilRows/rows),
     supports:new Map<number,{id:number,under:number}>(),
     flights:[] as Flight[], landed:0,
@@ -48,7 +48,7 @@ function touch(r:Road,i:number) {
 
 export function clearCover(r:Road,i:number) {
   if (!r.soil.depth[i]) return
-  r.soil.depth[i]=0
+  r.soil.packed[i]=r.soil.depth[i]=0
   r.soil.supports.delete(i)
   r.soil.active.add(i)
   touch(r,i)
@@ -90,7 +90,8 @@ export function launch(r:Road,from:Point,p:Point,volume:number,velocity?:Point) 
 
 export function ground(r:Road,p:Point) {
   if (!inside(p)) return 0
-  if (pavedAt(r,p) || sandAt(r,p)) return -t.firmDepth+t.bedRise
+  const slab=pavedAt(r,p)
+  if (slab || sandAt(r,p)) return -t.firmDepth+t.bedRise+(slab?.rise??0)
   return r.bed.heights[sample(p)]
 }
 
@@ -158,6 +159,7 @@ function deposit(r:Road,f:Flight) {
   if (!sum) throw Error('No ground for landing')
   for(const [i,w,base] of portion) {
     s.base[i]=base
+    s.packed[i]=0
     s.depth[i]+=f.volume*w/(sum*step**2)
     s.active.add(i)
     touch(r,i)
@@ -244,18 +246,31 @@ export function buriedLoose(r:Road,id:number) {
 }
 
 // Only this upper layer can be skimmed outside the road.
-export function skim(r:Road,p:Point,from:Point,seed:number) {
+export function pressDirt(r:Road,p:Point,radius:number,power:number,blocked:(q:Point)=>boolean){
+  visit(p,radius,(i,q)=>{
+    const s=r.soil
+    if(!s.depth[i] || Math.hypot(p.x-q.x,p.z-q.z)>radius || blocked(q)) return
+    const old=s.packed[i]
+    s.packed[i]=power ? Math.min(1,old+power/t.blows) : 0
+    const base=s.supports.get(i)?.under??0
+    if(s.depth[i]>base) s.depth[i]=base+(s.depth[i]-base)*(1-s.packed[i]*t.dirtPress)/(1-old*t.dirtPress)
+    touch(r,i)
+    r.physics.soilChanged(Math.floor(i/columns/rows)-apronRows/rows)
+  })
+}
+export function skim(r:Road,p:Point,from:Point,seed:number,blocked:(q:Point)=>boolean) {
   const bite = wedge(p,from,seed)
   const s = r.soil
   let volume=0
   visit(p,digRadius,(i,q)=>{
-    if (!s.depth[i]) return
+    if (!s.depth[i] || blocked(q)) return
     const weight = bite(q)
     if (weight<=0) return
     const available=s.depth[i]-(s.supports.get(i)?.under ?? 0)
     if (available<=0) return
     const amount = Math.min(available,weight*t.spoilBite)
     s.depth[i]-=amount
+    if(!s.depth[i]) s.packed[i]=0
     if (s.supports.get(i)?.under===s.depth[i]) {
       s.supports.delete(i)
       s.base[i]=ground(r,q)

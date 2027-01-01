@@ -41,7 +41,7 @@ export function finishPatches(road: Road, at: Point, ram: boolean, blocked: (p:P
         else if(enclosed && unfinished(j) && !group.includes(j)) enclosed=false
       }
     }
-    if(!enclosed || group.some(i=>blocked(cells[i]) || rocks.some(s=>rockFace(s,cells[i])) ||
+    if(!enclosed || group.some(i=>(ram && bed.depth[i]<t.firmDepth) || blocked(cells[i]) || rocks.some(s=>rockFace(s,cells[i])) ||
        (ram && cover(road,cells[i])>0))) continue
     for(const i of group){
       const p=cells[i]
@@ -53,6 +53,7 @@ export function finishPatches(road: Road, at: Point, ram: boolean, blocked: (p:P
         if(dirt) clearCover(road,soilIndex(p))
         if(bed.depth[i]<t.firmDepth) {
           bed.depth[i]=t.firmDepth
+          bed.packed[i]=bed.clods[i]=0
           bed.firmness[i]=0
           bed.impression[i]=step*2
           bed.active.add(i)
