@@ -37,4 +37,20 @@ Write results in a "Results" section at the end of this file. Do not edit DECISI
 
 ## Results
 
-To be filled in by the builder.
+2027-01-01 · Stage 2 · 04 · game commit `ce10fec`. The results commit supplies the final stamp suffix.
+
+### What changed and what I chose
+
+- The aim filter skipped planted poles while surveying, and the rules refused a pull whenever any poles were held. An in-reach pole now takes priority over the preview and the click adds one pole to the carried count. Distant poles still let the ground guide the cord.
+- Kept the fixed first gate, the existing lock on either side of a dug stretch and one interior repair at a time. During that repair the two cords keep guiding the replacement. Pulling the last pole instead rolls back to the previous anchor.
+- I kept the hit target steady while the drawing moves. A free pole rises 18 cm, its shaft brightens and its flag stirs. A worked pole stays planted and shakes sideways for 460 ms on a refused click. The teaching line appears after the second pole until the third and moves above the aim when the pull prompt is visible.
+
+### Checks
+
+- `npm test` passed 90/90. The new test failed on the original carried pull. It now repeats the same sequence from seed 42 and compares the full line state, including repeated last-pole pulls, the two open stretches in a five-stretch line, repair, and both ends of a worked stretch.
+- `npm run test:roads` passed 1/1 with exact replay. The short road matched build 03 at 1,194 orders, 117 placements, 6.88 m and 480 coins. Of 70 casual offers, two were refused at the edge. TypeScript and Vite passed.
+- Headless Chrome with pointer lock at 1280 × 720 and 1024 × 768, seed 42. Used keyboard and mouse through `scripts/check-paving.mjs --pull`. Planted three, checked the teaching line, aimed at the third, saw the preview disappear and the flag move, pulled it (9 to 10 in hand), checked the cord anchor and replanted (back to 9). Checked a distant pole, pulled and repaired the middle one, dug, took the bundle back and tried the locked pole. Measured sideways movement with zero lift and a return to upright. Positions, count and both stretches held.
+- Production replay of all 157 input and check steps passed at each size. The separate `--survey` run and its production replay also passed at both sizes, including the old empty-hand pull and closing the detour. No browser warnings or errors.
+- Reviewed the paired screenshots. The first angle cropped the anchor, so the final run sights back along a diagonal. Local captures are under `artifacts/stage2/screens/` and `artifacts/stage2/static/` with width suffixes on `teach-pull`, `marked`, `rewound`, `repair`, `locked-shake` and `locked-still`.
+
+No outstanding failure in the requested checks. I did not check other browsers, phone sizes, the hosted page or whether a first-time player discovers the action unaided.
