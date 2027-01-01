@@ -47,3 +47,7 @@ The packing fill did its job on holes: 3 left where there were 13. The patch is 
 2. Ram topsoil, spade a firm patch, hit a slab with the pick: does each reaction read?
 3. Clearing: more involved in a good way, or a chore?
 4. Paving at the road's edge and into the last gaps.
+
+## Follow-up the same day
+
+The director found that in build 19 "Moving the mouse tilts instead of turning the camera". Cause, per the builder: the body lean rolled the camera during swings and left Babylon's camera with a tilted up vector, so a 90 degree turn after digging gave about 66 degrees of roll. Fixed in `846d057`, stamp **Stage 1 · 20**: no camera roll at all, with a regression check. Planner rerun: 75 of 75 tests pass, build passes, and no code rolls the camera any more. The checks in rounds before this one never turned the view after a swing, which is why it got through.
