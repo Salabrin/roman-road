@@ -8,7 +8,7 @@ The order of work and the test for each stage. An entry here is not permission t
 |---|---|---|---|---|
 | 1 | The hand work | Clear, dig, ram, mine, split stone at a mason's block and pack irregular slabs into a road, by hand. No money. | Is the hand work satisfying, and do the jobs feel different? | **Accepted 2027-01-01** at build 20 (D55), after [18 fix rounds](stages/1/) |
 | – | A rubble layer | Fill the dug bed with rubble and ram it before paving, so the road is built up in layers; stone chips could feed it. Added by the director (D53). | Not written | Not briefed |
-| 2 | A contract and a line | Take a contract to join two settlements, lay out the line before building, be paid by length paved, meet forest ground, reach the town, see the cart and the summary (D39). | Does laying out the line feel like a real choice, and does finishing a road feel like an achievement? | [Briefed](stages/2/NOTE.md) 2027-01-01 (D56) |
+| 2 | A contract and a line | Take a contract to join two settlements, lay out the line before building, be paid by length paved, meet forest ground, reach the town, see the cart and the summary (D39). | Does laying out the line feel like a real choice, and does finishing a road feel like an achievement? | [Built](stages/2/NOTE.md), build 01, [reviewed](stages/2/REVIEW.md); no verdict yet |
 | 3 | First hires | Hire up to three workers and assign each to a job. | Does a hire feel like a promotion? | Not briefed |
 | 4 | A full road | Play 15 to 20 minutes end to end, with a tuned opening minute. | The director's verdict on v1. | Not briefed |
 
