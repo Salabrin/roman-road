@@ -12,7 +12,7 @@ export function houses(end:number){
 export type Stretch={id:number,a:Point,b:Point,poly:Point[],length:number}
 export function contract(end:number){
   return {end, houses:houses(end), accepted:false,closed:false,revision:0,
-    nodes:[{x:0,z:0}] as Point[],missing:-1,poles:0,bundles:[] as (Point & {count:number})[],
+    nodes:[] as Point[],missing:-1,poles:0,bundles:[] as (Point & {count:number})[],
     stretches:[] as Stretch[],dug:new Set<number>(),length:0,paved:0,coins:0,elapsed:0,
     phase:'work' as 'work'|'cart'|'summary',travel:0,laid:0}
 }
@@ -39,21 +39,42 @@ function layout(nodes:Point[]){
     return {id,a,b,length:mag(sub(a,b)),poly:[...cross[id],cross[id+1][1],cross[id+1][0]]}
   })
 }
+// A replacement pole has a cord to both surviving neighbours. If the
+// second limit pushes it outside the first, use the nearer intersection.
+function shorten(a:Point,p:Point){
+  const d=sub(p,a),n=mag(d)
+  return n>t.maxStretch?shift(a,d,t.maxStretch/n):{x:p.x,z:p.z}
+}
+function endpoint(a:Point,p:Point,next?:Point){
+  const b=shorten(a,p)
+  if(!next || mag(sub(b,next))<=t.maxStretch)return b
+  const c=shorten(next,p)
+  if(mag(sub(c,a))<=t.maxStretch)return c
+  const base=sub(next,a),normal=turn(unit(base))
+  const h=Math.sqrt(Math.max(0,t.maxStretch**2-dot(base,base)/4))
+  return shift(shift(a,base,.5),normal,dot(normal,sub(p,a))<0?-h:h)
+}
+
+export type Reason='start'|'short'|'sharp'|'site'|'cross'
 export function preview(r:Road,p:Point){
   const l=r.line, nodes=l.nodes.slice(),i=l.missing<0?nodes.length:l.missing
-  const end={x:0,z:l.end}
-  const snap=i>=nodes.length-1 && mag(sub(end,p))<=t.reach
-  nodes[i]=snap?end:{x:p.x,z:p.z}
-  const a=nodes[i-1],b=nodes[i],length=mag(sub(a,b))
+  const a=nodes[i-1]??{x:0,z:0}
+  const end=i?{x:0,z:l.end}:a
+  const snap=!nodes[i+1] && mag(sub(end,p))<=t.reach && mag(sub(end,a))<=t.maxStretch
+  const b=nodes[i]=!i||snap?end:endpoint(a,p,nodes[i+1])
+  const length=mag(sub(a,b))
   const spans=nodes.slice(1).map((v,k)=>sub(v,nodes[k]))
-  const valid=spans.every((v,j)=>mag(v)>=t.minStretch-1e-8 &&
-    (!j||dot(unit(v),unit(spans[j-1]))>=Math.cos(t.maxBend)-1e-8))
-  const stretches=valid?layout(nodes):[]
-  const legal=l.accepted && (!l.closed||l.missing>=0) && valid && stretches.every(({poly},j)=>
-    poly.every(q=>Math.abs(q.x)<=t.walkX && q.z>=t.walkStart && q.z<=t.length+t.walkPast) &&
-    !l.houses.some(h=>overlap(h.poly,poly)) &&
-    !stretches.slice(0,Math.max(0,j-1)).some(s=>overlap(s.poly,poly)))
-  return {legal,nodes,stretches,a,b,length,i,snap}
+  const sharp=spans.some((v,j)=>j && dot(unit(v),unit(spans[j-1]))<Math.cos(t.maxBend)-1e-8)
+  const stretches=spans.length && !sharp && spans.every(v=>mag(v)>1e-6)?layout(nodes):[]
+  let reason:Reason|undefined
+  if(!i && !snap)reason='start'
+  else if(spans.some(v=>mag(v)<t.minStretch-1e-8))reason='short'
+  else if(sharp)reason='sharp'
+  else if(stretches.some(({poly})=>poly.some(q=>Math.abs(q.x)>t.walkX || q.z<t.walkStart || q.z>t.length+t.walkPast)
+    || l.houses.some(h=>overlap(h.poly,poly))))reason='site'
+  else if(stretches.some(({poly},j)=>stretches.slice(0,Math.max(0,j-1)).some(s=>overlap(s.poly,poly))))reason='cross'
+  const legal=l.accepted && (!l.closed||l.missing>=0) && !reason
+  return {legal,reason,nodes,stretches,a,b,length,i,snap}
 }
 function measure(r:Road){
   const l=r.line

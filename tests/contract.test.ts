@@ -10,6 +10,7 @@ const dig=(r:Road,x:number,z:number)=>apply(r,{tool:'spade',timeMs:r.ready.spade
 function take(r:Road){
   expect(apply(r,{tool:'hands',target:'accept'})).toBe(true)
   expect(apply(r,{tool:'hands',target:'poles'})).toBe(true)
+  expect(plant(r,0,0)).toBe(true)
 }
 test('contract and open stretch constrain the footprint of every earth tool',()=>{
   const r=start(42)
@@ -21,7 +22,7 @@ test('contract and open stretch constrain the footprint of every earth tool',()=
   expect(plant(r,0,2.99)).toBe(false)
   expect(plant(r,0,6)).toBe(true)
   expect(plant(r,6,11)).toBe(false)
-  expect(preview(r,{x:14,z:21}).legal).toBe(false)
+  expect(preview(r,{x:11,z:10}).reason).toBe('sharp')
   expect(plant(r,5,11)).toBe(true)
   const [a,b]=r.line.stretches
   expect(a.poly[2]).toEqual(b.poly[1])
@@ -102,7 +103,8 @@ test('an open repair preserves other stretches and cannot cross a previous one',
   expect(pull(r,4)).toBe(false)
   const loop=start(42)
   take(loop)
-  for(const [x,z] of [[0,12],[3,15],[7,15],[10,12],[10,8],[7,5],[4,5]])expect(plant(loop,x,z)).toBe(true)
+  for(const [x,z] of [[0,6],[0,12],[3,15],[7,15],[10,12],[10,8],[7,5],[4,5]])expect(plant(loop,x,z)).toBe(true)
+  expect(preview(loop,{x:-2,z:5}).reason).toBe('cross')
   expect(plant(loop,-2,5)).toBe(false)
 })
 

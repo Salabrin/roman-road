@@ -1,6 +1,7 @@
 import { tuning as t } from '../tuning.ts'
 import type { Road } from './road.ts'
 import { step, type Point } from './bed.ts'
+import { bush, woody, stems } from './clearing.ts'
 import { outsideRocks } from './supply.ts'
 import { soilIndex, ground, columns, points } from './soil.ts'
 
@@ -26,6 +27,23 @@ function project(r:Road,p:Point,x:number,z:number) {
     if(x<z)q.x+=Math.sign(dx||1)*x
     else q.z+=Math.sign(dz||1)*z
   }
+  // Slide around the standing parts only. A second contact in a narrow
+  // gap must not push the player back through the first obstacle.
+  const contacts:(Point & {radius:number})[]=[]
+  for(const a of r.plants){
+    if(Math.abs(q.x-a.x)>1.2 || Math.abs(q.z-a.z)>1.2)continue
+    if(a.stump)contacts.push({...a,radius:t.stumpRadius})
+    else if(a.cuts && woody(a))contacts.push({...a,radius:t.shrubRadius})
+    else if(a.cuts && bush(a))for(const s of stems(a))contacts.push({...s,radius:t.bushStemRadius})
+  }
+  for(const c of contacts){
+    const dx=q.x-c.x,dz=q.z-c.z,d=Math.hypot(dx,dz),limit=c.radius+t.playerRadius
+    if(d>=limit || !d || d>Math.hypot(p.x-c.x,p.z-c.z))continue
+    q.x=c.x+dx*limit/d
+    q.z=c.z+dz*limit/d
+  }
+  for(const c of contacts)if(Math.hypot(q.x-c.x,q.z-c.z)+1e-8 <
+    Math.min(c.radius+t.playerRadius,Math.hypot(p.x-c.x,p.z-c.z)))return p
   return q
 }
 

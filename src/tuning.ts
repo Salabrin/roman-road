@@ -3,6 +3,7 @@ export const tuning = {
   gateDistance:39.6,
   fee: 480,
   minStretch: 3,
+  maxStretch: 10,
   maxBend: Math.PI/4,
   overhang: 0.15,
   bundle: 12,
@@ -19,6 +20,9 @@ export const tuning = {
   plants: [
     { size: 0.68, cuts: 1 }, { size: 0.88, cuts: 3 }, { size: 1.15, cuts: 3 },
   ],
+  bushStemRadius: .29,
+  shrubRadius: .53,
+  stumpRadius: .155,
   bushSpread: 0.29,
   sliceRadius: 0.285,
   brushRadius: 0.255,

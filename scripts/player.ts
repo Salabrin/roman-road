@@ -27,7 +27,7 @@ export function player(r:Road,trace:(name:string)=>void=()=>{}){
   }
   doIt({tool:'hands',target:'accept'})
   doIt({tool:'hands',target:'poles'})
-  for(const point of [bend,{x:0,z:shortEnd}])doIt({tool:'hands',target:'plant',point})
+  for(const point of [{x:0,z:0},bend,{x:0,z:shortEnd}])doIt({tool:'hands',target:'plant',point})
   doIt({tool:'hands',target:'leave',point:{x:-4,z:-1}})
   const side=(p:Point)=>p.x<.17?-1:1
   const discard=(p:Point)=>doIt({tool:'hands',target:'discard',from:p,point:{x:side(p)*6,z:p.z}})

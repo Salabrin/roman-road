@@ -4,7 +4,8 @@ import {tuning as t} from '../src/tuning.ts'
 export function start(seed:number){
   const r=fresh(seed,t.length)
   for(const target of ['accept','poles'] as const)apply(r,{tool:'hands',target})
-  apply(r,{tool:'hands',target:'plant',point:{x:0,z:t.length}})
+  const n=Math.ceil(t.length/t.maxStretch)
+  for(let i=0;i<=n;i++)apply(r,{tool:'hands',target:'plant',point:{x:0,z:i*t.length/n}})
   apply(r,{tool:'hands',target:'leave',point:{x:-3,z:-2}})
   return r
 }

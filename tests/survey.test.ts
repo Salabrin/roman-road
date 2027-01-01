@@ -1,0 +1,77 @@
+import {test,expect} from 'vitest'
+import {preview} from '../src/rules/line.ts'
+import {apply,start,type Road} from '../src/rules/road.ts'
+import {walkStep} from '../src/rules/walking.ts'
+import {cut,stems} from '../src/rules/clearing.ts'
+import {tuning as t} from '../src/tuning.ts'
+
+test('walk through tufts and brush, around standing stems and stumps',()=>{
+  const r=start(42)
+  const [tuft,bush,tree]=t.plants.map(a=>({...a,x:0,z:4}))
+  const approach=()=>{
+    const p={x:0,z:2}
+    walkStep(r,p,0,3)
+    return p.z
+  }
+  r.plants=[tuft]
+  expect(approach()).toBeCloseTo(5)
+  r.plants=[bush]
+  expect(approach()).toBeLessThan(3.4)
+  for(const s of stems(bush))cut(r,bush,s,{x:0,z:2})
+  expect(r.brush).toHaveLength(3)
+  expect(approach()).toBeCloseTo(5)
+  r.plants=[tree]
+  for(let n=0;n<3;n++){
+    expect(approach()).toBeLessThan(3.4)
+    cut(r,tree,tree,{x:0,z:2})
+  }
+  const stopped=approach()
+  expect(stopped).toBeGreaterThan(3.4)
+  expect(stopped).toBeLessThan(3.8)
+  const side={x:-.5,z:2}
+  walkStep(r,side,0,3)
+  expect(side.z).toBeCloseTo(5)
+})
+
+function take(){
+  const r=start(42)
+  for(const target of ['accept','poles'] as const)expect(apply(r,{tool:'hands',target})).toBe(true)
+  return r
+}
+const set=(r:Road,x:number,z:number)=>apply(r,{tool:'hands',target:'plant',point:{x,z}})
+test('first gate is explicit and carries no span, then measure the actual clamped line',()=>{
+  const r=take()
+  expect(r.line.nodes).toHaveLength(0)
+  expect(preview(r,{x:5,z:1})).toMatchObject({reason:'start',stretches:[],length:0})
+  expect(set(r,5,1)).toBe(false)
+  expect(r.line.poles).toBe(t.bundle)
+  expect(set(r,.15,.25)).toBe(true)
+  expect(r.line.nodes).toEqual([{x:0,z:0}])
+  expect(r.line.length).toBe(0)
+  expect(preview(r,{x:0,z:2.99}).reason).toBe('short')
+  expect(set(r,0,2.99)).toBe(false)
+  expect(set(r,0,3)).toBe(true)
+  expect(preview(r,{x:8,z:3}).reason).toBe('sharp')
+  expect(set(r,0,30)).toBe(true)
+  expect(r.line.nodes.at(-1)).toEqual({x:0,z:13})
+  expect(r.line.stretches[1].length).toBe(10)
+  expect(set(r,0,23)).toBe(true)
+  expect(set(r,0,r.line.end)).toBe(true)
+  expect(r.line.closed).toBe(false)
+  expect(r.line.length).toBe(33)
+  expect(set(r,0,r.line.end-1)).toBe(true)
+  expect(r.line.closed).toBe(true)
+  expect(r.line.length).toBeCloseTo(r.line.end)
+})
+test('new and recovered bundles continue from the last stake, edges test the full width',()=>{
+  const r=take()
+  set(r,0,0)
+  expect(set(r,8,5)).toBe(true)
+  for(const target of ['bundle','poles'] as const){
+    expect(apply(r,{tool:'hands',target:'leave',point:{x:6,z:5}})).toBe(true)
+    expect(apply(r,{tool:'hands',target,id:0})).toBe(true)
+    expect(preview(r,{x:14,z:9})).toMatchObject({a:{x:8,z:5},legal:false,reason:'site'})
+    expect(set(r,14,9)).toBe(false)
+    expect(r.line.nodes).toHaveLength(2)
+  }
+})
