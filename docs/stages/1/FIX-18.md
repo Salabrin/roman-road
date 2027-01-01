@@ -86,4 +86,34 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2027-01-01 · **Stage 1 · 19** on `stage/1-one-tile`. Merged main at `d0c82d1`. Rules and tests first in `6d50dc2`, integrated controls, view and checks in `0e830b5`.
+
+### Decisions and limits
+
+- **Director answers.** The spade throws the original loose relief once. Breaking a print and scraping again cannot make more soil. Only outcrops yield stones. A pick chips and jostles a loose stone. Only the clearing setup may change in the comparison script.
+- **Verge fallback authorised by the director.** Native verges take marks, with full tool responses on landed soil. Native soil outside the marked bed still cannot be excavated or packed. The tracked spoil area has about 333,000 samples versus 31,265 in the bed. It uses a sparse overlay on solid landscape and collision boxes. Supporting holes underneath would require replacing both surfaces and their supports and substantially extending this round. I stopped at the requested fallback on scope grounds. I did not measure a frame-rate penalty.
+- A stroke samples its footprint. Each exposed material receives its own response. Packed brown earth has a separate flag, dents up to 3.8 cm and blocks paving even as a small isolated patch. The pick boosts the next bite by 45%. A firm print takes two full spade bites to break up. Landed soil compresses by up to 14%. Native road depth stays 20 cm.
+- Rigid slabs still slide and turn flush. A freshly placed slab stands 4 mm proud, the pick raises it to 23 mm and the rammer seats it at grade. Hands can still lift clean paving directly. Two passes over the existing 1 cm joint grid use the width a disc can pass through, with sand through 12 cm and packing stones in sand through 25 cm. The preview and lay use the same uncut polygon.
+- A tuft takes one slice. A bush has three separate groups of stems. A woody trunk takes three blows. A hit on foliage follows that stem to its base. Held work repeats, including a new rammer charge after recovery. One gather collects brush within 88 cm. The next click throws the armful. Roots need 74% of the surrounding depth exposed, or 55% with pick help. A pick alone cannot pull a stump out of untouched soil.
+- Tool paths vary visually with the swing number. Contacts and cooldowns stay in the rules. The pick wedges on the yield blow, and the view shows the release as the head levers out. Grain, flecks, marks, bevels, brush falls and the separate arm and tool movements are made in code. No sound.
+
+### Casual paving
+
+Seed 42, `scripts/patch.ts`, identical results at both sizes. Adapted only the untimed clearing to slice, gather, discard, dig round and pull. Checked all 112 lines from digging through the timed trial against `78dd781`. The script issues rules orders with direct aims and estimated travel. Timing starts after bed preparation and includes quarrying, splitting, carrying, offers, retries and cuts.
+
+| Round | Offers | Laid | Refused | Overlap | Edge | Ground | Enclosed holes left | Full-width metres | Time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | 103 | 47 | 56 | 43 | 13 | 0 | 32 | 0.01 | 11m 34s |
+| 17 | 74 | 55 | 19 | 18 | 1 | 0 | 13 | 1.02 | 11m 12s |
+| 18 | 56 | 36 | 20 | 15 | 5 | 0 | 3 | 1.68 | 7m 10s |
+
+**The three metres remain unfinished.** 15 rough stones quarried. The first 34 placements took 389.366 s. Three extra cuts and two more placements brought the total to 430.038 s. One original hole closed and three enclosed openings remained. Bare area including open margins fell from 2.46 to 2.09 m². There are fewer enclosed holes but more exposed area than the 1.45 m² in round 17. The shorter run had fewer holes to try and fewer placements. It does not establish a faster time to completion.
+
+### Verification and failures
+
+- `npm test` passed 75 tests across three files, including material interactions, mixed footprints, deterministic replay, roots and brush, hold behaviour, rigid polygon retention, both joint thresholds and reopening. TypeScript, production build, document and whitespace checks passed. Checked 13 rules files for imports, engine, browser, time and randomness boundaries. No observer or audio construction found in the production bundle.
+- Local Chrome at 1280×720 and 1024×768 with pointer lock, mouse, wheel, keys and a controlled clock. `node scripts/check-paving.mjs` with `WIDTH` and `--basic` exercised fresh-start clearing, digging, ramming, mining, lifting, loading, interrupting and resuming hammering, moving the block, turning, laying, lifting and recutting. Also ran the basic route at 720×720 and 1680×720 for framing.
+- Controlled scenes at both requested sizes used real controls. `--garden` cleared all three kinds through throwing the brush and stump. An early pull failed as intended. With pick help, 48% exposure held and 92% released. `--materials` exercised four striking tools across six materials and two successive automatic rammer blows across topsoil and loose floor. Also checked `--joint`, `--lumps`, `--yard` and the separate `--patch` rules trial. No console warnings or errors on passing runs.
+- Initial failures exposed the odd 25 cm grid boundary, a packed-earth check catching an ordinary loose bump and an obsolete zero-height expectation for rammed topsoil. Reflected the half-cell offsets, tracked packed earth explicitly and checked the dent. A crown intercepted the blade, throwing a stump over brush gathered the old pile, and holding the hammer high lost the target as layers came off. Fixed the stem aim, armful action and tracking of the receding work face. Corrected the mixed fixture to start with loose floor. Rechecked the affected cases.
+- Inspected local PNGs under `artifacts/fix18/screens/`. The contact sheets include `strikes.jpg`, `work-wide.jpg`, `work-narrow.jpg`, `mixed.jpg`, `stone.jpg`, `clearing.jpg`, `matrix1280.jpg` and `matrix1024.jpg`. Matrix rows follow the six materials in the brief. Each pair shows before and after, in billhook, spade, rammer and pick order. Captures carry implementation stamps.
+- No whole-road run or repair, exhaustive gap or supply proof, other browser, performance benchmark or human feel verdict. The precise round 17 completion replay relied on trimming and is no longer used. Loose stone collisions still approximate rough rock with a box. Brush uses local footprints and animated falls, without rigid-body branch simulation.
