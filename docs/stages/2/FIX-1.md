@@ -49,4 +49,29 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2027-01-01 · Stage 2 · 02 · game commit `c9cedc3` on `stage/2-contract-line`. The delivery commit adds these results and supplies the final Git suffix.
+
+### Director's answers
+
+- No band or cord before planting at the first gate. A wrong click briefly shows “start at the gate”. Keep the teaching line and the marker on the post.
+- Hand reach still applies to the actual end of the cord. When the player has walked too far, keep the clamped preview and cue them to move closer.
+
+### Builder choices
+
+- The first pole uses one from the bundle. The gate remains the fixed start. The marker uses the existing 3.5 m gate snap and requires the player to be within reach of the post. An incorrect first click gets 1.6 seconds of feedback. A replacement between existing poles is limited by both ten-metre cords.
+- The metre marks follow horizontal distance along the stretch. The cord sags less as it approaches ten metres. The band samples ground height and shares the proposed bend geometry with the furrows. The 7.4 m destination banner has a folded side. Stakes are 2.9 m tall.
+- Each remaining bush stem blocks a radius of 29 cm, a woody shrub 53 cm and a stump 15.5 cm, plus the existing 18 cm player radius. Walking can slide around them. No change to thrown objects, paving, pay or the ending.
+
+### Checks
+
+- `npm test` passed 86/86 in 19 s. Includes the empty start, five reasons, inclusive 3 and 10 m limits, a four-stretch direct line, gate beyond ten, both ways of resuming, two-sided repairs and plant collisions before and after cutting. TypeScript and Vite passed. Checked the 14 rules files for browser and rendering dependencies and the production assets for test hooks.
+- `npm run test:roads` passed 1/1, 48 s initially and 55 s with verbose output during the browser checks. Seed 42 built 6.88 m in two stretches and reached the summary. Exact replay passed. Compared with 01, 1,237 orders became 1,238 for the first pole. Still 117 placements, 480 coins, 70 casual offers and 2 refusals, both at the edge.
+- Headless Chrome with pointer lock, 1280 × 720 and 1024 × 768, seed 42. `scripts/check-paving.mjs` ran with `--direct`, `--loop` and `--camera`. Checked each teaching line in order, first click away and at the gate, each refusal and unchanged pole count on refusal. Set 39.6 m through the woods, walking around the dense part to plant from the other side. An aim beyond ten set exactly ten. A nearby aim with the clamped endpoint behind and out of reach set nothing. Pulled, replanted and recovered a dropped bundle to continue the 44.3 m detour. The rules also checked taking a fresh bundle.
+- Walked into the bush, woody shrub and cut stump. Stopped about 76, 71 and 33 cm from their centres respectively. Crossed a tuft and fallen brush. Repeated the tool actions on a diagonal. After carrying and planting poles, turns measured ±89.9544° with zero roll, including the pitch and return checks. Walking, aim and footprints agreed with the heading.
+- Replayed the same input recordings with `--static` against the production build at both sizes. All six replays passed with matching progress text and no console warnings or errors. The camera checks also passed on the rendered production view matrices.
+- Inspected local captures in `artifacts/stage2/screens/` and `artifacts/stage2/static/`. See `before`, `marker`, `four`, `taut`, `past`, `distant`, `overshot`, `wrong-start`, `short`, `sharp`, `site`, `cross`, `banner`, `flags`, `taut-woods` and `shade` at both sizes. For shade the observer reduced the light to 32% temporarily. There are no cast shadows on the site. The production replay uses normal lighting.
+
+### Failures and limits
+
+- The original walk passed right through the bush. The new rule tests also failed against the old automatic start. The first ten-metre camera aim rounded to 9.9 m, so the capture aims just beyond ten and the placement check measures the accepted length. The old tool script got stuck on a plant en route to the block. It now finds a walkable approach and sends real movement keys.
+- No full-length paving run, human play verdict, published iframe, other browsers or phone. Did not test every seed, every possible sightline to the banner or a separate preview over an excavated bed. The known paving volume and gap issues remain out of scope.
