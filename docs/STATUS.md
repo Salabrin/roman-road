@@ -12,7 +12,7 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 16 ·
 
 ## Next
 
-- [Fix round 16](stages/1/FIX-16.md) goes to the builder: packed irregular paving from split stones, and small lumps pressed flat under a laid stone (D51). Then the planner reviews and updates the play link.
+- [Fix round 16](stages/1/FIX-16.md) goes to the builder: packed irregular paving from stones split at a mason's block (D52), and small lumps pressed flat under a laid stone (D51). Then the planner reviews and updates the play link.
 - Stage 2 is "A contract and a line" (D39); its note is written after the stage 1 verdict.
 
 ## Waiting on the director

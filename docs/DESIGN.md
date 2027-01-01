@@ -22,7 +22,7 @@ The road is one strip with no sections (D42). Four hand jobs make it (D2): clear
 
 - The spade digs anywhere on the strip except under a plant, and plants protect a generous patch (D43).
 - The rammer firms any bare earth except where a stone lies.
-- Paving is packed, not slotted (D51). A hammer splits a rough stone into several irregular slabs. A slab goes down on ready ground anywhere, at any angle, and slides flush to its neighbours. Sand fills narrow joints; a hole needs a small stone.
+- Paving is packed, not slotted (D51). At a movable mason's block (D52) a hammer splits a rough stone into several irregular slabs. A slab goes down on ready ground anywhere, at any angle, and slides flush to its neighbours. Sand fills narrow joints; a hole needs a small stone.
 
 The ground tells the player what it needs (D44). Colour is depth: brown topsoil, then a pale hard floor the spade cannot cut. Firmness is surface first: loose ground is very rough, firm ground very flat, and firm is a little darker as packed earth is (D49). A carried stone shows its outline, solid where it fits. Brown means dig; pale and lumpy means ram; flat means pave. A stroke or blow also finishes any small leftover patch beside it, so the player is not hunting for crumbs (D49).
 

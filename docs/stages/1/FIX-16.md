@@ -24,10 +24,15 @@ He then chose "D. Packed, sand fills joints" from the [shape mock](https://claud
 
 ### Slabs
 
-1. **Splitting replaces dressing.** The hammer (key 6, hold, own rhythm, no timing) splits a rough stone lying on the ground into flat slabs. The block comes apart in layers, so a slab has about the same outline as the stone it came from and is thin. Start with three or four slabs per stone, seeded, one coming free with each blow after the first.
+1. **Splitting replaces dressing, at a mason's block.** The director asked whether tools should move to workbenches ("Just have a ton of tools on the player feels bad") and chose "A mason's block, movable" (D52). The hammer leaves the tool keys; key 6 is removed.
+   - **The block** is a low, heavy stone block with the hammer resting on it, standing near the first outcrop at the start.
+   - **Use.** Carry a rough stone to the block and click on the block to set it there. With empty hands, aim at the loaded block and hold the button: the hands take up the hammer and strike on its own rhythm, no timing. Releasing puts the hammer back. No menu.
+   - **Result.** The stone comes apart in layers, so a slab has about the same outline as the stone it came from and is thin. Start with three or four slabs per stone, seeded, one sliding off beside the block with each blow after the first.
+   - **Moving it.** When nothing is on it, the block is lifted and carried like a stone, at a slower walk, and set down on any fairly level ground. The hammer travels with it.
+   - The ground tools (billhook, spade, rammer, pick) stay in the hands.
 2. **Every slab is its own irregular polygon.** Convex, five to seven sides, no two alike, about 0.45 to 0.75 m across, made by the rules from the seed. A rough stone's outline should match the slabs it will give, so what you mine looks like what you lay.
 3. **Same size everywhere.** A slab is the same size on the ground, in the hands and in the road. Nothing grows when laid. The 1.6 × 1.8 m pavers and their 18 cm snap are removed.
-4. **Small stones.** The hammer also splits a loose slab in two, roughly in half along the line the player faces, down to a smallest size of about 15 cm. This is how the player makes a stone for a hole.
+4. **Small stones.** A slab set on the block is split in two by the hammer, roughly in half across the line the player faces, down to a smallest size of about 15 cm. This is how the player makes a stone for a hole.
 5. Slabs are lifted, carried one at a time, thrown and stacked as stones are now. Their physical shape may be approximated if exact polygons are costly in physics; say what you chose. Placement and fit use the true polygon.
 
 ### Laying
@@ -60,11 +65,11 @@ Everything the earlier notes list. No change to digging, ramming, dirt, walking,
 
 By the director's instruction ([WORKFLOW](../../WORKFLOW.md)), whole-road runs are suspended: do not run or repair `npm run test:roads` or the whole-road automated player this round. Say which of them this change breaks.
 
-- `npm test`: a stone splits into the seeded number of slabs and their areas add up to the stone's; a slab cannot overlap another or pass the edge; it slides flush and never into overlap; a joint under the limit fills and one over it does not; a hole blocks progress and a fitted stone clears it; a slab splits in two and not below the smallest size; lumps under 15% press flat and larger ones refuse; exact replay holds.
+- `npm test`: a stone is split only on the block; a loaded block cannot be lifted and an empty one can; a stone splits into the seeded number of slabs and their areas add up to the stone's; a slab cannot overlap another or pass the edge; it slides flush and never into overlap; a joint under the limit fills and one over it does not; a hole blocks progress and a fitted stone clears it; a slab splits in two and not below the smallest size; lumps under 15% press flat and larger ones refuse; exact replay holds.
 - Build, doc check, rules boundary.
-- Real controls at 16:9 and 4:3, a short run of each basic action: clear, dig, ram, mine, split, carry, turn, lay, lift.
+- Real controls at 16:9 and 4:3, a short run of each basic action: clear, dig, ram, mine, load the block, split, move the block, carry, turn, lay, lift.
 - **A casual paving run**, not a careful sweep: prepare about three metres as a player would, then pave it. Report stones offered, refused and why, how many slabs it took, how many holes were left and how they were closed, and how long the paving took.
-- Screenshots: the paved patch from standing height and from above, beside the mock's first picture; a rough stone, its slabs, and a slab in the hands, for size; the outline before a slide; a joint filling; a hole; the lump case from the director's screenshot, before and after laying.
+- Screenshots: the paved patch from standing height and from above, beside the mock's first picture; a rough stone, its slabs, and a slab in the hands, for size; the block empty, loaded, mid-blow and carried; the outline before a slide; a joint filling; a hole; the lump case from the director's screenshot, before and after laying.
 
 ## Recording
 
