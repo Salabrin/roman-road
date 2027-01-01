@@ -13,15 +13,14 @@ import { stoneFace } from './masonry.ts'
 import { box, shape, taper } from './shapes.ts'
 
 export type Target = {
-  kind: 'paved' | 'boulder' | 'ground' | 'clump' | 'brush' | 'stump' | 'exposed' | 'loose' | 'open' | 'block' | 'sand'
+  kind: 'tablet'|'pole'|'poles'|'bundle'|'gate'|'paved' | 'boulder' | 'ground' | 'clump' | 'brush' | 'stump' | 'exposed' | 'loose' | 'open' | 'block' | 'sand'
   index: number
 }
 
-export function landscape(material:StandardMaterial){
+export function landscape(material:StandardMaterial,road:Road){
   const parts=[box('#87ad60',0,-0.75,t.length/2,500,0.25,500)]
-  for(const dir of [-1,1]) for(const side of [-1,1]) for(let i=0;i<3;i++){
-    const x=side*(4.1+i*3.8),z=(dir>0?t.length:0)+dir*(6+i)
-    const h=3+i%2
+  for(const {x,z,dir,h} of road.line.houses){
+    const side=Math.sign(x)
     parts.push(box('#ecc791',x,h/2,z,3.6,h,4),box('#ae5236',x,h+.33,z,4,.66,4.4),
       box('#684134',x,.96,z-dir*2,1.05,1.92,.06),box('#6b5041',x+side,h*.68,z-dir*2,.6,.75,.08))
   }

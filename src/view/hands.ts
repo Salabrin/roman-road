@@ -95,18 +95,23 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     right.setEnabled(!long)
     for (const part of [...sleeves, ...grips]) part.setEnabled(long)
     const bundle=road.armful.length
-    const held=bundle?-1-bundle:road.block.carried?-1:road.held
+    const poles=road.line.poles
+    const held=poles?-1000-poles:bundle?-1-bundle:road.block.carried?-1:road.held
     const slab=held!==null && road.slabs.get(held)
     const bearing=slab?angle+camera.rotation.y:0
-    const n=bundle?1:road.stack.length
+    const n=bundle||poles?1:road.stack.length
     const depth=slab ? 1.20+0.30*(n-1) : held===-1?1.73:1.5
     const bottom=slab?-0.375-(n-1)*0.157:-0.48
     if(last!==held){
       last=held
       for(const part of load) part.dispose()
       load.length=0
-      for(const id of bundle?[-2]:road.block.carried?[-1]:road.stack){
-        const mesh=id===-2?shape(material,...road.armful.flatMap((a,j)=>(a.roots?roots():foliage(a.kind,a.id)).map(v=>v.transform(Matrix.RotationZ(j%2?1.12:-1.12).multiply(Matrix.Translation(j%2?0.25:-0.25,-0.1,j*0.1)))))):
+      for(const id of poles?[-3]:bundle?[-2]:road.block.carried?[-1]:road.stack){
+        const mesh=id===-3?shape(material,...Array.from({length:poles},(_,i)=>{
+          const y=(i%4)*.056,z=Math.floor(i/4)*.06
+          return [box('#aa6d3d',0,y,z,1.65,.052,.05),box('#fff1c5',.76,y,z,.13,.055,.053),
+            box('#a73425',-.75,y,z,.15,.055,.053)]
+        }).flat()):id===-2?shape(material,...road.armful.flatMap((a,j)=>(a.roots?roots():foliage(a.kind,a.id)).map(v=>v.transform(Matrix.RotationZ(j%2?1.12:-1.12).multiply(Matrix.Translation(j%2?0.25:-0.25,-0.1,j*0.1)))))):
           id===-1?stoneMesh(material,...bench(road)):stoneMesh(material,stoneFace(road,id))
         if(bundle) mesh.scaling.setAll(0.52)
         mesh.parent=grip

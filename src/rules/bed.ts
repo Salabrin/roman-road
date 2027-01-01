@@ -9,7 +9,6 @@ export const apronRows = Math.round(t.apron/step)
 export const lastRow = t.along+2*apronRows
 export const xAt = (column: number) => (column-(stride-1)/2)*step
 export const zAt = (row: number) => (row-apronRows)*step
-export const inside = (p: Point) => Math.abs(p.x) <= t.width / 2 && p.z >= 0 && p.z <= t.length
 const clamp=(x:number, end:number)=>Math.max(0,Math.min(end,x))
 export const sample = (p: Point) => clamp(Math.round(p.z/step)+apronRows,lastRow)*stride +
   clamp(Math.round((p.x+extent)/step),stride-1)
@@ -22,17 +21,21 @@ export const cells = Array.from({ length: stride * (lastRow + 1) }, (_, i) => ({
 export const rows = 32
 export const span = step * rows
 export function makeGround(phase: number) {
-  const relief = cells.map(({ x, z }) => t.looseRelief *
+  const relief=new Float64Array(cells.length)
+  for(let i=0;i<cells.length;i++){
+    const {x,z}=cells[i]
+    relief[i]=t.looseRelief *
     (0.5 + 0.22 * Math.sin(11*x + 5*z + phase + Math.cos(8*z)) +
-      0.18 * Math.cos(14*z - 6*x - phase + Math.sin(7*x)) + 0.1 * Math.sin(887*x + 111*z*z)))
+      0.18 * Math.cos(14*z - 6*x - phase + Math.sin(7*x)) + 0.1 * Math.sin(887*x + 111*z*z))
+  }
   return {
+    chunks:new Uint32Array(lastRow/rows*(stride-1)/t.across),
     // Distance to the nearest impression edge, retained where another
     // blow overlaps it. Visual detail only, never tested for firmness.
-    chunks:new Uint32Array(lastRow/rows*(stride-1)/t.across),
     impression: new Float32Array(cells.length).fill(step*2),
     active: new Set<number>(), rim: new Float64Array(cells.length),
     packed:new Uint8Array(cells.length),clods:new Uint8Array(cells.length), skimmed:new Uint8Array(cells.length),
-    relief:Float64Array.from(relief), heights: new Float64Array(cells.length), depth: new Float64Array(cells.length),
+    relief, heights: new Float64Array(cells.length), depth: new Float64Array(cells.length),
     firmness: new Float64Array(cells.length), revisions: new Uint32Array(lastRow / rows),
   }
 }

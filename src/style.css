@@ -34,3 +34,13 @@ small { right: 14px; bottom: 12px; font-size: 12px; font-weight: 500; padding: 4
 @media (aspect-ratio < 1) {
   #wider { display: grid; inset: 0; background: #14272b; place-items: center; z-index: 3 }
 }
+
+#stretch { top:55%;left:50%;transform:translateX(-50%);padding:.25em .75em;background:#14272be8;border-radius:4px;color:#ffe998 }
+#stretch.invalid { background:#952918;color:#fff }
+.delivered > div { display:none }
+section { position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,88vw);padding:2em;background:#fff0cc;color:#39251a;box-shadow:0 7px 40px #14272b88;outline:2px solid #a66c3b;outline-offset:-10px;border-radius:6px }
+h1 { font: bold 2em Georgia,serif;margin:0 0 .7em;text-align:center;color:#853622 }
+dl { display:grid;grid-template-columns:1fr auto;gap:.7em;border-block:1px solid #b78b59;padding-block:1em }
+dd { text-align:right;font-variant-numeric:tabular-nums }
+button { width:100%;background:#853622;color:#fff4db;font:inherit;border:0;border-radius:4px;padding:.8em;cursor:pointer }
+button:hover { background:#622416 }

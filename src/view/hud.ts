@@ -39,7 +39,10 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   const held = road.held !== null || road.block.carried
   label(toolKey, String(tools.indexOf(tool) + 1))
   label(toolName, road.block.carried ? words.block : tool === 'hands' && held ? words.carried : words.tool[tool])
-  label(count, words.finished(total, t.length))
+  const l=road.line
+  if(l.poles)label(toolName,words.survey+' × '+l.poles)
+  label(count,l.accepted?words.finished(total,l.length)+'   ·   '+words.reward(l.coins):'')
+  count.hidden=!l.accepted
   label(look, fallback ? words.drag : words.look)
   look.hidden = locked
 
@@ -52,8 +55,9 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
       window.clearTimeout(timer)
       timer=window.setTimeout(()=>{teach.hidden=true},t.teachHammerMs)
     }
-  } else if (locked || total>0 || taught.size) teach.hidden=true
+  } else teach.hidden=true
   const kind = target?.kind
+  aim.hidden=kind==='tablet'
   const stone = kind === 'paved' || kind === 'loose'
   const carrying = tool === 'hands' && held
   const clear = kind === 'clump' && tool === 'billhook'
@@ -65,10 +69,14 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   const block = tool==='hands' && target?.kind==='block'
   const bundle=road.armful.length>0
   if(bundle) label(toolName,words.bundle)
-  const usable = tool!=='hands' || block || lift || carrying || bundle || kind==='brush' || kind==='stump'
+  const usable = tool!=='hands' || block || lift || carrying || bundle || kind==='brush' || kind==='stump' || kind==='pole' || kind==='bundle' || kind==='poles' || !!l.poles
   aim.classList.toggle('active', inReach && usable)
   let line = ''
   if (finished(road)) line = words.complete
+  else if(kind==='tablet')line=''
+  else if(kind==='poles'||kind==='bundle')line=l.accepted&&!l.poles?(tool==='hands'?words.takePoles:words.poles):''
+  else if(kind==='pole'&&tool==='hands'&&!l.poles)line=l.dug.has(target!.index)||l.dug.has(target!.index-1)?words.locked:words.remove
+  else if(l.poles)line=l.closed?words.place:''
   else if(bundle) line=words.discard
   else if (road.block.carried && inReach) line=words.place
   else if (carrying && !road.block.carried && !block && !offer && !add) line = nearFeet ? words.place : words.toss

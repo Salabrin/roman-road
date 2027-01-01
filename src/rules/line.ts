@@ -67,7 +67,8 @@ export function survey(r:Road,o:Survey){
   const l=r.line
   if(o.target==='accept'){
     if(l.accepted)return false
-    return l.accepted=true
+    l.accepted=true
+    return true
   }
   if(!l.accepted || r.block.carried || r.stack.length || r.armful.length)return false
   if(o.target==='leave'){

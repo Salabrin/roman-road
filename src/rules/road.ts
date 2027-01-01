@@ -277,7 +277,7 @@ export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
   const radius=ram?ramRadius:dig?digRadius:pick?t.pickRadius:t.sliceRadius
   const seed=nextSeed(road.biteSeed), bite=wedge(p,from,seed)
   const touches=(q:Point)=>dig?bite(q)>0:Math.hypot(p.x-q.x,p.z-q.z)<=radius
-  const near=(a:Point)=>Math.abs(a.z-p.z)<=t.cleanupReach+t.slabMax
+  const near=(a:Point)=>Math.abs(a.z-p.z)<=t.cleanupReach+t.slabMax && Math.abs(a.x-p.x)<=t.cleanupReach+t.slabMax
   const roots=road.plants.filter(a=>(a.cuts||a.stump)&&near(a))
   const rocks=road.buried.filter(near)
   const loose=road.loose.filter(near).map(s=>({s,has:footprint(s)}))

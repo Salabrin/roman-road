@@ -17,7 +17,7 @@ export function pixel(p:Point){
   return Math.min(rows-1,row(p.z))*cols+Math.min(cols-1,col(p.x))
 }
 export function sandAt(r:Road,p:Point){
-  return r.joints.grid[pixel(p)]>=2
+  return Math.abs(p.x)<=half && p.z>=t.walkStart && p.z<=t.length+t.walkPast && r.joints.grid[pixel(p)]>=2
 }
 
 // The polygons decide fit exactly. Only joint widths and the length

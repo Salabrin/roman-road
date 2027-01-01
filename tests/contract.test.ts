@@ -86,3 +86,34 @@ test('bank an open course, pay the closed fraction once and retain the high wate
   expect(r.line.coins).toBe(paid)
   expect(r.line.phase).toBe('work')
 })
+
+test('an open repair preserves other stretches and cannot cross a previous one',()=>{
+  const r=start(42)
+  take(r)
+  for(const [x,z] of [[0,6],[0,12],[0,19],[0,26]])expect(plant(r,x,z)).toBe(true)
+  apply(r,{tool:'hands',target:'leave',point:{x:0,z:5}})
+  r.plants=[];r.buried=[]
+  dig(r,0,23)
+  expect(pull(r,3)).toBe(false)
+  expect(pull(r,1)).toBe(true)
+  expect(r.line.stretches.map(s=>s.id)).toEqual([2,3])
+  expect(planned(r,{x:0,z:23})).toBe(true)
+  expect(plant(r,1,6)).toBe(true)
+  expect(pull(r,4)).toBe(false)
+  const loop=start(42)
+  take(loop)
+  for(const [x,z] of [[0,12],[3,15],[7,15],[10,12],[10,8],[7,5],[4,5]])expect(plant(loop,x,z)).toBe(true)
+  expect(plant(loop,-2,5)).toBe(false)
+})
+
+test('an edge stone can be exposed without excavating the far side',()=>{
+  const r=start(42)
+  take(r)
+  plant(r,0,6)
+  r.plants=[]
+  const rock={...r.buried[0],x:2.4,z:3}
+  r.buried=[rock]
+  for(const z of [2.7,3.3])for(const x of [2.05,2.38])for(let i=0;i<3;i++)dig(r,x,z)
+  expect(r.loose.some(s=>s.id===rock.id)).toBe(true)
+  expect(r.bed.depth[sample({x:2.48,z:3})]).toBe(0)
+})

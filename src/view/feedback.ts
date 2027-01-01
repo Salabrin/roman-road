@@ -4,7 +4,7 @@ import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { Road } from '../rules/road.ts'
 import { surfaceHeight } from './surface.ts'
 import { pavedAt, type fit } from '../rules/paving.ts'
-import { inside, sample } from '../rules/bed.ts'
+import { sample } from '../rules/bed.ts'
 import { tuning as t } from '../tuning.ts'
 import { box, shape } from './shapes.ts'
 
@@ -123,7 +123,7 @@ export function cues(plain: StandardMaterial, road: Road) {
     lastStep = at.clone()
     foot *= -1
     const x = at.x + foot*0.1*Math.cos(yaw), z = at.z - foot*0.1*Math.sin(yaw)
-    if (!inside({x,z}) || pavedAt(road,{x,z})) return
+    if (pavedAt(road,{x,z})) return
     const i = sample({x,z})
     if (road.bed.firmness[i] === 1) return
     const ink = road.bed.depth[i] === t.firmDepth ? '#ba975c' : '#60351e'

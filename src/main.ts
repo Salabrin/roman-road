@@ -1,3 +1,5 @@
+import {surveyView} from './view/survey.ts'
+import {planned} from './rules/line.ts'
 import { roughHeight } from './rules/polygon.ts'
 import { Engine } from '@babylonjs/core/Engines/engine'
 import { Scene } from '@babylonjs/core/scene'
@@ -15,7 +17,7 @@ import type { Order } from './rules/road.ts'
 import { tuning as t } from './tuning.ts'
 import { surface } from './view/surface.ts'
 import { fit, walkingSpeed, covered, pavedAt } from './rules/paving.ts'
-import { sample, inside, span } from './rules/bed.ts'
+import { sample, span } from './rules/bed.ts'
 import type { Point } from './rules/bed.ts'
 import { earth } from './view/work.ts'
 import { rockScale } from './rules/supply.ts'
@@ -33,7 +35,7 @@ const engine = new Engine(canvas, true)
 const scene = new Scene(engine)
 scene.clearColor = Color4.FromHexString('#a9d9edff')
 scene.skipPointerMovePicking = scene.skipPointerDownPicking = scene.skipPointerUpPicking = true
-const camera = new FreeCamera('eye', new Vector3(0, t.eye, -2.7), scene)
+const camera = new FreeCamera('eye', new Vector3(-3, t.eye, -3), scene)
 camera.minZ = 0.05
 camera.maxZ = 260
 camera.fov = 1.24
@@ -42,8 +44,10 @@ const light = new HemisphericLight('day', new Vector3(-0.4, 1, -0.35), scene)
 light.groundColor = new Color3(0.38, 0.42, 0.46)
 const material = new StandardMaterial('plain', scene)
 material.specularColor = Color3.Black()
-const road = start(t.seed)
-landscape(material)
+const seed=/^#site-\d+$/.test(location.hash)?Number(location.hash.slice(6))>>>0:t.seed
+const road = start(seed)
+landscape(material,road)
+const survey=surveyView(material,road,camera)
 const updateSurface = surface(scene,road)
 updateSurface()
 const ground = Array.from(road.bed.revisions, (_, i) => drawGround(material, road, i-Math.round(t.apron/span)))
@@ -105,7 +109,17 @@ function aim() {
   // triangles the default admits hits centimetres inside the trench.
   const ray = camera.getForwardRay(camera.maxZ)
   ray.epsilon = 1e-7
-  let hit=PickWithRay(scene,ray)
+  const surveying=!!road.line.poles
+  const pulling=tool==='hands' && !road.stack.length && !road.armful.length && !road.block.carried && !surveying
+  let hit=PickWithRay(scene,ray,m=>{
+    if(!m.isPickable||!m.isEnabled()||!m.isVisible)return false
+    const k=m.metadata?.kind
+    if(surveying&&!road.line.closed)return k==='ground'
+    if(k==='gate')return false
+    if(k==='tablet'&&road.line.accepted)return false
+    if(k==='pole'||k==='bundle'||k==='poles')return pulling||(!road.line.poles&&tool!=='hands'&&k==='poles')
+    return true
+  })
   if(tool==='pick' && hit?.pickedMesh?.metadata?.kind==='loose'){
     const beyond=PickWithRay(scene,ray,m=>m.isPickable && m.isEnabled() && m.isVisible && m.metadata?.kind!=='loose')
     if(beyond?.pickedMesh?.metadata?.kind==='boulder' && beyond.distance<=t.reach) hit=beyond
@@ -121,14 +135,14 @@ function aim() {
         if(tool==='spade') target={kind:'ground',index:0}
       }
     } else if (target.kind==='loose' && tool==='hands' && buriedLoose(road,target.index)) target=undefined
-    else if (target.kind==='ground' && !inside(point) && !(tool==='spade' && cover(road,point)>0)) target={kind:'open',index:0}
+    else if (target.kind==='ground' && !planned(road,point) && !cover(road,point)) target={kind:'open',index:0}
   }
   const distance = hit?.distance ?? Infinity
   const nearFeet = !!point && point.y < camera.position.y && distance <= t.reach &&
     Math.hypot(point.x - camera.position.x, point.z - camera.position.z) <= t.placeRadius
   const add=tool==='hands' && target?.kind==='loose' && distance<=t.reach && road.held!==null &&
     road.slabs.has(road.held) && road.slabs.has(target.index)
-  const offer = !add && target?.kind!=='block' && point && inside(point) && tool === 'hands' && road.held !== null && distance <= t.reach ? fit(road,point,angle) : undefined
+  const offer = !add && target?.kind!=='block' && point && planned(road,point) && tool === 'hands' && road.held !== null && distance <= t.reach ? fit(road,point,angle) : undefined
   return { add, offer, target, point, distance, inReach: distance <= t.reach, nearFeet,
     mesh: hit?.pickedMesh, position, normal: () => hit?.getNormal(true,false) ?? Vector3.Up() }
 }
@@ -157,6 +171,7 @@ function work(order: Order) {
     }
     return true
   }
+  if(order.tool==='hands' && (order.target==='plant'||order.target==='unplant'||order.target==='poles'||order.target==='leave'||order.target==='bundle'||order.target==='accept'))return true
   if (order.tool === 'hands') lastSwing = performance.now()
   if (order.tool === 'hands' && order.target === 'loose') {
     loose.get(order.id)?.dispose()
@@ -169,7 +184,7 @@ function work(order: Order) {
   } else if(order.tool==='hands') refresh(order.target==='pull'?road.plants[order.id].z:removed?.z)
   else if('point' in order && order.point) {
     const ids=new Set<number>()
-    for(const a of [...road.plants,...road.paving]) if(Math.abs(a.z-order.point.z)<1.5) ids.add(Math.floor(a.z/span))
+    for(const a of [...road.plants,...road.paving]) if(Math.abs(a.z-order.point.z)<1.5 && Math.abs(a.x-order.point.x)<1.5 && (order.tool==='billhook'||'vertices' in a||a.stump||order.tool==='rammer')) ids.add(Math.floor(a.z/span))
     for(const i of ids) refresh((i+0.5)*span)
   }
   return true
@@ -267,6 +282,7 @@ function reset() {
 }
 function select(index: number) {
   if (tools[index] === tool) return
+  if(road.line.poles)work({tool:'hands',target:'leave',point:camera.position})
   if(tool==='hands' && road.armful.length) work({tool,target:'discard',from:camera.position,point:camera.position})
   if(road.block.carried && !work({tool:'hands',target:'set',point:camera.position})) return
   if (tool==='hands' && road.held!==null) {
@@ -325,6 +341,15 @@ canvas.addEventListener('pointerdown', async e => {
   const hit = aim()
   const now = performance.now()
   const { target, point, inReach } = hit
+  if(target?.kind==='tablet'&&inReach){
+    if(work({tool:'hands',target:'accept'}))select(3)
+    return
+  }
+  if(tool==='hands' && road.line.poles){
+    if(point && inReach && !road.line.closed)work({tool,target:'plant',point})
+    else if(road.line.closed)work({tool,target:'leave',point:camera.position})
+    return
+  }
   if(tool==='hands' && road.armful.length){
     work({tool,target:'discard',from:camera.position,point:point??camera.position.add(camera.getForwardRay().direction.scale(t.brushCast))})
     return
@@ -370,6 +395,9 @@ canvas.addEventListener('pointerdown', async e => {
   if (!target || !inReach || !point) return
   const { kind, index } = target
   if (tool !== 'hands') return
+  if(kind==='poles')work({tool,target:'poles'})
+  if(kind==='bundle')work({tool,target:'bundle',id:index})
+  if(kind==='pole')work({tool,target:'unplant',id:index})
   if(kind==='brush') work({tool,target:'gather',point})
   if(kind==='stump') work({tool,target:'pull',id:index})
   if (kind === 'loose' || kind === 'paved') work({ tool, target: kind, id: index })
@@ -414,6 +442,13 @@ engine.runRenderLoop(() => {
   feedback.restore()
   advance(road, now - previous)
   previous = now
+  if(road.line.phase!=='work'){
+    feedback.update(now,undefined,undefined,undefined)
+    effects.animate(now)
+    survey.end()
+    scene.render()
+    return
+  }
   for (const stone of road.loose) moveLoose(loose.get(stone.id)!, stone)
   walk(dt / 1000)
   elevation+=(heightAt(road,camera.position)-elevation)*(1-Math.exp(-dt/t.eyeEaseMs))
@@ -432,6 +467,7 @@ engine.runRenderLoop(() => {
   drawSand(now)
   drawBlock(stroke?.tool==='hammer')
   const hit = aim()
+  survey.draw(hit.point,hit.inReach)
   const next=repeat(pressing,!!stroke,tool,road.block.load!==null)
   if(next==='charge' && hit.inReach && now>=road.ready.rammer) charge.press(now)
   if(next==='swing') begin(now,hit)
