@@ -6,8 +6,10 @@ import { Vector2 } from '@babylonjs/core/Maths/math.vector'
 import type { Scene } from '@babylonjs/core/scene'
 import { packedMap } from './packed.ts'
 import { clodMap } from './clods.ts'
-import { cells, rows, step, stride } from '../rules/bed.ts'
+import { cells, patch, rows, step, stride } from '../rules/bed.ts'
 import type { Road } from '../rules/road.ts'
+import { distance } from '../rules/polygon.ts'
+import { sandAt } from '../rules/joints.ts'
 import { pavedAt } from '../rules/paving.ts'
 import { columns, extent, apronRows, soilRows, ground, soilIndex } from '../rules/soil.ts'
 import { tuning as t } from '../tuning.ts'
@@ -39,7 +41,7 @@ export function surfaceHeight(road: Road, x: number, z: number) {
   const i=soilIndex({x,z})
   if (road.soil.depth[i]) return road.soil.base[i]+road.soil.depth[i]
   if (Math.abs(x)>t.width/2 || z<0 || z>t.length) return 0
-  if (pavedAt(road,{x,z})) return 0.04
+  if (pavedAt(road,{x,z}) || sandAt(road,{x,z})) return -t.firmDepth+t.bedRise
   const u = (x+t.width/2)/step, v = z/step
   const a = Math.floor(u), b = Math.floor(v)
   return height(road,a,b,weights(u-a),weights(v-b))
@@ -98,7 +100,8 @@ const fragmentSource = `
     grad/=pitch;
     vec3 normal=normalize(vec3(-grad.x,1.,-grad.y));
     float steep = smoothstep(.30,.88,length(grad));
-    float compact = field.b;
+    float compact = min(1.,field.b);
+    float shade = smoothstep(1.02,1.95,field.b);
     float h = field.r;
     // Noise follows the vertical cut too. Mip filtering keeps distant
     // grains from sparkling as the player walks.
@@ -142,7 +145,7 @@ const fragmentSource = `
     float rim=1.-smoothstep(.032,.055,field.a);
     float crease=1.-smoothstep(.009,.029,abs(field.a-.066));
     light+=firm*(.064*rim-.044*crease);
-    gl_FragColor=vec4(base*(light+textureLight),1.);
+    gl_FragColor=vec4(base*(light+textureLight)*(1.-.49*shade),1.);
   }`
 
 // Use the same spline and procedural grain for a sparse second surface.
@@ -302,10 +305,27 @@ export function surface(scene: Scene, road: Road) {
       return true
     }
   })
+  // Contact shade in recesses leaves exposed earth distinct from pale sand.
+  const shade=new Float32Array(cells.length)
+  let revision=0
   return () => {
     let dirty = false
     for (const refresh of strips) if (refresh()) dirty = true
-    if (dirty) soil.update(data)
+    if(revision!==road.joints.revision){
+      revision=road.joints.revision
+      shade.fill(0)
+      for(const slab of road.paving){
+        patch(slab,t.slabMax,t.slabMax,(i,p)=>{
+          const d=distance(slab.vertices,p)
+          shade[i]=Math.max(shade[i],1-d/0.22)
+        })
+      }
+      dirty=true
+    }
+    if (dirty) {
+      for(let i=0;i<cells.length;i++) data[4*i+2]=bed.firmness[i]+shade[i]*bed.firmness[i]
+      soil.update(data)
+    }
     overlay()
   }
 }

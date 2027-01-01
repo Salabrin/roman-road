@@ -62,36 +62,34 @@ export function cues(plain: StandardMaterial, road: Road) {
     bump = { mesh, start, lift: 0, tilt: mesh.rotation.z }
   }
 
-  // Two narrow ribbons with identical projected footprints. Depth testing
-  // against a steep cut must not make a valid solid line appear broken.
-  function outline(valid: boolean) {
-    const pieces = []
-    const color = valid ? '#29e4a0' : '#fa683b'
-    const n = 48
-    for (let i = 0; i < n; i++) if (valid || i % 6 < 4) {
-      const u = (i + 0.5) / n - 0.5
-      for (const side of [-1, 1]) {
-        pieces.push(box(color, u*t.paverWidth, 0, side*t.paverLength/2, t.paverWidth/n, 0.012, 0.043))
-        pieces.push(box(color, side*t.paverWidth/2, 0, u*t.paverLength, 0.043, 0.012, t.paverLength/n))
+  // Project one ribbon along each edge of the exact post-slide outline.
+  function outline(valid:boolean){
+    const n=16
+    const color=valid?'#29e4a0':'#fa683b'
+    const lines:Mesh[]=[]
+    return (where?:ReturnType<typeof fit>)=>{
+      const v=where?.vertices??[]
+      while(lines.length<v.length){
+        const line=shape(plain,...Array.from({length:n},(_,i)=>
+          box(color,(i+0.5)/n,0,0,(valid?1.04:0.6)/n,0.012,0.02)))
+        line.renderingGroupId=1
+        line.metadata=line.getVerticesData('position')!
+        line.setVerticesData('position',new Float32Array(line.metadata.length),true)
+        lines.push(line)
       }
-    }
-    const mesh = shape(plain, ...pieces)
-    mesh.renderingGroupId = 1
-    const offsets = mesh.getVerticesData('position')!
-    const xyz = new Float32Array(offsets.length)
-    mesh.setVerticesData('position', xyz, true)
-    return (where?: ReturnType<typeof fit>) => {
-      mesh.setEnabled(!!where)
-      if (!where) return
-      for (let i=0;i<xyz.length;i+=3) {
-        const x = xyz[i] = where.x + offsets[i], z = xyz[i+2] = where.z + offsets[i+2]
-        // Sample inside the footprint, even when the stroke straddles
-        // the lip of the excavated road at a flush edge.
-        const sx = where.x + Math.max(-t.paverWidth/2+0.001,Math.min(t.paverWidth/2-0.001,offsets[i]))
-        const sz = where.z + Math.max(-t.paverLength/2+0.001,Math.min(t.paverLength/2-0.001,offsets[i+2]))
-        xyz[i+1] = surfaceHeight(road,sx,sz) + 0.03 + offsets[i+1]
-      }
-      mesh.updateVerticesData('position',xyz,true)
+      lines.forEach((line,k)=>{
+        line.setEnabled(k<v.length)
+        if(k>=v.length) return
+        const a=v[k],b=v[(k+1)%v.length],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz)
+        const local=line.metadata,xyz=line.getVerticesData('position')!
+        for(let i=0;i<xyz.length;i+=3){
+          const x=a.x+dx*local[i],z=a.z+dz*local[i]
+          xyz[i]=x-dz*local[i+2]/len
+          xyz[i+2]=z+dx*local[i+2]/len
+          xyz[i+1]=surfaceHeight(road,x,z)+0.025+local[i+1]
+        }
+        line.updateVerticesData('position',xyz,true)
+      })
     }
   }
   const solid = outline(true), dashed = outline(false)
@@ -158,7 +156,7 @@ export function cues(plain: StandardMaterial, road: Road) {
     }
     if (last !== focus) {
       if (last) tint(last, 0)
-      if (focus) tint(focus, focus.metadata?.kind === 'boulder' ? 0.34 : focus.metadata?.kind === 'loose' ? 0.21 : 0.72)
+      if (focus) tint(focus, focus.metadata?.kind === 'boulder' ? 0.34 : focus.metadata?.kind === 'block' ? 0.09 : focus.metadata?.kind === 'loose' || focus.metadata?.kind === 'paved' ? 0.13 : 0.72)
       last = focus
     }
     mark.setEnabled(!!point)

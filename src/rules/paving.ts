@@ -41,26 +41,34 @@ function refusal(r:Road,v:Point[],neighbours:Laid[],blockers:Point[]){
   if(neighbours.some(s=>overlap(v,s.vertices))) return 'overlap'
   if(!r.block.carried && overlap(v,blockCorners(r))) return 'block'
   if(r.plants.some(a=>a.cuts && Math.abs(a.z-v[0].z)<2 && distance(v,a)<=a.size*t.rootRadius)) return 'plant'
-  if(r.loose.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,projectLoose(s))) ||
+  if(r.loose.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,projectLoose(s,r.slabs.get(s.id)?.vertices))) ||
     r.buried.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,at(box(t.stoneWidth,t.stoneLength),s,0)))) return 'stone'
   const {ready,total,high,shallow}=readiness(r,v,blockers)
   if(!total || high || ready<total*t.readyShare) return shallow?'shallow':'loose'
 }
 
-// Hull of the projected box used by loose-body and soil rules.
-function projectLoose(s:Loose){
+// Project both caps and take their convex hull. A corner cut away by
+// the hammer must leave room for a neighbour, even while the slab tips.
+function projectLoose(s:Loose,outline=box(s.width,s.length)){
   const {x,y,z,w}=s.rotation
-  const axes=[[(0.5-y*y-z*z)*s.width,(x*z-w*y)*s.width],
-    [(x*y-w*z)*s.height,(y*z+w*x)*s.height],[(x*z+w*y)*s.length,(0.5-x*x-y*y)*s.length]]
-    .filter(([a,b])=>Math.hypot(a,b)>eps).map(([a,b])=>b<0?[-a,-b]:[a,b])
-    .sort(([a,b],[c,d])=>Math.atan2(b,a)-Math.atan2(d,c))
-  const p={x:s.x,z:s.z}
-  for(const [a,b] of axes){p.x-=a;p.z-=b}
-  return [1,-1].flatMap(sign=>axes.map(([a,b])=>{
-    p.x+=2*sign*a
-    p.z+=2*sign*b
-    return {...p}
-  }))
+  const points=[-s.height/2,s.height/2].flatMap(h=>outline.map(p=>({
+    x:s.x+(1-2*y*y-2*z*z)*p.x+2*(x*y-w*z)*h+2*(x*z+w*y)*p.z,
+    z:s.z+2*(x*z-w*y)*p.x+2*(y*z+w*x)*h+(1-2*x*x-2*y*y)*p.z
+  }))).sort((a,b)=>a.x-b.x||a.z-b.z)
+  function chain(v:Point[]){
+    const side:Point[]=[]
+    for(const p of v){
+      while(side.length>=2){
+        const a=side.at(-2)!,b=side.at(-1)!
+        if(dot(turn(sub(b,a)),sub(p,b))>1e-12) break
+        side.pop()
+      }
+      side.push(p)
+    }
+    side.pop()
+    return side
+  }
+  return [...chain(points),...chain(points.reverse())]
 }
 
 // Align two directed edges, then slide along their common tangent.
@@ -98,7 +106,20 @@ export function fit(r:Road,aim:Point,angle=0){
   choices.sort((a,b)=>a.score-b.score)
   for(const c of choices){
     const snapped=check(c.p,c.angle)
-    if(!snapped.reason) return snapped
+    if(!snapped.reason){
+      // Take up slack along this joint too when a second side is close.
+      for(let d=t.sandPitch;d<=t.sandLimit;d+=t.sandPitch){
+        for(const step of [-d,d]){
+          if(step<c.lo || step>c.hi) continue
+          const v=at(outline,shift(c.p,c.dir,step),c.angle)
+          if(v.every(inside) && !neighbours.some(s=>overlap(v,s.vertices))) continue
+          const gap=Math.sign(step)*Math.max(0,d-t.joint)
+          const corner=check(shift(c.p,c.dir,gap),c.angle)
+          return corner.reason?snapped:corner
+        }
+      }
+      return snapped
+    }
     // A second face may obstruct a direct approach to a corner. Keep
     // the first edge flush and find the closest clear point along it.
     if(snapped.reason!=='overlap' && snapped.reason!=='edge') continue

@@ -44,40 +44,39 @@ export function crumb(hex: string) {
   return part(data,hex,0,0,0,0,0)
 }
 
-// Three courses of facets around a split block. Keep the same flaw
-// pattern as the mason cuts back the high spots and squares the sides.
-export function block(id:number,progress:number,width:number,height:number,depth:number) {
-  const raw=1-progress
-  const corners=[[-0.91,-1],[0.91,-1],[1,-0.91],[1,0.91],[0.91,1],[-0.91,1],[-1,0.91],[-1,-0.91]]
-  const rings=[0,1,2,3].map(layer=>corners.map(([x,z],i)=>{
-    const a=i*0.7854-2.7489
+// The same rings are used in the hand, on the ground and on the road.
+export function block(id:number,vertices:{x:number,z:number}[],height:number,raw=false) {
+  const rings=[0,1,2,3].map(layer=>vertices.map(({x,z},i)=>{
     const flaw=Math.sin(17*i+6.5*id+4*layer)
-    const r=[0.79,1,0.86,0.59][layer]*(1+0.14*flaw)
-    const u=x*progress+raw*(r*Math.cos(a)+0.09*(layer-1))
-    const v=z*progress+raw*(r*Math.sin(a)-0.09*(layer-1))
-    const y=[-1,-0.74+raw*(0.53+0.16*flaw),0.8+raw*(-0.44+0.27*flaw),1-raw*(0.18+0.18*flaw)][layer]
-    return [u*width/2,y*height/2,v*depth/2]
+    const r=raw?[0.82,1,0.92+0.05*flaw,0.65][layer]:[0.96,1,1,0.957][layer]
+    const y=raw?[-1,-0.62+0.19*flaw,0.56+0.23*flaw,0.95+0.05*flaw][layer]:[-1,-0.83,0.82,1][layer]
+    return [x*r,y*height/2,z*r]
   }))
-  const positions:number[]=[], indices:number[]=[]
-  function face(a:number[],b:number[],c:number[]) {
+  const positions:number[]=[], indices:number[]=[],colors:number[]=[]
+  const tone=Color3.FromHexString(raw?rockColor(id):['#aaa59d','#99968f','#bdb6a6','#8d8981','#a49f97','#b1aba1','#958f88'][id%7])
+  function face(a:number[],b:number[],c:number[],value:number) {
     const n=positions.length/3
     positions.push(...a,...b,...c)
     indices.push(n,n+1,n+2)
+    for(let i=0;i<3;i++) colors.push(tone.r*value,tone.g*value,tone.b*value,1)
   }
-  for(let i=0;i<8;i++){
-    const j=(i+1)%8
+  for(let i=0;i<vertices.length;i++){
+    const j=(i+1)%vertices.length
     for(let k=0;k<3;k++){
       const lo=rings[k], hi=rings[k+1]
-      face(lo[i],lo[j],hi[j])
-      face(lo[i],hi[j],hi[i])
+      const value=raw?1:k===2?0.76:0.66
+      face(lo[i],lo[j],hi[j],value)
+      face(lo[i],hi[j],hi[i],value)
     }
-    face([0,-height/2,0],rings[0][j],rings[0][i])
-    face([0,height/2,0],rings[3][i],rings[3][j])
+    face([0,-height/2,0],rings[0][j],rings[0][i],0.7)
+    face([0,height/2,0],rings[3][i],rings[3][j],1)
   }
   const data=new VertexData()
   data.positions=positions
   data.indices=indices
+  data.uvs=new Float32Array(positions.length/3*2)
+  data.colors=colors
   data.normals=[]
   VertexData.ComputeNormals(positions,indices,data.normals)
-  return part(data,rockColor(id),0,0,0,0,0)
+  return data
 }

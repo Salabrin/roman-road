@@ -1,13 +1,11 @@
-import type { Tool } from './content.ts'
-
 export const words = {
   title: 'Roman Road',
-  stamp: 'Stage 1 · 16',
-  tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick', hammer: 'Hammer' },
+  stamp: 'Stage 1 · 17',
+  tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   carried: 'Hands · Stone',
   finished: (count: number, total: number) => `${Number(count.toFixed(1))} / ${total} m`,
-  look: 'Click to look   ·   WASD to walk   ·   1–6 or wheel for tools',
-  drag: 'Hold right mouse to look   ·   WASD to walk   ·   1–6 or wheel for tools',
+  look: 'Click to look   ·   WASD to walk   ·   1–5 or wheel for tools',
+  drag: 'Hold right mouse to look   ·   WASD to walk   ·   1–5 or wheel for tools',
   mine: 'Hold to mine',
   pick: '5  ·  Pick',
   clear: 'Clear  ·  Click a brush clump',
@@ -17,7 +15,9 @@ export const words = {
   dig: 'Dig  ·  Hold to dig',
   toss: 'Click to toss  ·  Look down to set down',
   place: 'Click to set down',
-  dress: 'Press 6 for the hammer, then aim at the stone and hold to dress it.',
+  block: 'Hands · Mason’s block',
+  split: 'Set a stone on the mason’s block by the outcrop, then hold to split.',
+  turn: 'Turn a slab with Q and E or the wheel. Split it again for a smaller piece.',
   teach: 'Brown means dig, rough means ram, flat means pave.',
   wider: 'Make the window wider.',
   complete: 'The road is finished.',

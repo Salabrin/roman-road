@@ -72,17 +72,27 @@ function stream(seed:number,id:number){
   return ()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296)
 }
 
-// Offset the four primary faces and shear off one to three corners.
-// Layers share fracture directions but each has its own edge lengths.
+// Unequal chords of an ellipse stay convex even for short fracture faces.
+// Each parent has its own aspect and grain direction.
 export function rough(seed:number,id:number){
   const rand=stream(seed,id)
-  const corners=box(0.52+0.09*rand(),0.53+0.11*rand()).map(p=>({
-    x:p.x*(0.88+0.19*rand()),z:p.z*(0.88+0.19*rand())}))
-  const count=1+Math.floor(rand()*3),first=Math.floor(rand()*4)
-  const v=corners.flatMap((p,i)=>{
-    if((i-first+4)%4>=count) return [p]
-    return [3,1].map(k=>shift(p,sub(corners[(i+k)%4],p),0.13+0.27*rand()))
-  })
+  const count=5+Math.floor(rand()*3),angle=Math.PI*rand()
+  const a=(t.slabMin+(t.slabMax-t.slabMin)*(0.35+0.65*rand()))/2,b=a*(0.8+0.24*rand())
+  // Some fractures follow two long crossing planes. Clip one to three
+  // of their corners, retaining broad faces that can mate with an edge.
+  const angular=()=>{
+    const corners=box(a*1.74,b*1.77).map(p=>({
+      x:p.x*(0.84+0.31*rand()),z:p.z*(0.84+0.31*rand())}))
+    const first=Math.floor(rand()*4)
+    return corners.flatMap((p,i)=>{
+      if((i-first+4)%4>=count-4) return [p]
+      return [3,1].map(k=>shift(p,sub(corners[(i+k)%4],p),0.17+0.26*rand()))
+    })
+  }
+  const v=id%2===0?angular():at(Array.from({length:count},(_,i)=>{
+    const phase=(i+0.45*(rand()-0.5))*Math.PI*2/count
+    return {x:a*Math.cos(phase),z:b*Math.sin(phase)}
+  }),{x:0,z:0},angle)
   const diameter=Math.max(...v.flatMap(a=>v.map(b=>mag(sub(a,b)))))
   const scale=Math.max((t.slabMin+0.012)/diameter,Math.min(1,(t.slabMax-0.008)/diameter))
   return center(v.map(p=>({x:p.x*scale,z:p.z*scale})))

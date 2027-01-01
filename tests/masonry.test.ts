@@ -170,3 +170,25 @@ test('thin slabs settle in a stack, can be lifted and tossed without changing si
   expect(r.loose.at(-1)!.z).toBeGreaterThan(4)
   expect(r.slabs.get(last.id)).toEqual(parts.at(-1))
 })
+
+test('a cut-away corner is free even inside the box around a loose slab',()=>{
+  const r=ready()
+  r.slabs.set(701,{vertices:[{x:-0.3,z:-0.3},{x:0.3,z:-0.3},{x:0.3,z:0.3}],height:0.1})
+  r.physics.putDown(701,{x:0,z:2},-t.firmDepth)
+  offer(r,702,box(0.15,0.15))
+  expect(fit(r,{x:0,z:2}).reason).toBe('stone')
+  expect(fit(r,{x:-0.18,z:2.18}).reason).toBeUndefined()
+})
+
+test('flush joints close at both ends and reopen on lifting',()=>{
+  for(const sign of [-1,1]){
+    const r=ready()
+    offer(r,999)
+    const p={x:2.1,z:sign<0?0.32:t.length-0.32}
+    const q={x:2.39,z:sign<0?0.01:t.length-0.01}
+    yes(r,{tool:'hands',target:'pave',point:p})
+    expect(sandAt(r,q)).toBe(true)
+    yes(r,{tool:'hands',target:'paved',id:999})
+    expect(sandAt(r,q)).toBe(false)
+  }
+})

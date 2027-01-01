@@ -13,7 +13,8 @@ const aim = element('#aim')
 
 const meter = element('#meter'), green = element('#meter i'), marker = element('#meter b')
 const teach = element('#teach')
-let taughtHammer=false
+const taught=new Set<string>()
+let timer=0
 teach.textContent = words.teach
 window.addEventListener('pointerdown', () => { teach.hidden = true }, { once: true })
 element('#wider').textContent = words.wider
@@ -34,19 +35,23 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
     marker.style.left = Math.min(1, holding / t.meterMs) * 100 + '%'
   }
   const total = pavedLength(road)
-  const held = road.held !== null
+  const held = road.held !== null || road.block.carried
   label(toolKey, String(tools.indexOf(tool) + 1))
-  label(toolName, tool === 'hands' && held ? words.carried : words.tool[tool])
+  label(toolName, road.block.carried ? words.block : tool === 'hands' && held ? words.carried : words.tool[tool])
   label(count, words.finished(total, t.length))
   label(look, fallback ? words.drag : words.look)
   look.hidden = locked
 
-  if (!taughtHammer && road.held!==null && road.physics.blows(road.held)<t.dressBlows) {
-    taughtHammer=true
-    label(teach,words.dress)
-    teach.hidden=false
-    window.setTimeout(()=>{teach.hidden=true},t.teachHammerMs)
-  } else if (taughtHammer ? !held : locked || total>0) teach.hidden=true
+  if (road.held!==null) {
+    const line=road.slabs.has(road.held)?words.turn:words.split
+    if(!taught.has(line)){
+      taught.add(line)
+      label(teach,line)
+      teach.hidden=false
+      window.clearTimeout(timer)
+      timer=window.setTimeout(()=>{teach.hidden=true},t.teachHammerMs)
+    }
+  } else if (locked || total>0 || taught.size) teach.hidden=true
   const kind = target?.kind
   const stone = kind === 'paved' || kind === 'loose'
   const carrying = tool === 'hands' && held
@@ -55,12 +60,13 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   const dig = tool === 'spade' && (kind === 'ground' || kind === 'exposed')
   const ram = tool === 'rammer' && kind === 'ground'
   const mine = tool === 'pick' && kind === 'boulder'
-  const dress = tool==='hammer' && target?.kind==='loose' && road.physics.canDress(target.index)
-  const usable = dress || clear || lift || dig || ram || mine || carrying
+  const block = tool==='hands' && target?.kind==='block'
+  const usable = block || clear || lift || dig || ram || mine || carrying
   aim.classList.toggle('active', inReach && usable)
   let line = ''
   if (finished(road)) line = words.complete
-  else if (carrying && !offer) line = nearFeet ? words.place : words.toss
+  else if (road.block.carried && inReach) line=words.place
+  else if (carrying && !road.block.carried && !block && !offer) line = nearFeet ? words.place : words.toss
   else if (inReach && target) {
     if (lift) line = words.lift
     else if (clear) line = road.plants[target.index].cuts > 1 ? words.large : words.clear
@@ -70,6 +76,6 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   }
   hint.hidden = !line
   label(hint, line)
-  return { highlight: inReach && (kind === 'boulder' || kind === 'exposed' || (!held && stone) || kind === 'clump'),
+  return { highlight: inReach && (block || kind === 'boulder' || kind === 'exposed' || (!held && stone) || kind === 'clump'),
     mark: inReach && (dig || ram), ready: inReach && (usable || carrying) }
 }

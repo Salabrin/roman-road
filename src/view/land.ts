@@ -6,10 +6,11 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
 import { span } from '../rules/bed.ts'
 import { type Road } from '../rules/road.ts'
-import { block, box, shape, taper, rockColor } from './shapes.ts'
+import { stoneFace } from './masonry.ts'
+import { box, shape, taper } from './shapes.ts'
 
 export type Target = {
-  kind: 'paved' | 'boulder' | 'ground' | 'clump' | 'exposed' | 'loose' | 'open'
+  kind: 'paved' | 'boulder' | 'ground' | 'clump' | 'exposed' | 'loose' | 'open' | 'block' | 'sand'
   index: number
 }
 
@@ -53,15 +54,8 @@ export function landscape(material: StandardMaterial) {
   terrain.metadata = { kind: 'open', index: 0 } satisfies Target
 }
 
-export function drawLoose(material: StandardMaterial, stone: Road['loose'][number], blows:number) {
-  const progress=blows/t.dressBlows
-  const trimmed=blows===t.dressBlows ? 0 : stone.height*0.4*progress
-  const face=block(stone.id,progress,t.stoneWidth,stone.height-trimmed,t.stoneLength)
-  // Trim from the exposed side while the rough collision shape remains.
-  const {x,z}=stone.rotation
-  const sign=1-2*(x*x+z*z)<0 ? 1 : -1
-  for(let i=1;i<face.positions!.length;i+=3) face.positions![i]+=sign*trimmed/2
-  const mesh=shape(material,face)
+export function drawLoose(material: StandardMaterial, stone: Road['loose'][number], road:Road) {
+  const mesh=shape(material,stoneFace(road,stone.id))
   mesh.rotationQuaternion = Quaternion.Identity()
   moveLoose(mesh, stone)
   mesh.metadata = { kind: 'loose', index: stone.id } satisfies Target
@@ -102,16 +96,14 @@ export function drawGround(material: StandardMaterial, road: Road, id: number) {
     if (a.size === t.plants[2].size && a.cuts === 1) plant.scaling.y *= 0.53
   })
   for (const s of road.buried) if (here(s)) {
-    const rock = add(shape(material, block(s.id,0,
-      t.stoneWidth, t.stoneHeight, t.stoneLength)), 'exposed', s.id, s.x, s.z)
+    const rock = add(shape(material, stoneFace(road,s.id)), 'exposed', s.id, s.x, s.z)
     rock.position.y = s.y
     rock.rotation.z = s.tilt
   }
   for (const s of road.paving) if (here(s)) {
-    add(shape(material,
-      box('#62616a', 0, -t.firmDepth / 2, 0, t.paverWidth, t.firmDepth + 0.05, t.paverLength),
-      box(rockColor(s.id), 0, 0.02, 0, t.paverWidth - 0.035, 0.04, t.paverLength - 0.035)
-    ), 'paved', s.id, s.x, s.z)
+    const mesh=add(shape(material,stoneFace(road,s.id)), 'paved', s.id, s.x, s.z)
+    mesh.rotation.y=-s.angle
+    mesh.position.y=-t.firmDepth+t.bedRise-road.slabs.get(s.id)!.height/2
   }
   return meshes
 }

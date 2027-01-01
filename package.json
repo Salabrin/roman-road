@@ -9,7 +9,7 @@
     "test": "vitest run --exclude tests/roads.test.ts",
     "test:roads": "vitest run tests/roads.test.ts",
     "bot": "node scripts/stretch.ts",
-    "check:view": "node scripts/check-view.mjs"
+    "check:view": "node scripts/check-paving.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.40.0",

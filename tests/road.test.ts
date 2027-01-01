@@ -245,8 +245,7 @@ test('pick rhythm, depletion and exact replay of ordinary loose stones', () => {
     }
     expect(road.boulders.includes(b)).toBe(false)
     expect(apply(road, mine(b.first, ms))).toBe(false)
-    // A completely mined outcrop now makes a much larger pile.
-    advance(road, 20000)
+    advance(road, 4000)
     const loose = structuredClone(road.loose)
     expect(loose.every(s => s.sleeping)).toBe(true)
     play(road, [take(loose[0].id), drop(3.2, -1)])
