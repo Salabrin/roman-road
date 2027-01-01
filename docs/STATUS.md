@@ -12,12 +12,12 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 17 ·
 
 ## Next
 
-- The director plays build 17 and gives notes.
+- [Fix round 17](stages/1/FIX-17.md) goes to the builder: paving level with the ground, slabs carried in a stack, slabs trimmed to fit, varied slab shapes, clearer plants (D53). Then the planner reviews and updates the play link.
 - Stage 2 is "A contract and a line" (D39); its note is written after the stage 1 verdict.
 
 ## Waiting on the director
 
-1. Play the road and judge whether the ground now feels dug, whether the jobs feel different and whether the work stays satisfying.
+1. Give the fix round 17 prompt to the builder. After the new build, play the road and judge whether the ground now feels dug, whether the jobs feel different and whether the work stays satisfying.
 2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
 
 Open design questions, none blocking stage 1:
