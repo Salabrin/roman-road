@@ -81,13 +81,29 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
     flights.push({ start, duration: t.dustMs, bits, update(p) {
       bits.forEach((bit, i) => {
         const angle = 2 * Math.PI * i / bits.length
-        const r = (mining ? 0.16 : t.ramWidth * (hard ? 0.8 : 0.57)) + t.dustRadius * strength * p * (0.75 + 0.22 * Math.sin(i * 5))
+        const r = (mining ? 0.02 : t.ramWidth * (hard ? 0.8 : 0.57)) + t.dustRadius * strength * p * (0.75 + 0.22 * Math.sin(i * 5))
         const y = mining && i % 2 ? 1.2 * p - 1.7 * p * p : t.dustSize + p * t.dustHeight * strength
         bit.position.set(at.x + r * Math.cos(angle), at.y + y, at.z + r * Math.sin(angle))
         bit.rotation.z = i + p
         bit.scaling.setAll((1 - p) * (1 + 0.35 * Math.cos(i)))
       })
     } })
+  }
+  function chips(start:number,at:Vector3,normal:Vector3){
+    dust(start,at,false,true)
+    const bits=Array.from({length:11},(_,i)=>shape(material,
+      taper(i%3 ? '#c4c3bc':'#696876',0,0,0,0.087,0.015,0.13,0,4)))
+    flights.push({start,duration:t.chipMs,bits,update(p){
+      bits.forEach((bit,i)=>{
+        const angle=i*2.4
+        const v=new Vector3(Math.cos(angle),0.32+(i%5)*0.19,Math.sin(angle))
+        v.addInPlace(normal.scale(0.56+Math.abs(Vector3.Dot(normal,v))))
+        bit.position.copyFrom(at).addInPlace(v.scale(p*0.49))
+        bit.position.y-=p*p*0.65
+        bit.rotation.set(i+p*8,angle,p*12)
+        bit.scaling.setAll((1-p*p)*(0.51+0.21*(i%4)))
+      })
+    }})
   }
   function puff(start:number,at:Point,dig:boolean){
     const y=surfaceHeight(road,at.x,at.z)
@@ -118,5 +134,5 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
       flights.splice(i, 1)
     }
   }
-  return { scatter, dust, puff, animate }
+  return { chips, scatter, dust, puff, animate }
 }

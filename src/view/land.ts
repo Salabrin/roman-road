@@ -1,12 +1,12 @@
 import { rockScale } from '../rules/supply.ts'
 import type { Boulder } from '../rules/supply.ts'
-import { Quaternion } from '@babylonjs/core/Maths/math.vector'
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { tuning as t } from '../tuning.ts'
 import { span } from '../rules/bed.ts'
 import { type Road } from '../rules/road.ts'
-import { box, shape, taper, rockColor } from './shapes.ts'
+import { block, box, shape, taper, rockColor } from './shapes.ts'
 
 export type Target = {
   kind: 'paved' | 'boulder' | 'ground' | 'clump' | 'exposed' | 'loose' | 'open'
@@ -53,9 +53,15 @@ export function landscape(material: StandardMaterial) {
   terrain.metadata = { kind: 'open', index: 0 } satisfies Target
 }
 
-export function drawLoose(material: StandardMaterial, stone: Road['loose'][number]) {
-  const mesh = shape(material, box(rockColor(stone.id), 0, 0, 0,
-    t.stoneWidth, t.stoneHeight, t.stoneLength))
+export function drawLoose(material: StandardMaterial, stone: Road['loose'][number], blows:number) {
+  const progress=blows/t.dressBlows
+  const trimmed=blows===t.dressBlows ? 0 : stone.height*0.4*progress
+  const face=block(stone.id,progress,t.stoneWidth,stone.height-trimmed,t.stoneLength)
+  // Trim from the exposed side while the rough collision shape remains.
+  const {x,z}=stone.rotation
+  const sign=1-2*(x*x+z*z)<0 ? 1 : -1
+  for(let i=1;i<face.positions!.length;i+=3) face.positions![i]+=sign*trimmed/2
+  const mesh=shape(material,face)
   mesh.rotationQuaternion = Quaternion.Identity()
   moveLoose(mesh, stone)
   mesh.metadata = { kind: 'loose', index: stone.id } satisfies Target
@@ -96,7 +102,7 @@ export function drawGround(material: StandardMaterial, road: Road, id: number) {
     if (a.size === t.plants[2].size && a.cuts === 1) plant.scaling.y *= 0.53
   })
   for (const s of road.buried) if (here(s)) {
-    const rock = add(shape(material, box(rockColor(s.id), 0, 0, 0,
+    const rock = add(shape(material, block(s.id,0,
       t.stoneWidth, t.stoneHeight, t.stoneLength)), 'exposed', s.id, s.x, s.z)
     rock.position.y = s.y
     rock.rotation.z = s.tilt
@@ -130,16 +136,6 @@ export function drawRock(material: StandardMaterial, b: Boulder) {
       xyz[i + 2] += Math.sin(fraction * Math.PI) * (0.09 * Math.cos(b.first) + 0.10 * xyz[i])
     }
   }
-  // Deepen a jagged fissure across the top and down both faces.
-  if (b.hits) {
-    const width = 0.035 * b.hits
-    parts.push(box('#443835', 0, h * 0.91, 0, width, 0.2 * h, 1.18 * r, 0.3))
-    for (const side of [-1, 1]) {
-      parts.push(box('#514544', side * 0.68 * r, h * 0.82, 0.04, r * 0.37, h * 0.25, width, 0.22))
-      parts.push(box('#514544', 0.02, h * 0.82, side * 0.68 * r, width, h * 0.25, r * 0.37, -0.47))
-      if (b.hits > 1) parts.push(box('#463b34', 0, h * 0.62, side * 0.84 * r, width, h * 0.28, r * 0.2, 0.39))
-    }
-  }
   const mesh = shape(material, ...parts)
   mesh.scaling.setAll(rockScale(b))
   mesh.position.set(b.x, 0, b.z)
@@ -147,4 +143,31 @@ export function drawRock(material: StandardMaterial, b: Boulder) {
   mesh.isPickable = true
   mesh.computeWorldMatrix(true)
   return mesh
+}
+
+// Anchor each cut in the rock's own coordinates, so old fractures
+// recede with the face when the next block separates.
+export function scar(material:StandardMaterial,rock:Mesh,at:Vector3,normal:Vector3) {
+  const spot=Vector3.TransformCoordinates(at,rock.getWorldMatrix().clone().invert())
+  const scars=rock.getChildMeshes()
+  const old=scars.find(m=>Vector3.Distance(m.position,spot)<0.26)
+  const hits=(old?.metadata?.hits??0)+1
+  if(old) spot.copyFrom(old.position)
+  old?.dispose()
+  const n=Math.min(hits,10)
+  const parts=[box('#342e30',0,0,0,0.07+n*0.011,0.056+n*0.009,0.055,0.47)]
+  for(let i=0;i<Math.min(n+2,7);i++){
+    const a=i*2.41
+    const length=0.07+n*0.017+(i%2)*0.036
+    const width=0.011+n*0.0016
+    const x=Math.cos(a)*length, y=Math.sin(a)*length
+    parts.push(box('#423c3e',x/2,y/2,0,length,width,0.042,a),
+      box('#574944',x+Math.cos(a+0.54)*length*0.23,y+Math.sin(a+0.54)*length*0.23,
+        0,length*0.52,width*0.63,0.028,a+0.54))
+  }
+  const cut=shape(material,...parts)
+  cut.parent=rock
+  cut.metadata={hits}
+  cut.position.copyFrom(spot)
+  cut.rotationQuaternion=Quaternion.FromUnitVectorsToRef(Vector3.Forward(),normal,Quaternion.Identity())
 }

@@ -158,7 +158,7 @@ export function cues(plain: StandardMaterial, road: Road) {
     }
     if (last !== focus) {
       if (last) tint(last, 0)
-      if (focus) tint(focus, focus.metadata?.kind === 'boulder' ? 0.34 : 0.72)
+      if (focus) tint(focus, focus.metadata?.kind === 'boulder' ? 0.34 : focus.metadata?.kind === 'loose' ? 0.21 : 0.72)
       last = focus
     }
     mark.setEnabled(!!point)

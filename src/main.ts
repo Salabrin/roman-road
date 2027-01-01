@@ -17,7 +17,8 @@ import { fit, walkingSpeed, covered, pavedAt } from './rules/paving.ts'
 import { sample, inside, span } from './rules/bed.ts'
 import type { Point } from './rules/bed.ts'
 import { earth } from './view/work.ts'
-import { drawGround, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
+import { rockScale } from './rules/supply.ts'
+import { scar, drawGround, drawRock, drawLoose, moveLoose, landscape } from './view/land.ts'
 import type { Target } from './view/land.ts'
 import { hands, swingAt } from './view/hands.ts'
 import { cover, buriedLoose } from './rules/soil.ts'
@@ -58,7 +59,7 @@ function refresh(z?: number) {
     for (const mesh of ground[i]) mesh.computeWorldMatrix(true)
   }
 }
-const loose = new Map(road.loose.map(s => [s.id, drawLoose(material,s)]))
+const loose = new Map(road.loose.map(s => [s.id, drawLoose(material,s,road.physics.blows(s.id))]))
 const keys = new Set<string>()
 let tool = tools[0] as typeof tools[number]
 // Chromium logs a security error even when a sandbox denial is caught.
@@ -70,10 +71,12 @@ let drag: { x: number, y: number } | undefined
 let pressing = false
 const charge = new Charge()
 let jolt = -Infinity
+let shudder: { at:number, id:number } | undefined
+let split: { at:number, id:number, hit:Vector3 } | undefined
 let readyPose = 0
 type Stroke = {
   from?: Point, velocity?: Point, glance?: boolean, obstacle?: ReturnType<typeof drawLoose>, holdMs: number, hard: boolean, contact?: Vector3,
-  tool: 'spade' | 'rammer' | 'pick', start: number, landed: boolean, first?: number, point: Point, distance: number
+  tool: 'spade' | 'rammer' | 'pick' | 'hammer', normal?:Vector3, start: number, landed: boolean, first?: number, point: Point, distance: number
 }
 let stroke: Stroke | undefined
 let lastSwing = -Infinity
@@ -108,7 +111,7 @@ function aim() {
     Math.hypot(point.x - camera.position.x, point.z - camera.position.z) <= t.placeRadius
   const offer = point && inside(point) && tool === 'hands' && road.held !== null && distance <= t.reach ? fit(road,point) : undefined
   return { offer, target, point, distance, inReach: distance <= t.reach, nearFeet,
-    mesh: hit?.pickedMesh, position }
+    mesh: hit?.pickedMesh, position, normal: () => hit?.getNormal(true,false) ?? Vector3.Up() }
 }
 
 function work(order: Order) {
@@ -117,16 +120,23 @@ function work(order: Order) {
   const puffs:Point[]=[]
   if (!apply(road, order, puffs)) return false
   for(const p of puffs) effects.puff(performance.now(),p,order.tool==='spade')
+  if(order.tool==='hammer'){
+    loose.get(order.id)?.dispose()
+    loose.delete(order.id)
+  }
   for (const stone of road.loose) if (!loose.has(stone.id)) {
-    loose.set(stone.id, drawLoose(material, stone))
+    loose.set(stone.id, drawLoose(material,stone,road.physics.blows(stone.id)))
     if (order.tool === 'spade') refresh(stone.z)
   }
   if (order.tool === 'pick') {
     const id = order.first
-    rocks.get(id)?.dispose()
-    rocks.delete(id)
+    const rock=rocks.get(id)!
     const b = road.boulders.find(b => b.first === id)
-    if (b) rocks.set(id, drawRock(material, b))
+    if (b) rock.scaling.setAll(rockScale(b))
+    else {
+      rock.dispose()
+      rocks.delete(id)
+    }
     return true
   }
   if (order.tool === 'billhook' || order.tool === 'hands') lastSwing = performance.now()
@@ -145,8 +155,9 @@ function work(order: Order) {
 function begin(now: number, hit: ReturnType<typeof aim>, holdMs = 0) {
   const { target, inReach, point, distance } = hit
   if (stroke || !target || !point || !inReach) return
-  if (tool === 'pick' && target.kind === 'boulder' && now >= road.ready.pick) {
-    stroke = { tool, first: target.index, start: now, distance, point, contact: hit.position!,
+  if ((tool === 'pick' && target.kind === 'boulder' && now >= road.ready.pick) ||
+      (tool === 'hammer' && target.kind === 'loose' && road.physics.canDress(target.index) && now >= road.ready.hammer)) {
+    stroke = { tool, first: target.index, start: now, distance, point, contact: hit.position!, normal:hit.normal(),
       landed: false, hard: false, holdMs: 0 }
     return
   }
@@ -165,10 +176,20 @@ function begin(now: number, hit: ReturnType<typeof aim>, holdMs = 0) {
 function land(action: Stroke, now: number) {
   const { point, tool, start } = action
   action.landed = true
-  if (tool === 'pick') {
-    if (work({ tool, first: action.first!, timeMs: start })) {
-      effects.dust(now, action.contact!, false, true)
-    }
+  if (tool === 'pick' || tool === 'hammer') {
+    const id=action.first!, hit=action.contact!, normal=action.normal!
+    if (tool==='pick') {
+      const count=road.loose.length
+      if(!work({tool,first:id,timeMs:start,point:{x:hit.x,y:hit.y,z:hit.z}})) return
+      const rock=rocks.get(id)
+      if(rock){
+        scar(material,rock,hit,normal)
+        shudder={id,at:now}
+      }
+      if(road.loose.length>count) split={id:road.loose.at(-1)!.id,hit,at:now}
+      jolt=now
+    } else if(!work({tool,id,timeMs:start})) return
+    effects.chips(now,hit,normal)
     return
   }
   if (action.obstacle) {
@@ -223,7 +244,7 @@ window.addEventListener('keydown', e => {
     if (locked()) document.exitPointerLock()
   }
   keys.add(e.code)
-  if (/^Digit[1-5]$/.test(e.code)) select(Number(e.code.at(-1)) - 1)
+  if (/^Digit[1-6]$/.test(e.code)) select(Number(e.code.at(-1)) - 1)
 })
 window.addEventListener('keyup', e => keys.delete(e.code))
 canvas.addEventListener('wheel', e => {
@@ -258,7 +279,7 @@ canvas.addEventListener('pointerdown', async e => {
   const hit = aim()
   const now = performance.now()
   const { target, point, inReach } = hit
-  if (tool === 'spade' || tool === 'pick') {
+  if (tool === 'spade' || tool === 'pick' || tool === 'hammer') {
     pressing = true
     begin(now, hit)
   }
@@ -266,7 +287,7 @@ canvas.addEventListener('pointerdown', async e => {
       target.kind !== 'paved' && now >= road.ready.rammer) charge.press(now)
   if (tool === 'hands' && road.held !== null) {
     if (hit.offer && point) {
-      work({ tool, target: 'pave', point })
+      if (!work({ tool, target: 'pave', point }) && hit.offer.reason==='rough') lastSwing=now
       return
     }
     const ray = camera.getForwardRay(camera.maxZ)
@@ -327,9 +348,9 @@ engine.runRenderLoop(() => {
   if (auto !== undefined) begin(now, aim(), auto)
   if (stroke) {
     const age = now - stroke.start
-    const dig = stroke.tool === 'spade', pick = stroke.tool === 'pick'
-    if (!stroke.landed && age >= (dig ? t.digContactMs : pick ? t.pickContactMs : stroke.hard ? t.fastStrikeMs : t.strikeMs)) land(stroke, now)
-    if (age >= (dig ? t.strokeMs : pick ? t.pickMs : stroke.hard ? t.fastBeatMs : t.ramBeatMs)) stroke = undefined
+    const dig = stroke.tool === 'spade', pick = stroke.tool === 'pick', hammer = stroke.tool === 'hammer'
+    if (!stroke.landed && age >= (dig ? t.digContactMs : pick ? t.pickContactMs : hammer ? t.hammerContactMs : stroke.hard ? t.fastStrikeMs : t.strikeMs)) land(stroke, now)
+    if (age >= (dig ? t.strokeMs : pick ? t.pickMs : hammer ? t.hammerMs : stroke.hard ? t.fastBeatMs : t.ramBeatMs)) stroke = undefined
   }
   updateSurface()
   const hit = aim()
@@ -341,6 +362,21 @@ engine.runRenderLoop(() => {
     cue.mark ? hit.position ?? undefined : undefined, hit.offer)
   const ready = cue.ready || !!stroke || holding !== undefined ? 1 : 0
   readyPose += clamp(ready - readyPose, -dt / t.poseMs, dt / t.poseMs)
-  pose(tool, road.held, readyPose, swingAt(now - lastSwing), stroke && { ...stroke, age: now - stroke.start }, holding)
+  pose(tool, road.held, road.held===null ? 0 : road.physics.blows(road.held), readyPose, swingAt(now - lastSwing), stroke && { ...stroke, age: now - stroke.start }, holding)
+  if(shudder){
+    const rock=rocks.get(shudder.id)!
+    const p=Math.min(1,(now-shudder.at)/t.shudderMs)
+    rock.rotation.z=0.016*Math.sin(4*Math.PI*p)*(1-p)
+    if(p===1) shudder=undefined
+  }
+  if(split){
+    const mesh=loose.get(split.id)
+    const p=Math.min(1,(now-split.at)/t.splitMs)
+    if(mesh){
+      mesh.position.copyFrom(Vector3.Lerp(split.hit,mesh.position,p))
+      mesh.scaling.setAll(0.46+0.54*p)
+    }
+    if(!mesh || p===1) split=undefined
+  }
   scene.render()
 })

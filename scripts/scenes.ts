@@ -31,6 +31,7 @@ export function prepare(r: Road, camera: FreeCamera) {
     camera.position.set(-0.45,t.eye,z+1.52)
     camera.rotation.x=0.91
   }
+  if(kind==='dress') bot.prepare(0,3.6)
   if(kind==='glance'){
     bot.prepare(0,3.6)
     const a=r.loose[0]
@@ -46,6 +47,7 @@ export function prepare(r: Road, camera: FreeCamera) {
     if(!apply(r,{tool:'spade',point:{x,z},from:{x,z:z+1},timeMs:r.ready.spade})) throw Error('No cut')
     advance(r,1000)
     if(kind==='bump') {
+      bot.dress(r.loose[0])
       if(!apply(r,{tool:'hands',target:'loose',id:r.loose[0].id})) throw Error('No stone')
     }
     camera.position.set(0,t.eye,1.46)
@@ -103,6 +105,9 @@ export function prepare(r: Road, camera: FreeCamera) {
     bot.prepare(18,21.6,false)
     timeMs=r.ready.rammer
     stamp(-1.35,18.08)
+    stamp(-0.75,18.18)
+    stamp(-1.21,18.61)
+    for(const x of [-0.87,-0.24,0.39]) for(const z of [8.67,9.25]) stamp(x,z)
     stamp(-1.26,7.42)
     for (const [x,z] of [[0.6,7.2],[1.45,7.24],[0.78,7.93],[1.56,8.08]]) stamp(x,z)
   }
@@ -136,6 +141,7 @@ export function prepare(r: Road, camera: FreeCamera) {
     apply(r,{tool:'hands',target:'toss',from:p,point:{...p,y:-t.firmDepth}})
     advance(r,2400)
     bot.mine()
+    bot.dress(r.loose.at(-1)!)
     apply(r,{tool:'hands',target:'loose',id:r.loose.at(-1)!.id})
   }
 }
@@ -158,7 +164,7 @@ export function observe(r: Road, camera: FreeCamera, scene: Scene, aim: () => an
     })
     const center=sample({x:0.375,z:location.hash.endsWith('shade')?6.3:8.1})
     const done=location.hash.includes('dig')?r.bed.depth[center]===t.firmDepth:r.bed.firmness[center]===1
-    return { patch:done,puffs:(window as any).lastPuffs,x,z, eye:camera.position.y, bump, volume:r.soil.landed, dirty, soiled:soiled.length, flights:r.soil.flights, point,target,offer,inReach, held:r.held, green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<(location.hash ? 15 : 5.4)),
+    return { patch:done,puffs:(window as any).lastPuffs,x,z, eye:camera.position.y, bump, volume:r.soil.landed, dirty, soiled:soiled.length, flights:r.soil.flights, point,target,offer,inReach, held:r.held, blows:r.loose.map(s=>[s.id,r.physics.blows(s.id)]), green:r.green, plants:r.plants.filter(p=>p.cuts&&p.z<(location.hash ? 15 : 5.4)),
       buried:r.buried.filter(s=>s.z<14), loose:r.loose, b:r.boulders[0], count:r.paving.length,
       dig:location.hash ? undefined : next(false),ram:location.hash ? undefined : next(true) }
   }, measure() {

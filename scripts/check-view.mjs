@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
-const root = 'artifacts/fix14/'
+const root = 'artifacts/fix15/'
 const plain = process.argv.includes('--static')
 const width = Number(process.env.WIDTH || 1280)
 const height = width === 1024 ? 768 : width === 1920 ? 1080 : 720
@@ -32,7 +32,9 @@ if (!plain) await build({
         landscape(material)
       `) + `\nobserve(road,camera,scene,aim)
         window.glancing=()=>!!stroke?.glance
-        if(location.hash==='#ground' || location.hash.startsWith('#patch-')) window.inspectSoil=(x,z,pitch,dist,clods)=>{
+        if(location.hash==='#ground' || location.hash.startsWith('#patch-')) window.inspectSoil=(x,z,pitch,dist,clods,close)=>{
+          if(close) camera.fov=0.62
+          else camera.fov=1.24
           camera.position.set(x,t.eye,z-dist)
           camera.rotation.set(pitch,dist<0 ? Math.PI : 0,0)
           if(clods) effects.scatter(performance.now()-820,{x,z},road.biteSeed)
@@ -147,7 +149,7 @@ try {
       }})
     }
   })
-  const stamp = 'Stage 1 · 15 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
+  const stamp = 'Stage 1 · 16 · ' + execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim()
   async function open(scene='') {
     if(scene) await page.goto('about:blank')
     await page.goto(host+'/stage/index.html'+scene)
@@ -174,14 +176,14 @@ try {
     for(const [w,h] of shapes) {
       await page.setViewportSize({width:w,height:h})
       await wait(45)
-      await tick(20)
+      await tick(name==='bite'||name==='windup'?2:20)
       await bounds(name)
       await shot(name+'-'+w+'x'+h)
     }
   }
   async function frames() {
     await look(0,0.24)
-    for (const n of [1,2,3,4,5]) {
+    for (const n of [1,2,3,4,5,6]) {
       await tool(n)
       await tick(150)
       await tick(150)
@@ -211,16 +213,34 @@ try {
     await stand(b.x+2.3,b.z)
     await aim(b.x,b.z,0.5)
     await input('down')
+    for(const [w,h] of shapes){
+      await page.setViewportSize({width:w,height:h})
+      await wait(70)
+      await tick(65)
+      await tick(100)
+      await bounds('windup')
+      await shot('windup-'+w+'x'+h)
+      await tick(105)
+      await bounds('bite')
+      await shot('bite-'+w+'x'+h)
+      await tick(220)
+    }
     for(let i=0;i<24;i++){await tick(21);await bounds('pick')}
-    await tick(490)
-    await tick(490)
     await input('up')
-    await tick(2400)
-    const s = (await read()).loose[0]
+    await tick(490)
+    await tick(4000)
+    const s = (await read()).loose.toSorted((a,b)=>b.y-a.y)[0]
     await act(4,s,400)
     assert.equal((await read()).held,s.id)
     await look(0,0.2)
     await series('held')
+    await tool(6)
+    await tick(1800)
+    const dropped=(await read()).loose.find(a=>a.id===s.id)
+    assert.equal((await focus(dropped,1.14)).target?.index,s.id)
+    await input('down')
+    for(let i=0;i<20;i++){await tick(21);await bounds('hammer')}
+    await input('up')
     console.log('clips',JSON.stringify([...clips].slice(0,15)),clips.size)
     assert.equal(clips.size,0)
   }
@@ -339,12 +359,13 @@ try {
     else if (process.argv.includes('--ground')) {
       await open('#ground')
       await tool(4)
-      for(const [name,x,z] of [['bite',-1.28,1.1],['three',1.05,1.17],['hole',1.08,3.4],['layers',1.14,3.65],['buried',-1.42,3.44],['print',-1.26,7.42],['prints',1.1,7.58],['looks',0,9.34],['shade',-0.96,18.08]]) {
-        for(const above of [false,true]){
+      for(const [name,x,z] of [['bite',-1.28,1.1],['three',1.05,1.17],['hole',1.08,3.4],['layers',1.14,3.65],['buried',-1.42,3.44],['print',-1.26,7.42],['prints',1.1,7.58],['looks',-0.23,9.09],['shade',-0.96,18.16]]) {
+        for(const angle of ['stand','above',...(['shade','prints','looks'].includes(name)?['close']:[])]){
+          const above=angle!=='stand'
           await page.evaluate(args=>window.inspectSoil(...args),
-            [x,z,above?1.56:name==='layers'?1.16:0.905,above?0:name==='shade'?-1.58:name==='layers'?0.93:1.58,!above && ['bite','three','hole'].includes(name)])
+            [x,z,above?1.56:name==='layers'?1.16:0.905,above?0:name==='shade'?-1.58:name==='layers'?0.93:1.58,!above && ['bite','three','hole'].includes(name),angle==='close'])
           for(let j=0;j<5;j++) await tick(100)
-          const view=name+(above?'-above':'-stand')
+          const view=name+'-'+angle
           await shot(view)
           if(['looks','shade','print','prints'].includes(name)){
             await page.evaluate(()=>document.body.style.filter='grayscale(1)')
@@ -355,6 +376,8 @@ try {
         }
       }
     }
+    else if(process.argv.includes('--mine')) await quarry()
+    else if(process.argv.includes('--dress') || process.argv.includes('--partial')) await dressRun(process.argv.includes('--partial'))
     else if (poses) await frames()
     else if (speed || process.argv.includes('--dig-speed')) await measure()
     else if (process.argv.includes('--outline')) await outlines()
@@ -381,6 +404,122 @@ try {
     await shot('failure')
     throw e
   }
+  async function quarry(){
+    const b=(await read()).b
+    await tool(5)
+    await stand(b.x+2.78,b.z)
+    await aim(b.x,b.z,0.56)
+    await tick(340)
+    await bounds('rest')
+    await shot('pick-rest')
+    await input('down')
+    for(let i=1;i<=10;i++){
+      for(const [dt,part] of [[165,'wind'],[105,'contact'],[55,'bite'],[65,'recoil'],[100,'ready']]){
+        if(i===10 && part==='recoil') await input('up')
+        await tick(dt)
+        await bounds(part)
+        if(i===1 || i===3) await shot('pick'+i+'-'+part)
+      }
+    }
+    await input('up')
+    await tick(1050)
+    const after=await read()
+    console.log('Ten blows',b.remaining,after.b.remaining,after.b.hits,after.loose.length,'clips',[...clips])
+    await shot('pick-ten')
+    assert.equal(after.b.remaining,b.remaining-3)
+    assert.equal(after.b.hits,1)
+    assert.equal(after.loose.length,3)
+    assert.equal(clips.size,0)
+  }
+  async function dressRun(partial){
+    await open('#dress')
+    await tick(180000)
+    const b=(await read()).b
+    await tool(5)
+    await stand(b.x+2.78,b.z)
+    await aim(b.x,b.z,0.56)
+    await input('down')
+    for(let i=0;i<9;i++) {
+      await tick(tuning.pickContactMs)
+      if(i===8) await input('up')
+      await tick(tuning.pickMs-tuning.pickContactMs)
+    }
+    await tick(4000)
+    const mined=(await read()).loose.filter(s=>s.id>=b.nextStone)
+    assert.equal(mined.length,3)
+    async function lift(id){
+      const s=(await read()).loose.find(a=>a.id===id)
+      await tool(4)
+      const a=await focus(s,0.63)
+      assert.equal(a.target?.index,id,JSON.stringify([s,a.target]))
+      await click(360)
+      assert.equal((await read()).held,id)
+    }
+    for(const [i,stone] of mined.toSorted((a,b)=>b.y-a.y).entries()){
+      await lift(stone.id)
+      if(!i){
+        await shot('teaching')
+        const a=await focus({x:0,z:0.9,y:-0.42},0.65)
+        assert.equal(a.offer?.reason,'rough')
+        await click(90)
+        await shot('rough-refusal')
+        assert.equal((await read()).held,stone.id)
+        assert.equal((await read()).count,0)
+      }
+      await stand(1.22*(i-1),-2.8)
+      await tool(6)
+      await tick(1800)
+      const s=(await read()).loose.find(a=>a.id===stone.id)
+      assert.ok(s.sleeping)
+      assert.ok(Math.hypot(s.x-1.22*(i-1),s.z+2.8)<0.1)
+    }
+    for(const [i,s] of mined.toSorted((a,b)=>b.y-a.y).entries()){
+      const find=async()=>(await read()).loose.find(a=>a.id===s.id)
+      const a=await focus(await find(),1.12)
+      assert.equal(a.target?.index,s.id)
+      await tick(300)
+      if(!i) await shot('step0')
+      await input('down')
+      for(let n=1;n<=4;n++){
+        await tick(tuning.hammerContactMs)
+        await bounds('hammer')
+        if(!i && n===1) await shot('hammer-contact')
+        if(n===2 || n===4 || (partial && n===3)) await input('up')
+        await tick(tuning.hammerMs-tuning.hammerContactMs)
+        const state=await read()
+        assert.equal(new Map(state.blows).get(s.id),n)
+        if(!i) await shot('step'+n)
+        if(partial && n===3) {
+          assert.equal(clips.size,0)
+          console.log('Rough refusal, three carried, interrupted and resumed to three blows')
+          return
+        }
+        if(n===2) {
+          await tick(620)
+          await input('down')
+        }
+      }
+      if(!i){
+        await tool(4)
+        await stand(-0.6,-2.8+5)
+        await aim(-0.6,-2.8,0.15)
+        await shot('pair-five')
+        await tool(6)
+      }
+    }
+    for(const [i,s] of mined.entries()){
+      await lift(s.id)
+      const a=await focus({x:1.6*(i-1),z:0.9,y:-0.42},0.65)
+      assert.ok(a.offer && !a.offer.reason)
+      await click(400)
+      assert.equal((await read()).count,i+1)
+    }
+    await stand(0,-2.1)
+    await look(0,0.46)
+    await shot('three-laid')
+    assert.equal(clips.size,0)
+    console.log('Mined, carried, dressed and laid',mined.map(s=>s.id),'rough refusal and resume OK')
+  }
   async function play(){
     const regular=process.argv.includes('--sweep')
     const measured=regular || process.argv.includes('--offers')
@@ -405,6 +544,23 @@ try {
       if(a.target?.kind!=='loose') throw Error('lift '+JSON.stringify([s,a.target]))
       await click(300)
       assert.notEqual((await read()).held,null)
+    }
+    async function dressedLift(s) {
+      await tool(6)
+      let a=await focus(s,0.65)
+      if(a.target?.kind!=='loose') a=await focus(s,-0.48)
+      assert.equal(a.target?.kind,'loose',JSON.stringify([s,a.target]))
+      const id=a.target.index
+      await input('down')
+      for(let i=0;i<tuning.dressBlows;i++){
+        await tick(tuning.hammerContactMs)
+        if(i===tuning.dressBlows-1) await input('up')
+        await tick(tuning.hammerMs-tuning.hammerContactMs)
+      }
+      const state=await read()
+      assert.equal(new Map(state.blows).get(id),tuning.dressBlows)
+      await lift(state.loose.find(a=>a.id===id))
+      assert.equal((await read()).held,id)
     }
     let lifted=0
     async function collect(){
@@ -523,7 +679,7 @@ try {
       let failures=0
       for(const p of places){
         state=await read()
-        if(state.held===null) await lift(state.loose.toSorted((a,b)=>b.y-a.y)[0])
+        if(state.held===null) await dressedLift(state.loose.toSorted((a,b)=>b.y-a.y)[0])
         const hit=await focus(p,0.65)
         const measurement=await page.evaluate(()=>window.measure())
         await click(400)
@@ -545,7 +701,7 @@ try {
     for (const [i,n] of [2,0,1,4,5,3].entries()) {
       state=await read()
       const stone=state.loose.toSorted((a,b)=>b.y-a.y)[0]
-      await lift(stone)
+      await dressedLift(stone)
       if(!i) {
         await focus({x:0,z:5.9})
         await click(240)
