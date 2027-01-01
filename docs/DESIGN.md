@@ -20,9 +20,9 @@ One road between two settlements: a start village and an end town, joined by a s
 
 The road is one strip with no sections (D42). Four hand jobs make it (D2): clear, dig, ram, lay stone, and a fifth, mining, supplies stone (D35). No rule fixes their order; the ground does (D40):
 
-- The spade digs anywhere on the strip except under a plant, and plants protect a generous patch (D43).
-- The rammer firms any bare earth except where a stone lies.
-- Paving is packed, not slotted (D51). At a movable mason's block (D52) a hammer splits a rough stone into several irregular slabs. A slab goes down on ready ground anywhere, at any angle, and slides flush to its neighbours. Sand fills narrow joints; a hole needs a small stone.
+- Every tool does something real to every material and is never refused (D54). Rammed topsoil is a packed brown dent, not road; a spade cuts firm ground loose again. What was useful is read from the ground.
+- Plants are cut with the billhook; the brush is carried off and stumps are dug out (D54).
+- Paving is packed, not slotted (D51). At a movable mason's block (D52) a hammer splits a rough stone into several irregular slabs. A slab goes down on ready ground anywhere, at any angle, and slides flush to its neighbours. A slab never changes shape. Sand and packing stones fill gaps; a large hole needs a stone.
 
 The ground tells the player what it needs (D44). Colour is depth: brown topsoil, then a pale hard floor the spade cannot cut. Firmness is surface first: loose ground is very rough, firm ground very flat, and firm is a little darker as packed earth is (D49). A carried stone shows its outline, solid where it fits. Brown means dig; pale and lumpy means ram; flat means pave. A stroke or blow also finishes any small leftover patch beside it, so the player is not hunting for crumbs (D49).
 
