@@ -12,12 +12,12 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 1 · 15 ·
 
 ## Next
 
-- The director plays build 15 and gives notes or the stage 1 verdict.
-- Stage 2 is now "A contract and a line" (D39); its note is written after the stage 1 verdict.
+- [Fix round 15](stages/1/FIX-15.md) goes to the builder: packed earth with texture, a better pick and swing, and the first stone processing, dressing rough stones with a hammer (D50). Then the planner reviews and updates the play link.
+- Stage 2 is "A contract and a line" (D39); its note is written after the stage 1 verdict.
 
 ## Waiting on the director
 
-1. Play the road and judge whether the ground now feels dug, whether the jobs feel different and whether the work stays satisfying.
+1. Give the fix round 15 prompt to the builder, or overrule the dressing proposal first. After the new build, play the road and judge whether the ground now feels dug, whether the jobs feel different and whether the work stays satisfying.
 2. Say if the [assumptions](DECISIONS.md) need changing, especially A3 (on the stage branch, also A9).
 
 Open design questions, none blocking stage 1:
