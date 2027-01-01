@@ -15,6 +15,12 @@ The director played **Stage 1 · 16** on 2027-01-01. He sent a screenshot of a s
 
 He then chose "D. Packed, sand fills joints" from the [shape mock](https://claude.ai/artifact/3hUuywNcJEzT9uUey5jmYW), and said "Good" to pressing small lumps flat under a laid stone. The decision row is [D51](../../DECISIONS.md). The look to aim for is the first picture of the mock: irregular polygons, tightly packed, pale sand in the joints.
 
+![The look to aim for](FIX-16-look.png)
+
+The director's screenshot of the refused stone, with the two lumps on the far edge of the outline:
+
+![Refused over two small lumps](FIX-16-lumps.png)
+
 ## Part 1: lumps under a stone
 
 1. **Pressed flat on laying.** When a stone is laid, lumps under it that cover a small share of its footprint (start with up to 15%) and stand no more than about 20 cm are pressed flat by the stone, with a puff of dirt. They do not refuse it. The 8 cm cap then applies only to ground that is really unfinished.
