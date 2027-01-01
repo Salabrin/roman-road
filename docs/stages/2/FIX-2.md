@@ -53,4 +53,36 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2027-01-01 · Stage 2 · 03 · game commit `2e2dc32` on `stage/2-contract-line`. The delivery commit adds the results and supplies the final Git suffix.
+
+### One square metre
+
+| Measure | 02 | 03 |
+| --- | ---: | ---: |
+| Spade strokes | 12 | 8 |
+| Ordinary rammer blows | 6 | 1 |
+| Simulated tool seconds | 7.56 | 3.39 |
+| Slabs per quarried block | 2–3 | 4–6 |
+| Slabs per buried stone | 2–3 | 2–3 |
+
+Ran `node scripts/bed-work.ts` before and after on the same clear metre centred at (0, 37.5) on seed 42. Accepted and planted the direct route through normal orders. Two strokes per aim, sweeping west with spacing at most 72% of the blade dimensions, then targeting any remaining soil. Aimed ordinary taps at the most unfinished samples, breaking ties towards the centre. The unchanged readiness check passed all 169 samples both times. Seconds include the complete 355 ms stroke and 550 ms ordinary blow cycles. They exclude walking, aiming, tool switching, charging and clearing. This measures one isolated patch.
+
+### Cause and builder choices
+
+- The old soil cut and collider used a box. The visible rock had tapered irregular rings and was rebuilt as the ground changed. The release path also raised the base to the hard floor and added 46 cm of drop clearance. In a seed 42 reproduction with plants removed the centre jumped from −0.341 m to +0.560 m.
+- A buried stone now uses the same seeded polygonal prism in the cut, the collision bodies and the visible mesh. The mesh stays alive across soil updates and release. The centre, tilt and zero velocity carry over. A temporary pocket in the collision surface supports the part already below the hard floor until lifted. No lift impulse. The same reproduction settled down about 0.005 mm.
+- The 1.6 m print fully presses a 66 cm radius on excavated ground with an ordinary blow. The outer 14 cm needs a second ordinary blow or a green hit. A green hit firms the full disc. Packed native topsoil remains ineligible. Green is 30% of the bar, starting at 51–69% with at least 8.5 percentage points between starts so there is always room to move. The old 13-point separation could no longer fit every draw.
+- The spade takes a 0.75 × 1.2 m bite at the old depth and throws the measured volume 5 m from the cut on a clear aim. Existing obstructions still intercept it.
+- Paired consecutive quarry yields and padded a lone final set from a separate seeded sequence. The same original slabs are available in order. Seed 42 went from 737 slabs in 300 blocks to 742 in 151. Length is the sum of the 20 cm layers, 0.8–1.2 m. The block travels across the hands and stands upright on the bench. Six pick blows free it. The first hammer blow scores, then each blow separates one layer.
+
+### Checks
+
+- `npm test` passed 89/89 in 24 s, including the release pose and speed, tilted footprint, settling, load conservation, throw range, ordinary pressure, green zone, extraction, layer counts, volume and supply. TypeScript and Vite passed. Checked the rules boundary and production assets for browser dependencies and test code respectively.
+- `npm run test:roads` passed 1/1 with exact replay in 75 s alongside other checks. The seed 42 short road reached the summary with 6.88 m, 117 placements and 480 coins. Compared with 02 the order count went from 1,238 to 1,194. The casual pass still had 70 offers and 2 refusals, both at the edge.
+- Headless Chrome with pointer lock, keyboard and mouse at 1280 × 720 and 1024 × 768 on seed 42. Both runs passed. Dug around the stone, lifted and tossed it. The half-dug and loose views shared mesh 812 and all 60 vertices. Its centre settled about 0.002 mm in these runs. Checked the throw and landing, ordinary and timed blows, and a full green print covering 357 samples. Watched the outcrop scar grow through six blows, carried the 1.2 m block through turns of ±89.95° with zero roll, set it upright, scored it and split off all six slabs. Laid, lifted and cut a slab.
+- Replayed 1,463 inputs per size against the production build without the observer. Both passed. Reviewed local captures in `artifacts/stage2/screens/` and `artifacts/stage2/static/`. Compare `half` and `freed` from the same view, `wide-zone` and `print`, `landing` and `landed`, then `long-block`, `loaded` and `slabs` with the respective width suffix.
+
+### Failures and limits
+
+- Initial tests reproduced the jump and old tuning. Four throw fixtures still checked the old landing sites. Moved their aims or targets to match the new range, including a clear throw that otherwise hit the outcrop. The 30-block depletion replay exceeded Vitest’s five-second default after doubling the picks. Gave that test 20 seconds and kept the full depletion, settling and exact comparisons. The first control run tried to retrieve a lower slab under the new pile. The script now approaches an exposed top piece.
+- No outstanding failure in the requested checks. No whole-road timing, manual feel assessment, other browsers, embedded page or exhaustive seed and terrain coverage. The spade crosses the near corner in the paired captures. The outline and face remain visible. Director review of effort and feel is pending.
