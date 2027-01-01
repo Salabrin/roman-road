@@ -254,7 +254,7 @@ export function skim(r:Road,p:Point,from:Point,seed:number) {
     if (weight<=0) return
     const available=s.depth[i]-(s.supports.get(i)?.under ?? 0)
     if (available<=0) return
-    const amount = Math.min(available,weight*t.bite)
+    const amount = Math.min(available,weight*t.spoilBite)
     s.depth[i]-=amount
     if (s.supports.get(i)?.under===s.depth[i]) {
       s.supports.delete(i)

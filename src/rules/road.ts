@@ -2,7 +2,7 @@ import { finishPatches } from './cleanup.ts'
 import { supply } from './supply.ts'
 import { joints, rebuild, sandAt } from './joints.ts'
 import { blockAt, blockSite, load, mason, strike } from './masonry.ts'
-import { contains, type Laid } from './polygon.ts'
+import { at, center, contains, roughHeight, sub, type Laid } from './polygon.ts'
 import { Stones } from './stones.ts'
 import { tuning as t } from '../tuning.ts'
 import { brush, cells, digRadius, ramRadius, slump, span, exposure, inside, makeGround, rockFace, sample } from './bed.ts'
@@ -35,7 +35,7 @@ export function start(seed: number) {
     return state / 4294967296
   }
   const count = (min: number, max: number) => min + Math.floor(random() * (1 + max - min))
-  const physics = new Stones()
+  const physics = new Stones(seed)
   const bed = makeGround(random() * 2 * Math.PI)
   const plants: (Point & { cuts: number, size: number })[] = []
   const buried: Embedded[] = []
@@ -46,8 +46,9 @@ export function start(seed: number) {
       plants.push({ ...p, ...t.plants[roll < t.smallChance ? 0 : roll < 1 - t.largeChance ? 1 : 2] })
     }
     for (const p of scatter(random, count(t.buriedMin, t.buriedMax), t.stoneMargin, t.stoneGap, from, buried)) {
-      const y = -t.stoneHeight / 2 - t.coverMin - random() * (t.coverMax - t.coverMin)
-      buried.push({ ...p, id: buried.length, y, tilt: (2 * random() - 1) * t.maxTilt, exposure: 0 })
+      const height=roughHeight(seed,buried.length)
+      const y = -height / 2 - t.coverMin - random() * (t.coverMax - t.coverMin)
+      buried.push({ ...p, id: buried.length, height, y, tilt: (2 * random() - 1) * t.maxTilt, exposure: 0 })
     }
   }
   const boulders = supply(buried, random, seed)
@@ -58,7 +59,9 @@ export function start(seed: number) {
     block, slabs:physics.slabs, joints:joints(),
     seed, plants, bed, buried, boulders, paving: [] as Laid[],
     soil: soil(),
-    remainder: 0, biteSeed: seed >>> 0, randomState: state, green: 0, held: null as number | null,
+    remainder: 0, biteSeed: seed >>> 0, randomState: state, green: 0,
+    stack:[] as number[],
+    get held(){return this.stack.at(-1)??null},
     physics, loose: physics.loose,
     ready: { spade: 0, rammer: 0, pick: 0, hammer: 0 },
   }
@@ -92,7 +95,13 @@ export type Order =
   | { tool: 'hands', target: 'pave', point: Point, angle?:number }
   | { tool: 'hands', target:'load'|'block' }
   | { tool: 'hands', target:'set', point:Point }
-  | { tool: 'hands', target: 'drop', point: Point }
+  | { tool: 'hands', target: 'drop'|'pile', point: Point }
+
+// The original kind retains its root radius until the last cut.
+export function plantScale(plant:{cuts:number,size:number}){
+  const full=t.plants.find(p=>p.size===plant.size)?.cuts??1
+  return plant.cuts ? plant.size*(0.28+0.72*plant.cuts/full) : 0
+}
 
 export function plantAt(road: Road, p: Point) {
   return road.plants.findIndex(a => a.cuts && (a.x - p.x) ** 2 + (a.z - p.z) ** 2 <= (a.size * t.rootRadius) ** 2)
@@ -151,29 +160,39 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
     return true
   }
   if(order.target==='load') return load(road)
-  if (order.target === 'drop') {
+  if (order.target === 'drop' || order.target==='pile') {
     const {point:p}=order
     if (road.held===null || !(Math.abs(p.x)<=t.walkX && p.z>=t.walkStart && p.z<=t.length+t.walkPast)) return false
-    road.physics.putDown(road.held,p,ground(road,p)+cover(road,p))
-    road.held=null
+    const ids=order.target==='pile'?road.stack.splice(0):[road.stack.pop()!]
+    for(const id of ids) road.physics.putDown(id,p,ground(road,p)+cover(road,p))
     return true
   }
   if (order.target === 'toss') {
     if (road.held === null || !road.physics.toss(road.held, order.from, order.point, ground(road,order.from)+cover(road,order.from))) return false
-    road.held = null
+    road.stack.pop()
     return true
   }
   if (order.target === 'pave') {
-    const {x,z,vertices,angle,reason}=fit(road,order.point,order.angle)
+    const {x,z,vertices,angle,reason,waste}=fit(road,order.point,order.angle)
     if(road.held===null || reason) return false
     pressFlat(road,vertices)
-    road.paving.push({x,z,vertices,angle,id:road.held})
-    rebuild(road,{x,z})
-    road.physics.changed(z,t.slabMax+t.sandLimit)
-    road.held = null
+    const id=road.held
+    let origin={x,z}
+    if(waste.length){
+      // Permanently remove the chips. Rebase the new polygon for lifting,
+      // physical stacking and turning again about its new centre.
+      const local=center(at(vertices.map(v=>sub(v,origin)),{x:0,z:0},-angle))
+      origin=sub(vertices[0],at(local,{x:0,z:0},angle)[0])
+      road.slabs.set(id,{vertices:local,height:road.slabs.get(id)!.height})
+    }
+    road.paving.push({...origin,vertices,angle,id})
+    rebuild(road,origin)
+    road.physics.changed(origin.z,t.slabMax+t.sandLimit)
+    road.stack.pop()
     return true
   }
-  if (road.held !== null || !('id' in order)) return false
+  if (!('id' in order) || road.stack.length>=t.stackLimit) return false
+  if (road.held!==null && (!road.slabs.has(road.held) || !road.slabs.has(order.id))) return false
   if (order.target === 'paved') {
     const i = road.paving.findIndex(p => p.id === order.id)
     if (i < 0 || covered(road,road.paving[i])) return false
@@ -182,7 +201,7 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
     road.physics.changed(p.z,t.slabMax+t.sandLimit)
   } else if (buriedLoose(road,order.id) || !road.physics.take(order.id)) return false
   refreshCaps(road)
-  road.held = order.id
+  road.stack.push(order.id)
   return true
 }
 

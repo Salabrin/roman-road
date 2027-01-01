@@ -1,7 +1,7 @@
 import { tuning as t } from '../tuning.ts'
 
 export type Point = { x: number, z: number }
-export type Embedded = Point & { id: number, y: number, tilt: number, exposure: number }
+export type Embedded = Point & { id: number, y: number, height:number, tilt: number, exposure: number }
 export const stride = t.across + 1
 export const step = t.width / t.across
 export const xAt = (column: number) => column * step - t.width / 2
@@ -47,7 +47,7 @@ export function patch(p: Point, w: number, d: number, visit: (i: number, q: Poin
 export function rockFace(s: Embedded, p: Point) {
   if (Math.abs(p.z - s.z) > t.stoneLength / 2) return
   const dx = p.x - s.x, cos = Math.cos(s.tilt), sin = Math.sin(s.tilt)
-  const mid = s.y + dx * sin / cos, half = t.stoneHeight / (2 * cos)
+  const mid = s.y + dx * sin / cos, half = s.height / (2 * cos)
   let top = mid + half, bottom = mid - half
   if (Math.abs(sin) < 1e-8) {
     if (Math.abs(dx) > t.stoneWidth / 2) return
@@ -66,7 +66,9 @@ export function exposure(bed: Bed, s: Embedded) {
     if (face) {
       if (bed.depth[i] < -face.top) covered = true
     } else {
-      sum += Math.max(0, Math.min(1, (bed.depth[i] + s.y) / t.stoneHeight + 0.5))
+      // Only the flank above the hard floor can be dug free.
+      const cover=-s.y-s.height/2
+      sum += Math.max(0, Math.min(1, (bed.depth[i]-cover)/(t.firmDepth-cover)))
       count++
     }
   })
@@ -139,11 +141,11 @@ export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blo
       if (before === t.firmDepth) return
       const depth = Math.min(t.firmDepth, before + weight*t.bite)
       const reached = face && depth >= -face.top
-      bed.depth[i] = reached ? -face.bottom : depth
+      bed.depth[i] = reached ? Math.min(t.firmDepth,-face.bottom) : depth
       bed.impression[i] = step*2
       bed.rim[i] = bed.firmness[i] = 0
       volume += ((reached ? -face.top : depth) - before) * area(i)
-      update(bed,i,reached ? face.bottom : undefined)
+      update(bed,i,reached ? -bed.depth[i] : undefined)
       bed.active.add(i)
     }
     moved = true

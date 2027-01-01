@@ -58,9 +58,9 @@ test('release falls, settles on the shoulder and sleeps until picked up', () => 
   expect(stone.z).toBe(1.634)
   advance(road, 100)
   expect(stone.y).toBeLessThan(initial)
-  expect(stone.y).toBeGreaterThan(t.stoneHeight / 2)
+  expect(stone.y).toBeGreaterThan(stone.height / 2)
   advance(road, 2000)
-  expect(stone.y).toBeCloseTo(t.stoneHeight / 2, 3)
+  expect(stone.y).toBeCloseTo(stone.height / 2, 3)
   expect(stone.sleeping).toBe(true)
   const rest = structuredClone(stone)
   advance(road, 60000)
@@ -93,18 +93,18 @@ test('same seed and orders replay the exact pile, removal and fall across differ
       expect(road.loose.every(s => s.sleeping)).toBe(true)
     }
     for (let i = 0; i < 4; i++) {
-      play(road, [lift(i), drop(3.1, 1.8, i * t.stoneHeight)])
+      play(road, [lift(i), drop(3.1, 1.8, road.loose.slice(0,i).reduce((h,s)=>h+s.height,0))])
       settle()
-      expect(road.loose[i].y).toBeCloseTo((i + 0.5) * t.stoneHeight, 2)
+      expect(road.loose[i].y).toBeCloseTo(road.loose.slice(0,i).reduce((h,s)=>h+s.height,0)+road.loose[i].height/2, 2)
     }
     const pile = structuredClone(road.loose)
     play(road, [take(1)])
     settle()
     expect(road.loose[1].id).toBe(2)
-    expect(road.loose[1].y).toBeCloseTo(1.5 * t.stoneHeight, 2)
+    expect(road.loose[1].y).toBeCloseTo(road.loose[0].height+road.loose[1].height/2, 2)
     play(road, [drop(-3, 1), take(0)])
     settle()
-    expect(road.loose[0].y).toBeCloseTo(t.stoneHeight / 2, 2)
+    expect(road.loose[0].y).toBeCloseTo(road.loose[0].height / 2, 2)
     return { pile, settled: road.loose }
   }
   expect(replay(true)).toEqual(replay(false))
@@ -114,11 +114,11 @@ test('an off-centre release tips off a stack instead of snapping to a place', ()
   const { road, lift } = stock()
   play(road, [lift(0), drop(3.2, 1)])
   advance(road, 1500)
-  play(road, [lift(1), drop(3.69, 1, t.stoneHeight)])
+  play(road, [lift(1), drop(3.69, 1, road.loose[0].height)])
   advance(road, 3000)
   const upper = road.loose[1]
   expect(Math.abs(upper.rotation.z)).toBeGreaterThan(0.1)
-  expect(upper.y).toBeLessThan(t.stoneHeight)
+  expect(upper.y).toBeLessThan(upper.height)
   expect(upper.sleeping).toBe(true)
 })
 
@@ -132,8 +132,8 @@ test('level toss follows sight in a low arc, lands near 1.5 m and replays exactl
     advance(road, 70)
     expect(stone.y).toBeGreaterThan(height)
     expect(stone.y).toBeLessThan(t.eye)
-    for (let i = 0; i < 100 && stone.y > t.stoneHeight / 2; i++) advance(road, 10)
-    expect(stone.y).toBeLessThanOrEqual(t.stoneHeight / 2)
+    for (let i = 0; i < 100 && stone.y > stone.height / 2; i++) advance(road, 10)
+    expect(stone.y).toBeLessThanOrEqual(stone.height / 2)
     expect(Math.abs(Math.hypot(stone.x - 3, stone.z - 6) - 1.5)).toBeLessThan(0.12)
     expect((stone.x - 3) / (stone.z - 6)).toBeCloseTo(0.75, 2)
     advance(road, 3000)
@@ -147,11 +147,11 @@ test('looking down places beside the feet, including on top of a previous stone'
   const { road, lift } = stock()
   for (let id = 0; id < 2; id++) {
     play(road, [lift(id), { tool: 'hands', target: 'toss', from: { x: 3, z: 0.9 },
-      point: { x: 3, y: id * t.stoneHeight, z: 1 } }])
+      point: { x: 3, y: id ? road.loose[0].height : 0, z: 1 } }])
     advance(road, 2000)
     const stone = road.loose[id]
     expect(Math.hypot(stone.x - 3, stone.z - 0.9)).toBeLessThan(0.15)
-    expect(stone.y).toBeCloseTo((id + 0.5) * t.stoneHeight, 2)
+    expect(stone.y).toBeCloseTo((id ? road.loose[0].height : 0)+stone.height/2, 2)
   }
 })
 
@@ -262,14 +262,14 @@ test('the boulder supports a loose stone and releases it as it shrinks away', ()
   b.capacity=b.remaining=30
   play(road, [lift(0), drop(b.x, b.z)])
   advance(road, 2000)
-  expect(road.loose[0].y).toBeCloseTo(t.boulderHeight + t.stoneHeight / 2, 2)
+  expect(road.loose[0].y).toBeCloseTo(t.boulderHeight + road.loose[0].height / 2, 2)
   while (b.remaining) {
     play(road, [mine(b.first, road.ready.pick)])
     advance(road, t.pickMs)
     if (!b.hits) play(road, [take(b.nextStone - 1), drop(3.4, 2+b.remaining)])
   }
   advance(road, 2000)
-  expect(road.loose[0].y).toBeCloseTo(t.stoneHeight / 2, 2)
+  expect(road.loose[0].y).toBeCloseTo(road.loose[0].height / 2, 2)
 })
 
 test('walking into an outcrop stops at its shrinking edge and no other object', () => {
@@ -358,13 +358,13 @@ test('all refusals retain the stone, small traces allowed, deep bump refused', (
   reject(p, 'overlap')
 })
 
-test('stone blocks cutting and early lift, exposes gradually, settles, then leaves diggable soil', () => {
+test('stone blocks cutting and early lift, exposes gradually, settles and leaves a floor under it', () => {
   function run(batched: boolean) {
     const r = start(42), s = r.buried[0], i = sample(s)
     clear(r,5)
     play(r,[dig(0,s)])
     const depth = r.bed.depth[i]
-    expect(depth).toBeLessThan(t.firmDepth)
+    expect(depth).toBe(t.firmDepth)
     expect(apply(r,take(s.id))).toBe(false)
     expect(apply(r,dig(t.strokeMs,s))).toBe(false)
     const around = [-0.4,0.4].flatMap(dx => [-0.27,0.27].map(dz => ({x:s.x+dx,z:s.z+dz})))
@@ -382,6 +382,7 @@ test('stone blocks cutting and early lift, exposes gradually, settles, then leav
     const pose = structuredClone(r.loose[0])
     expect(pose.sleeping).toBe(true)
     expect(r.bed.depth[i]).toBe(depth)
+    // A follow-up stroke catches soil around the lip without deepening the socket.
     play(r,[take(s.id),dig(r.ready.spade,s)])
     expect(r.bed.depth[i]).toBe(t.firmDepth)
     return {pose, bed:r.bed.heights, green:r.green}
@@ -392,7 +393,8 @@ test('stone blocks cutting and early lift, exposes gradually, settles, then leav
 test('plant protection and scatter limit', () => {
   expect(() => scatter(()=>0,2,0,100,0,[])).toThrow(RangeError)
   const road=start(42), a=road.plants[1]
-  expect(a.cuts).toBe(2)
+  expect(a.cuts).toBe(3)
+  play(road,[{tool:'billhook',clump:1}])
   play(road,[{tool:'billhook',clump:1}])
   expect(apply(road,dig(0,a))).toBe(false)
   play(road,[dig(0,{x:a.x-0.8,z:a.z})])
@@ -587,7 +589,7 @@ test('fixed soil updates and falling stone replay together over irregular frames
 
 function holdPaver(r:Road,id:number){
   r.slabs.set(id,{vertices:box(0.6,0.6),height:0.1})
-  r.held=id
+  r.stack.push(id)
 }
 
 function blank() {
@@ -866,10 +868,10 @@ test('a tall bank stops a climb but surrounding deposits leave an escape',()=>{
 
 test('tool change puts the held stone gently at the feet',()=>{
   const r=blank(),p={x:-3,z:4}
-  r.held=777
+  r.stack.push(777)
   play(r,[{tool:'hands',target:'drop',point:p}])
   expect(r.held).toBeNull()
-  expect(r.loose[0].y).toBeCloseTo(t.stoneHeight/2+0.025)
+  expect(r.loose[0].y).toBeCloseTo(r.loose[0].height/2+0.025)
   advance(r,2000)
   expect(Math.hypot(r.loose[0].x-p.x,r.loose[0].z-p.z)).toBeLessThan(0.2)
 })
@@ -957,7 +959,7 @@ for(const digging of [true,false]){
       if(kind==='connected') island(r,1.425,0.45,digging)
       if(kind==='plant') r.plants.push({...q,size:0.68,cuts:1})
       if(kind==='stone') r.physics.toss(700,q,{...q,y:-t.firmDepth})
-      if(kind==='buried') r.buried.push({...q,id:777,tilt:0,exposure:0,y:-0.22})
+      if(kind==='buried') r.buried.push({...q,id:777,tilt:0,exposure:0,height:0.4,y:-0.22})
       play(r,[digging?dig(0,at):pound(0,at)])
       const i=sample(q)
       expect(digging?r.bed.depth[i]:r.bed.firmness[i],kind).toBe(digging?t.firmDepth-(kind==='verge'?0:0.125):0)

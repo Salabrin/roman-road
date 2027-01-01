@@ -42,7 +42,7 @@ export function load(r:Road){
   if(piece && !edges(piece.vertices).some(e=>cut(piece.vertices,e.dir) || cut(piece.vertices,e.inward))) return false
   b.load=id
   b.hits=0
-  r.held=null
+  r.stack.pop()
   return true
 }
 

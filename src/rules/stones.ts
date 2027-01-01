@@ -4,7 +4,7 @@ import { Body, Box, ConvexPolyhedron, ContactMaterial, Cylinder, GSSolver, Heigh
 import { tuning as t } from '../tuning.ts'
 import { rows, span, step, stride } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
-import { dimensions, type Slab } from './polygon.ts'
+import { dimensions, roughHeight, type Slab } from './polygon.ts'
 import { sandAt } from './joints.ts'
 import { footprint } from './paving.ts'
 import { columns, extent, soilIndex, apronRows } from './soil.ts'
@@ -48,7 +48,9 @@ export class Stones {
   #active = false
   #remainder = 0
 
-  constructor() {
+  #seed:number
+  constructor(seed:number) {
+    this.#seed=seed
     const world = this.#world
     const solver = new GSSolver()
     solver.iterations = t.solverIterations
@@ -133,7 +135,7 @@ export class Stones {
       body.addShape(prism(s.vertices.map(v=>({x:v.x-s.x,z:v.z-s.z})),t.bedRise),
         new Vec3(s.x,-t.firmDepth+t.bedRise/2,s.z-center))
     for (const s of road.buried) if (Math.floor(s.z / span) === id)
-      body.addShape(new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),
+      body.addShape(new Box(new Vec3(t.stoneWidth / 2, s.height / 2, t.stoneLength / 2)),
         new Vec3(s.x, s.y, s.z - center), body.quaternion.clone().setFromEuler(0, 0, s.tilt))
     this.#world.addBody(body)
     this.#terrain.set(id, body)
@@ -153,7 +155,7 @@ export class Stones {
 
   unearth(s: Embedded) {
     this.changed(s.z, t.stoneLength)
-    const body = this.#release(s.id, s.x, s.z, s.y - t.stoneHeight / 2 - t.releaseGap)
+    const body = this.#release(s.id, s.x, s.z, Math.max(-t.firmDepth,s.y-s.height/2))
     body.quaternion.setFromEuler(0, 0, s.tilt)
     body.aabbNeedsUpdate = true
     this.#sync()
@@ -192,7 +194,7 @@ export class Stones {
     const nx = d ? dx/d : -Math.sign(b.x), nz = d ? dz/d : 0
     const clearance = Math.max(t.stoneLength,Math.abs(nx)*t.stoneWidth+Math.abs(nz)*t.stoneLength)/2
     const radius = t.boulderRadius*scale + clearance + 0.01
-    const base = Math.max(0,(hit?.y ?? t.boulderHeight*scale/2)-t.stoneHeight/2)
+    const base = Math.max(0,(hit?.y ?? t.boulderHeight*scale/2)-roughHeight(this.#seed,id)/2)
     const body = this.#release(id,b.x+nx*radius,b.z+nz*radius,base,0.01)
     const drift = t.shedSpread*Math.sin(id*2.4)
     body.velocity.set(nx*t.shedSpeed-nz*drift,0.35,nz*t.shedSpeed+nx*drift)
@@ -219,7 +221,7 @@ export class Stones {
     const z = place ? point.z : from.z + t.tossOffset * dz / distance
     if (Math.abs(x) > side - t.stoneWidth / 2 ||
         z < near + t.stoneLength / 2 || z > far - t.stoneLength / 2) return false
-    const top = place ? point.y : elevation + t.tossHeight - (this.slabs.get(id)?.height ?? t.stoneHeight) / 2 - t.releaseGap
+    const top = place ? point.y : elevation + t.tossHeight - (this.slabs.get(id)?.height ?? roughHeight(this.#seed,id)) / 2 - t.releaseGap
     const body = this.#release(id, x, z, top)
     if (!place) body.velocity.set(dx * t.tossSpeed / distance,
       t.tossLift + dy * t.tossSpeed / distance, dz * t.tossSpeed / distance)
@@ -248,7 +250,7 @@ export class Stones {
       if (x + width / 2 > lo.x && x - width / 2 < hi.x &&
           z + length / 2 > lo.z && z - length / 2 < hi.z) top = Math.max(top, hi.y)
     }
-    const height = piece?.height ?? t.stoneHeight
+    const height = piece?.height ?? roughHeight(this.#seed,id)
     const y = top + height / 2 + gap
     const body = new Body({
       mass: 1, material: this.#world.defaultMaterial, position: new Vec3(x, y, z),
@@ -280,8 +282,8 @@ export class Stones {
     for (const support of affected) {
       support.updateAABB()
       const bounds = support.aabb.clone()
-      bounds.lowerBound.y -= t.stoneHeight / 2
-      bounds.upperBound.y += t.stoneHeight / 2
+      bounds.lowerBound.y -= t.layersMax*t.bedRise/2
+      bounds.upperBound.y += t.layersMax*t.bedRise/2
       for (const other of this.#bodies.values()) {
         if (affected.has(other)) continue
         other.updateAABB()

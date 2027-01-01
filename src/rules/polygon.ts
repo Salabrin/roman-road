@@ -25,7 +25,7 @@ export function dimensions(v:Point[]){
   const x=range(v,{x:1,z:0}),z=range(v,{x:0,z:1})
   return {width:x.size,length:z.size}
 }
-function center(v:Point[]){
+export function center(v:Point[]){
   const xs=v.map(a=>a.x),zs=v.map(a=>a.z)
   return at(v,{x:-(Math.min(...xs)+Math.max(...xs))/2,z:-(Math.min(...zs)+Math.max(...zs))/2},0)
 }
@@ -72,41 +72,49 @@ function stream(seed:number,id:number){
   return ()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296)
 }
 
-// Unequal chords of an ellipse stay convex even for short fracture faces.
-// Each parent has its own aspect and grain direction.
-export function rough(seed:number,id:number){
-  const rand=stream(seed,id)
-  const count=5+Math.floor(rand()*3),angle=Math.PI*rand()
-  const a=(t.slabMin+(t.slabMax-t.slabMin)*(0.35+0.65*rand()))/2,b=a*(0.8+0.24*rand())
-  // Some fractures follow two long crossing planes. Clip one to three
-  // of their corners, retaining broad faces that can mate with an edge.
-  const angular=()=>{
-    const corners=box(a*1.74,b*1.77).map(p=>({
-      x:p.x*(0.84+0.31*rand()),z:p.z*(0.84+0.31*rand())}))
-    const first=Math.floor(rand()*4)
-    return corners.flatMap((p,i)=>{
-      if((i-first+4)%4>=count-4) return [p]
-      return [3,1].map(k=>shift(p,sub(corners[(i+k)%4],p),0.17+0.26*rand()))
-    })
-  }
-  const v=id%2===0?angular():at(Array.from({length:count},(_,i)=>{
-    const phase=(i+0.45*(rand()-0.5))*Math.PI*2/count
-    return {x:a*Math.cos(phase),z:b*Math.sin(phase)}
-  }),{x:0,z:0},angle)
+// Each fracture has its own size, corner cuts and face directions. Keep
+// long faces for bedding against the next stone, even on seven-sided slabs.
+function fracture(seed:number,id:number,layer:number) {
+  const rand=stream(seed^Math.imul(layer+1,0x5a917863),id)
+  const count=1+Math.floor(rand()*3), first=Math.floor(rand()*4)
+  const corners=box(0.57+0.10*rand(),0.57+0.10*rand()).map(p=>({
+    x:p.x*(0.86+0.25*rand()),z:p.z*(0.86+0.25*rand())}))
+  const v=corners.flatMap((p,i)=>{
+    if((i-first+4)%4>=count) return [p]
+    return [3,1].map(k=>shift(p,sub(corners[(i+k)%4],p),0.14+0.28*rand()))
+  })
   const diameter=Math.max(...v.flatMap(a=>v.map(b=>mag(sub(a,b)))))
-  const scale=Math.max((t.slabMin+0.012)/diameter,Math.min(1,(t.slabMax-0.008)/diameter))
+  const scale=Math.max(t.slabMin/diameter,Math.min(1,t.slabMax/diameter))
   return center(v.map(p=>({x:p.x*scale,z:p.z*scale})))
 }
+
+export function layerCount(seed:number,id:number){
+  return t.layersMin+Math.floor(stream(seed^0x6bca021d,id)()*(t.layersMax-t.layersMin+1))
+}
+export const roughHeight=(seed:number,id:number)=>layerCount(seed,id)*t.bedRise
 export function layers(seed:number,id:number):Slab[]{
-  const rand=stream(seed^0x6bca021d,id)
-  const count=t.layersMin+Math.floor(rand()*(t.layersMax-t.layersMin+1))
-  const stone=rough(seed,id)
-  const volume=areaOf(stone)*t.stoneHeight/count
-  return Array.from({length:count},()=>{
-    const x=0.975+0.03*rand(),z=0.975+0.03*rand()
-    const vertices=stone.map(p=>({x:p.x*x,z:p.z*z}))
-    return {vertices,height:volume/areaOf(vertices)}
-  })
+  return Array.from({length:layerCount(seed,id)},(_,i)=>({vertices:fracture(seed,id,i),height:t.bedRise}))
+}
+export function rough(seed:number,id:number){
+  // The parent prism has the mean cross section and the combined
+  // height. Its volume equals the sum of the layers before trimming.
+  const pieces=layers(seed,id)
+  const v=fracture(seed,id,-1)
+  const mean=pieces.reduce((s,p)=>s+areaOf(p.vertices),0)/pieces.length
+  const scale=Math.sqrt(mean/areaOf(v))
+  return v.map(p=>({x:p.x*scale,z:p.z*scale}))
+}
+
+// Intersect convex stone with a straight half-plane, preserving winding.
+export function clip(v:Point[],origin:Point,n:Point,gap:number) {
+  const out:Point[]=[]
+  for(let i=0;i<v.length;i++){
+    const p=v[i],q=v[(i+1)%v.length]
+    const a=dot(sub(p,origin),n)-gap,b=dot(sub(q,origin),n)-gap
+    if(a>=-1e-9) out.push(p)
+    if(a*b<0 && Math.min(Math.abs(a),Math.abs(b))>1e-9) out.push(shift(p,sub(q,p),a/(a-b)))
+  }
+  return out
 }
 
 export function cut(v:Point[],facing:Point){
@@ -114,15 +122,7 @@ export function cut(v:Point[],facing:Point){
   const n=unit(facing)
   const {lo,hi}=range(v,n)
   const half=(lo+hi)/2
-  const parts=[-1,1].map(sign=>{
-    const poly:Point[]=[]
-    for(let i=0;i<v.length;i++){
-      const p=v[i],q=v[(i+1)%v.length]
-      const a=(dot(p,n)-half)*sign,b=(dot(q,n)-half)*sign
-      if(a>=-1e-9) poly.push(p)
-      if(a*b<0 && Math.min(Math.abs(a),Math.abs(b))>1e-9) poly.push(shift(p,sub(q,p),a/(a-b)))
-    }
-    return center(poly)
-  })
+  const origin=shift({x:0,z:0},n,half)
+  const parts=[-1,1].map(sign=>center(clip(v,origin,{x:n.x*sign,z:n.z*sign},0)))
   if(parts.every(p=>p.length>=3 && width(p)>=t.cutMin-1e-8)) return parts
 }
