@@ -54,7 +54,7 @@ export function start(seed: number) {
     soil: soil(),
     remainder: 0, biteSeed: seed >>> 0, randomState: state, green: 0, held: null as number | null,
     physics, loose: physics.loose,
-    ready: { spade: 0, rammer: 0, pick: 0 },
+    ready: { spade: 0, rammer: 0, pick: 0, hammer: 0 },
   }
   moveGreen(road)
   return road
@@ -76,7 +76,8 @@ export function greenHit(road: Road, holdMs: number) {
 
 export type Road = ReturnType<typeof start>
 export type Order =
-  | { tool: 'pick', first: number, timeMs: number }
+  | { tool: 'hammer', id: number, timeMs: number }
+  | { tool: 'pick', first: number, timeMs: number, point?: Point & { y: number } }
   | { tool: 'billhook', clump: number }
   | { tool: 'spade', point: Point, from: Point, velocity?: Point, timeMs: number }
   | { tool: 'rammer', holdMs: number, point: Point, timeMs: number }
@@ -160,15 +161,23 @@ function useHands(road: Road, order: Extract<Order, { tool: 'hands' }>) {
 }
 
 export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
+  if (order.tool === 'hammer') {
+    if (road.held !== null || !Number.isFinite(order.timeMs) || order.timeMs < road.ready.hammer ||
+        buriedLoose(road,order.id) || !road.physics.dress(order.id)) return false
+    road.ready.hammer = order.timeMs + t.hammerMs
+    refreshCaps(road)
+    return true
+  }
   if (order.tool === 'pick') {
     const b = road.boulders.find(b => b.first === order.first)
     if (!b || !Number.isFinite(order.timeMs) || order.timeMs < road.ready.pick) return false
+    if (order.point && !Number.isFinite(order.point.x+order.point.y+order.point.z)) return false
     road.ready.pick = order.timeMs + t.pickMs
     if (++b.hits === t.chipsPerStone) {
       b.hits = 0
       b.remaining--
       road.physics.rock(b)
-      road.physics.shed(b, b.nextStone++)
+      road.physics.shed(b, b.nextStone++, order.point)
       if (!b.remaining) road.boulders.splice(road.boulders.indexOf(b), 1)
     }
     return true

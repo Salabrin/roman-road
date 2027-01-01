@@ -94,7 +94,7 @@ export function ground(r:Road,p:Point) {
 
 function stoneTop(a:Loose) {
   const {x,y,z,w}=a.rotation
-  return a.y + Math.abs(x*y+w*z)*t.stoneWidth + Math.abs(0.5-x*x-z*z)*t.stoneHeight +
+  return a.y + Math.abs(x*y+w*z)*t.stoneWidth + Math.abs(0.5-x*x-z*z)*a.height +
     Math.abs(y*z-w*x)*t.stoneLength
 }
 

@@ -3,6 +3,7 @@ import type { Road, Order } from '../src/rules/road.ts'
 import { cells, inside, patch, rockFace, sample, stride, step } from '../src/rules/bed.ts'
 import type { Point } from '../src/rules/bed.ts'
 import { heightAt, walkStep } from '../src/rules/walking.ts'
+import { rockScale } from '../src/rules/supply.ts'
 import { cover } from '../src/rules/soil.ts'
 import { walkingSpeed, readiness } from '../src/rules/paving.ts'
 import { tuning as t } from '../src/tuning.ts'
@@ -47,11 +48,11 @@ export function trace(r: Road, from: number, end: number, ram: boolean) {
 // Keep time in mutually exclusive buckets. Held sweeps re-aim during
 // recovery. Travel while holding stone is counted only under carrying.
 export function player(road: Road, timed = false) {
-  const times = { clearing:0, digging:0, lifting:0, mining:0, carrying:0, ramming:0, laying:0, walking:0 }
+  const times = { clearing:0, digging:0, lifting:0, mining:0, dressing:0, carrying:0, ramming:0, laying:0, walking:0 }
   let orders = 0, ms = 0, speed: number = t.speed, strokes = 0, prints = 0
   const feet = { x: 0, z: -2.7 }
   function spend(job: keyof typeof times, duration: number) {
-    if (timed || road.bed.active.size || road.soil.active.size || road.soil.flights.length) advance(road,duration)
+    if (timed || job === 'dressing' || job === 'mining' || road.bed.active.size || road.soil.active.size || road.soil.flights.length) advance(road,duration)
     times[job] += duration
     ms += duration
   }
@@ -170,7 +171,14 @@ export function player(road: Road, timed = false) {
     approach(b)
     spend('mining',900)
     for (let i = 0; i < count*t.chipsPerStone; i++) {
-      send({ tool: 'pick', first: b.first, timeMs: ms })
+      const scale = rockScale(b)
+      // Strike toward the nearer end of a right-hand outcrop to
+      // keep new blocks off the prepared bed on that narrow shoulder.
+      const radius = t.boulderRadius*scale
+      const side = b.x>0 ? Math.sign(feet.z-b.z || 1) : 0
+      const point = {x:b.x - Math.sign(b.x)*radius*Math.sqrt(1-side*side),
+        y:t.boulderHeight*scale*0.38, z:b.z+side*radius}
+      send({ tool: 'pick', first: b.first, point, timeMs: ms })
       spend('mining',t.pickMs)
     }
     spend('mining',750)
@@ -179,11 +187,30 @@ export function player(road: Road, timed = false) {
     return road.boulders.reduce((a,b) => Math.abs(a.z-point.z) < Math.abs(b.z-point.z) ? a : b)
   }
   let forgiven=0, beforeOld=0, beforeNew=0
+  function dress(stone: Road['loose'][number]) {
+    // A block can settle beyond the walk limit on the far side of the
+    // rock. Walk around the road-facing side before reaching out for it.
+    const rock=road.boulders.find(b=>stone.x>t.walkX && b.x>0 &&
+      Math.abs(stone.z-b.z)<3 && (stone.z-b.z)*(feet.z-b.z)<0)
+    if(rock){
+      approach({x:1.7,z:feet.z},0.1)
+      approach({x:1.7,z:rock.z+Math.sign(stone.z-rock.z)*2.2},0.1)
+    }
+    approach(stone)
+    while(road.physics.blows(stone.id)<t.dressBlows){
+      for(let i=0;!road.physics.canDress(stone.id);i++){
+        if(i===60) throw Error('Unsettled '+JSON.stringify(stone))
+        spend('dressing',100)
+      }
+      send({tool:'hammer',id:stone.id,timeMs:ms})
+      spend('dressing',t.hammerMs)
+    }
+  }
   function lay(point: Point) {
     if (!road.loose.length) mine(nearest(point))
 
     const stone = road.loose.reduce((a,b) => Math.abs(a.z-point.z) < Math.abs(b.z-point.z) ? a : b)
-    approach(stone)
+    dress(stone)
     spend('lifting',1400)
     send({ tool: 'hands', target: 'loose', id: stone.id })
     approach(point)
@@ -205,5 +232,5 @@ export function player(road: Road, timed = false) {
       lay(p)
     }
   }
-  return { clear, prepare, lay, mine, pave, stats: () => ({ orders, ms, times, strokes, prints, forgiven, beforeOld, beforeNew }) }
+  return { clear, prepare, dress, lay, mine, pave, stats: () => ({ orders, ms, times, strokes, prints, forgiven, beforeOld, beforeNew }) }
 }

@@ -14,7 +14,7 @@ export function footprint(s: Loose) {
   const { x, y, z, w } = s.rotation
   const axes = [
     [(0.5 - y*y - z*z) * t.stoneWidth, (x*z - w*y) * t.stoneWidth],
-    [(x*y - w*z) * t.stoneHeight, (y*z + w*x) * t.stoneHeight],
+    [(x*y - w*z) * s.height, (y*z + w*x) * s.height],
     [(x*z + w*y) * t.stoneLength, (0.5 - x*x - y*y) * t.stoneLength],
   ]
   const normals = [[1, 0], [0, 1], ...axes.map(([a,b]) => [-b,a])].map(([a,b]) =>
@@ -45,6 +45,7 @@ function slide(road: Road, aim: Point) {
 }
 
 function refusal(road: Road, p: Point, blockers:Point[]) {
+  if (road.held !== null && road.physics.blows(road.held) < t.dressBlows) return 'rough'
   if (!(Math.abs(p.x) + w / 2 <= t.width / 2 + eps && p.z >= d / 2 - eps && p.z <= t.length - d / 2 + eps)) return 'edge'
   if (road.paving.some(s => Math.abs(s.x - p.x) < w - eps && Math.abs(s.z - p.z) < d - eps)) return 'overlap'
   if (road.plants.some(a => a.cuts && Math.hypot(Math.max(0, Math.abs(a.x - p.x) - w / 2),

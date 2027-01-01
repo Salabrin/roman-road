@@ -332,9 +332,9 @@ test('snap to edges and neighbours, free aim, lift and correct a stranded gap', 
 })
 
 test('all refusals retain the stone, small traces allowed, deep bump refused', () => {
-  const { road, lift } = stock()
+  const { road } = stock()
   const p = points[1]
-  play(road, [lift(500)])
+  holdPaver(road,500)
   const reject = (q: typeof p, why: string) => {
     expect(fit(road,q).reason).toBe(why)
     expect(apply(road, pave(q))).toBe(false)
@@ -383,6 +383,7 @@ test('stone blocks cutting and early lift, exposes gradually, settles, then leav
       if (!r.loose.length) apply(r,dig(r.ready.spade,point))
     }
     expect(r.loose[0].id).toBe(s.id)
+    expect(r.physics.blows(s.id)).toBe(0)
     expect(s.exposure).toBeGreaterThanOrEqual(t.releaseShare)
     if (batched) advance(r,3000)
     else for(let j=0;j<100;j++) advance(r,30)
@@ -605,6 +606,70 @@ test('fixed soil updates and falling stone replay together over irregular frames
   expect(run(false)).toEqual(run(true))
 })
 
+const hammer = (id:number,timeMs:number):Order=>({tool:'hammer',id,timeMs})
+
+test('mined rough stone keeps each cut through interruptions, requires four and stays dressed',()=>{
+  const r=blank(), b=r.boulders[0], id=b.nextStone, p=points[1]
+  prepareFloor(r)
+  const point={x:b.x,y:1,z:b.z-t.boulderRadius}
+  for(let n=0;n<t.chipsPerStone;n++) play(r,[{tool:'pick',first:b.first,point,timeMs:r.ready.pick}])
+  expect(r.loose[0].z).toBeLessThan(point.z)
+  expect(r.loose[0].x).toBeCloseTo(point.x)
+  expect(r.physics.blows(id)).toBe(0)
+  expect(apply(r,hammer(id,0))).toBe(false)
+  play(r,[take(id)])
+  expect(fit(r,p).reason).toBe('rough')
+  expect(apply(r,pave(p))).toBe(false)
+  for(let n=0;n<4;n++){
+    expect(r.held).toBe(id)
+    expect(apply(r,hammer(id,r.ready.hammer))).toBe(false)
+    play(r,[drop(3,-1)])
+    advance(r,2000)
+    play(r,[hammer(id,n*450)])
+    expect(apply(r,hammer(id,n*450+449))).toBe(false)
+    expect(r.physics.blows(id)).toBe(n+1)
+    if(n<3){
+      expect(r.loose[0].height).toBe(t.stoneHeight)
+      play(r,[take(id)])
+      expect(apply(r,pave(p))).toBe(false)
+    }
+  }
+  expect(apply(r,hammer(id,2000))).toBe(false)
+  play(r,[take(id),pave(p),{tool:'hands',target:'paved',id},drop(3,-1)])
+  expect(r.loose[0].height).toBe(t.dressedHeight)
+  play(r,[take(id),pave(p)])
+  expect(r.paving).toEqual([{...p,id}])
+})
+
+test('dressing in a stack preserves the base, lowers the support and replays exactly',()=>{
+  function stack(){
+    const {road:r,lift}=stock()
+    for(const id of [101,102]){
+      play(r,[lift(id),drop(3,1,(id-101)*t.stoneHeight)])
+      advance(r,2000)
+    }
+    for(let n=0;n<4;n++) play(r,[hammer(101,n*450)])
+    const [a,b]=r.loose
+    expect(a.height).toBeLessThan(t.stoneHeight)
+    expect(a.y).toBeCloseTo(a.height/2,3)
+    expect(r.physics.blows(b.id)).toBe(0)
+    advance(r,2500)
+    expect(b.y).toBeCloseTo(a.height+t.stoneHeight/2,2)
+    for(let n=4;n<8;n++) play(r,[hammer(102,n*450)])
+    advance(r,2500)
+    expect(b.y).toBeCloseTo(1.5*t.dressedHeight,2)
+    return r.loose
+  }
+  expect(stack()).toEqual(stack())
+})
+
+function holdPaver(r:Road,id:number){
+  r.physics.putDown(id,{x:3,z:-1},0)
+  advance(r,1500)
+  for(let n=0;n<t.dressBlows;n++) play(r,[hammer(id,r.ready.hammer)])
+  play(r,[take(id)])
+}
+
 function blank() {
   const r=start(42)
   r.plants.length=r.buried.length=0
@@ -669,7 +734,7 @@ test('a dug or rammed hollow fills with fresh loose earth and the spade uncovers
 test('a dirty slab still counts but cannot be lifted or speed walking until cleaned',()=>{
   const r=blank(),p={x:0.84,z:5}
   prepareFloor(r)
-  r.held=900
+  holdPaver(r,900)
   play(r,[pave(p),sideways(-2,5)])
   advance(r,2000)
   const lift: Order={tool:'hands',target:'paved',id:900}
@@ -699,7 +764,7 @@ test('70 percent ready and a maximum 8 cm error are independent limits',()=>{
   r.soil.depth[soilIndex(p)]=0.081
   expect(fit(r,p).reason).toBe('shallow')
   r.soil.depth[soilIndex(p)]=0.08
-  r.held=400
+  holdPaver(r,400)
   play(r,[pave(p)])
   expect(cover(r,p)).toBe(0)
 })
@@ -775,7 +840,7 @@ test('an isolated spot and a continuous film are ignored, squeezed out and conse
     expect(readiness(r,p).ready).toBe(readiness(r,p).total)
     expect(fit(r,p).blockers).toHaveLength(0)
     const volume=soilTotal(r)
-    r.held=777
+    holdPaver(r,777)
     play(r,[pave(p)])
     advance(r,2000)
     expect(soilTotal(r)).toBeCloseTo(volume,10)
@@ -835,7 +900,7 @@ test('feet follow bed, paving and landing soil, cross a low bank and climb out',
   walkStep(r,p,0,-1.5)
   expect(heightAt(r,p)).toBe(0)
   walkStep(r,p,0,1.5)
-  r.held=45
+  holdPaver(r,45)
   play(r,[pave(points[1])])
   expect(heightAt(r,p)).toBeCloseTo(0.04)
   const feet={x:4,z:6}

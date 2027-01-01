@@ -16,6 +16,7 @@ for (const seed of seeds) {
     bot.prepare(0, t.length)
     bot.pave(0, t.length, scattered)
     expect(new Set(road.paving.map(s => s.id)).size).toBe(60)
+    expect(road.paving.every(s=>road.physics.blows(s.id)===t.dressBlows)).toBe(true)
     expect(pavedLength(road)).toBeCloseTo(t.length)
     expect(finished(road)).toBe(true)
     expect(road.paving.some(p=>covered(road,p))).toBe(false)
@@ -36,7 +37,7 @@ test('every order and fixed step replays the same excavations, supply, piles and
     advance(r,2300)
     const { bed, plants, buried, boulders, loose, green, paving, soil } = r
     return { depth:bed.depth, firmness:bed.firmness, heights:bed.heights, plants, buried,
-      boulders, loose, green, paving, soil }
+      boulders, loose, green, paving, soil, blows:paving.map(s=>r.physics.blows(s.id)) }
   }
   expect(run()).toEqual(run())
 })

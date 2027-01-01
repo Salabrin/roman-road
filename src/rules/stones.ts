@@ -16,7 +16,7 @@ const near = t.walkStart - radius - t.stoneLength / 2
 const far = end + t.walkPast + radius + t.stoneLength / 2
 
 export type Loose = Point & {
-  id: number, y: number, sleeping: boolean,
+  id: number, y: number, height: number, sleeping: boolean,
   rotation: { x: number, y: number, z: number, w: number }
 }
 
@@ -24,6 +24,7 @@ export type Loose = Point & {
 // Cannon's single-argument step runs one step without consulting a clock.
 export class Stones {
   readonly loose: Loose[] = []
+  #cuts = new Map<number, number>()
   #world = new World({ gravity: new Vec3(0, -t.gravity, 0), allowSleep: true })
   #bodies = new Map<number, Body>()
   #terrain = new Map<number, Body>()
@@ -124,6 +125,48 @@ export class Stones {
     this.#terrain.set(id, body)
   }
 
+  blows(id: number) {
+    return this.#cuts.get(id) ?? 0
+  }
+
+  canDress(id: number) {
+    const body=this.#bodies.get(id)
+    if (!body || this.blows(id)>=t.dressBlows) return false
+    // A stack can stay awake despite resting on its support. A slow
+    // stone at the apex of a throw, by contrast, has no supporting contact.
+    return body.sleepState===Body.SLEEPING ||
+      (body.sleepState===Body.SLEEPY && this.#world.contacts.some(c=>
+        c.bi===body && c.ni.y<0 || c.bj===body && c.ni.y>0))
+  }
+
+  dress(id: number) {
+    if (!this.canDress(id)) return false
+    const count = this.blows(id) + 1
+    this.#cuts.set(id,count)
+    if (count === t.dressBlows) this.#flatten(id)
+    return true
+  }
+
+  #height(id: number) {
+    return this.blows(id) === t.dressBlows ? t.dressedHeight : t.stoneHeight
+  }
+
+  #flatten(id: number) {
+    const body = this.#bodies.get(id)!
+    this.#wakePile(body)
+    const stone = this.loose.find(s=>s.id===id)!
+    const height = this.#height(id)
+    const {x,z} = body.quaternion
+    // Remove the top slice. Retain the lowest point even on tilted or
+    // upside-down blocks. The connected stack can settle under gravity.
+    body.position.y -= Math.abs(0.5-x*x-z*z)*(stone.height-height)
+    stone.height = height
+    body.removeShape(body.shapes[0])
+    body.addShape(new Box(new Vec3(t.stoneWidth/2,height/2,t.stoneLength/2)))
+    body.wakeUp()
+    this.#sync()
+  }
+
   unearth(s: Embedded) {
     this.changed(s.z, t.stoneLength)
     const body = this.#release(s.id, s.x, s.z, s.y - t.stoneHeight / 2 - t.releaseGap)
@@ -156,18 +199,20 @@ export class Stones {
     this.#world.addBody(rock)
   }
 
-  shed(b: Boulder, id: number) {
-    // Alternate faces along the road. The release is clear of the rock,
-    // then the normal stack and collision rules take over.
-    const side = (b.capacity - b.remaining) % 2 ? -1 : 1
+  shed(b: Boulder, id: number, hit?: Point & {y:number}) {
+    // Project the impact out just far enough to clear the shrinking
+    // collider. Drift along the face so successive blocks can fall clear.
     const scale = rockScale(b)
-    const z = b.z + side * (t.boulderRadius * scale + t.stoneLength / 2 + 0.03)
-    // Shed off the road-facing edge, with seeded lateral variation.
-    const x = Math.sign(b.x) * (t.boulderX + 0.68 * Math.sin(id * 2.4))
-    const body = this.#release(id, x, z, t.boulderHeight * scale * 0.55)
-    body.velocity.x = Math.sign(b.x) * (0.82 + 1.55 * Math.cos(id * 4.5))
-    body.velocity.z = side * t.shedSpeed * (0.36 + 0.64 * ((id * 7) % 17) / 16)
-    body.angularVelocity.x = side * 1.6
+    const dx = hit ? hit.x-b.x : 0, dz = hit ? hit.z-b.z : id%2 ? 1 : -1
+    const d = Math.hypot(dx,dz)
+    const nx = d ? dx/d : -Math.sign(b.x), nz = d ? dz/d : 0
+    const clearance = Math.max(t.stoneLength,Math.abs(nx)*t.stoneWidth+Math.abs(nz)*t.stoneLength)/2
+    const radius = t.boulderRadius*scale + clearance + 0.01
+    const base = Math.max(0,(hit?.y ?? t.boulderHeight*scale/2)-t.stoneHeight/2)
+    const body = this.#release(id,b.x+nx*radius,b.z+nz*radius,base,0.01)
+    const drift = t.shedSpread*Math.sin(id*2.4)
+    body.velocity.set(nx*t.shedSpeed-nz*drift,0.35,nz*t.shedSpeed+nx*drift)
+    body.angularVelocity.set(nz,0,-nx)
   }
 
   putDown(id:number,p:Point,base:number) {
@@ -185,7 +230,7 @@ export class Stones {
     const z = place ? point.z : from.z + t.tossOffset * dz / distance
     if (Math.abs(x) > side - t.stoneWidth / 2 ||
         z < near + t.stoneLength / 2 || z > far - t.stoneLength / 2) return false
-    const top = place ? point.y : elevation + t.tossHeight - t.stoneHeight / 2 - t.releaseGap
+    const top = place ? point.y : elevation + t.tossHeight - this.#height(id) / 2 - t.releaseGap
     const body = this.#release(id, x, z, top)
     if (!place) body.velocity.set(dx * t.tossSpeed / distance,
       t.tossLift + dy * t.tossSpeed / distance, dz * t.tossSpeed / distance)
@@ -209,16 +254,17 @@ export class Stones {
       if (x + t.stoneWidth / 2 > lo.x && x - t.stoneWidth / 2 < hi.x &&
           z + t.stoneLength / 2 > lo.z && z - t.stoneLength / 2 < hi.z) top = Math.max(top, hi.y)
     }
-    const y = top + t.stoneHeight / 2 + gap
+    const height = this.#height(id)
+    const y = top + height / 2 + gap
     const body = new Body({
       mass: 1, material: this.#world.defaultMaterial, position: new Vec3(x, y, z),
-      shape: new Box(new Vec3(t.stoneWidth / 2, t.stoneHeight / 2, t.stoneLength / 2)),
+      shape: new Box(new Vec3(t.stoneWidth / 2, height / 2, t.stoneLength / 2)),
       angularDamping: t.angularDamping, linearDamping: t.linearDamping,
       sleepSpeedLimit: t.sleepSpeed, sleepTimeLimit: t.sleepSeconds,
     })
     this.#world.addBody(body)
     this.#bodies.set(id, body)
-    this.loose.push({ id, x, y, z, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })
+    this.loose.push({ id, x, y, z, height, sleeping: false, rotation: { x: 0, y: 0, z: 0, w: 1 } })
     this.#active = true
     return body
   }
@@ -229,6 +275,11 @@ export class Stones {
     this.#world.removeBody(body)
     this.#bodies.delete(id)
     this.loose.splice(this.loose.findIndex(s => s.id === id), 1)
+    this.#wakePile(body)
+    return true
+  }
+
+  #wakePile(body: Body) {
     // Wake the connected pile, including indirect supports. Distant
     // piles stay asleep when a stone is lifted elsewhere.
     const affected = new Set([body])
@@ -246,7 +297,6 @@ export class Stones {
       }
     }
     this.#active = this.loose.length > 0
-    return true
   }
 
   advance(road: Road, elapsedMs: number) {
