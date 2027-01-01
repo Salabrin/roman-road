@@ -32,7 +32,12 @@ test('same tilted stone, same socket, zero release speed and no launch on the ne
     expect(a.y).toBeLessThan(s.y+.002)
   }
   expect(apply(r,{tool:'hands',target:'loose',id:a.id})).toBe(true)
-  expect(r.raw.get(a.id)!.layers).toEqual(layers(42,s.id))
+  const held=r.raw.get(r.held!)!
+  expect(held.layers).toEqual(layers(42,s.id))
+  expect([held.vertices,held.height]).toEqual([s.vertices,s.height])
+  expect(apply(r,{tool:'hands',target:'drop',point:{x:3,z:1}})).toBe(true)
+  const down=r.loose.find(stone=>stone.id===a.id)!
+  expect([down.vertices,down.height]).toEqual([s.vertices,s.height])
 })
 
 test('six blows release a long block, two blows per seam, no ejection speed',()=>{
@@ -53,6 +58,10 @@ test('six blows release a long block, two blows per seam, no ejection speed',()=
     expect(!!r.block.crack).toBe(i%2===0)
     if(i%2)expect(r.loose.at(-1)!.speed).toBe(0)
     advance(r,t.hammerMs)
+    // The first slab has tipped past the lip after one beat. By the
+    // next beat it has actually reached the ground.
+    if(i===1)expect(r.loose[0].x).toBeGreaterThan(r.block.x+t.blockWidth/2)
+    if(i===2)expect(r.loose[0].y).toBeCloseTo(t.bedRise/2,2)
   }
   expect(r.loose.length).toBe(r.raw.get(b.nextStone-1)!.layers.length)
   const counts=new Set<number>()

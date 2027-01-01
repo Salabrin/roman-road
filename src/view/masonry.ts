@@ -1,6 +1,9 @@
+import type {Run} from '../rules/joints.ts'
 import { stoneMesh } from './mineral.ts'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
-import { Matrix } from '@babylonjs/core/Maths/math.vector'
+import {stock} from '../rules/masonry.ts'
+import {dot,edges,range} from '../rules/polygon.ts'
+import { Matrix,Quaternion,Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Road } from '../rules/road.ts'
 import { tuning as t } from '../tuning.ts'
@@ -24,58 +27,121 @@ export function bench(r:Road,working=false){
     box('#402d22',-0.21,h+0.025,-0.346,0.21,0.063,0.064,0.058),
     box('#424754',0.22,h+0.066,-0.346,0.13,0.132,0.26),
     box('#9ca2ad',0.22,h+0.066,-0.48,0.14,0.14,0.04))
-  const {load:id,hits}=r.block
-  if(id!==null){
-    const slab=r.slabs.get(id)
-    if(!slab && hits){
-      let y=h
-      for(const s of r.raw.get(id)!.layers.slice(hits-1).reverse()){
-        parts.push(block(id,s.vertices,s.height).transform(Matrix.Translation(0,y+s.height/2,0)))
-        y+=s.height+0.006
-      }
-      const level=y-0.003
-      for(let j=-3;j<=3;j++) parts.push(box('#352e2b',j*0.064,level,Math.sin(j*5)*0.019,0.082,0.008,0.017))
-    }else parts.push(stoneFace(r,id).transform(Matrix.Translation(0,h+(slab?.height??r.raw.get(id)!.height)/2,0)))
-  }
   return parts
 }
 
+function fracture(r:Road){
+  const s=stock(r),n=r.block.crack!
+  const points:Vector3[]=[]
+  if(s.piece){
+    const span=range(s.vertices,n),mid=(span.lo+span.hi)/2
+    for(const {a,b} of edges(s.vertices)){
+      const f=dot(a,n)-mid,g=dot(b,n)-mid
+      if((f<0)!==(g<0))points.push(new Vector3(a.x+(b.x-a.x)*f/(f-g),s.height/2+.002,a.z+(b.z-a.z)*f/(f-g)))
+    }
+    points[1]=Vector3.Lerp(points[0],points[1],.76)
+  }else{
+    const v=s.vertices,top=v.indexOf(v.reduce((a,b)=>a.x<b.x?a:b))
+    for(let k=-1;k<=2;k++){
+      const a=v[(top+k+v.length)%v.length]
+      points.push(new Vector3(a.x*1.01,s.height/2-t.bedRise,a.z*1.01))
+    }
+  }
+  const parts:VertexData[]=[]
+  for(let i=1;i<points.length;i++){
+    let a=points[i-1]
+    for(let j=1;j<=8;j++){
+      const b=Vector3.Lerp(points[i-1],points[i],j/8)
+      if(j<8)b[s.piece?'x':'y']+=.013*Math.sin(j*32.5+i*8)
+      const d=b.subtract(a)
+      const rot=Quaternion.FromUnitVectorsToRef(Vector3.Forward(),d.normalizeToNew(),Quaternion.Identity())
+      parts.push(box('#30282a',0,0,0,.018,.014,d.length()+.006).transform(Matrix.Compose(Vector3.One(),rot,Vector3.Lerp(a,b,.5))))
+      a=b
+    }
+  }
+  return parts
+}
 export function workshop(material:StandardMaterial,r:Road){
-  let mesh:ReturnType<typeof shape>|undefined,key=''
+  let mesh:ReturnType<typeof shape>|undefined,load:typeof mesh,key='',last=-1,feed=0
   return (working:boolean)=>{
-    const b=r.block
-    const next=[b.x,b.y,b.z,b.carried,b.load,b.hits,working].join('/')
-    if(next===key) return
-    key=next
-    mesh?.dispose()
-    if(b.carried) return
-    mesh=stoneMesh(material,...bench(r,working))
-    mesh.position.set(b.x,b.y,b.z)
-    mesh.metadata={kind:'block',index:0}
-    mesh.isPickable=true
-    mesh.computeWorldMatrix(true)
+    const b=r.block,now=performance.now()
+    const next=[b.x,b.y,b.z,b.carried,b.load,b.hits,!!b.crack,working].join('/')
+    if(next!==key){
+      key=next
+      mesh?.dispose()
+      load?.dispose()
+      load=undefined
+      if(b.carried)return
+      mesh=stoneMesh(material,...bench(r,working))
+      mesh.position.set(b.x,b.y,b.z)
+      mesh.metadata={kind:'block',index:0}
+      mesh.isPickable=true
+      if(b.load!==null){
+        const s=stock(r)
+        load=stoneMesh(material,block(s.id,s.vertices,s.height,!s.piece,b.hits>0),...b.crack?fracture(r):[])
+        load.position.set(s.x,s.y,s.z)
+        load.rotation.z=s.piece?0:-Math.PI/2
+        load.metadata={kind:'block',index:0,stock:s.id}
+        load.isPickable=true
+        if(b.hits>last&&b.hits>0)feed=now
+      }
+      last=b.hits
+    }
+    if(load && b.hits){
+      const u=Math.min(1,(now-feed)/310)
+      const target=stock(r),remaining=1-u*u*(3-2*u)
+      load.position.x=target.x-t.bedRise*remaining
+      load.position.z=target.z+2*(b.z-target.z)*remaining
+    }
   }
 }
 
-// Batch the rules' scan lines in one mesh. Only newly enclosed runs rise.
+// Batch the rules' scan lines in short strips. Only newly enclosed runs rise.
 export function sand(material:StandardMaterial,r:Road){
+  const strips=new Map<number,ReturnType<typeof strip>>()
+  let revision=-1,queued=false
+  return (now:number)=>{
+    // Leave the click frame to the rules and hand motion. On the next
+    // frame update the sand, well before the slab finishes travelling.
+    if(revision>=0 && revision!==r.joints.revision && !queued){
+      queued=true
+      return
+    }
+    if(revision!==r.joints.revision){
+      queued=false
+      revision=r.joints.revision
+      const lines=new Map<number,Run[]>()
+      for(const [row,runs] of r.joints.runs){
+        const id=Math.floor(row/24)
+        if(!lines.has(id))lines.set(id,[])
+        lines.get(id)!.push(...runs.slice().sort((a,b)=>a.x-b.x))
+      }
+      for(const id of lines.keys())if(!strips.has(id))strips.set(id,strip(material))
+      for(const [id,draw] of strips)draw(now,lines.get(id)??[])
+    }else for(const draw of strips.values())draw(now)
+  }
+}
+function strip(material:StandardMaterial){
   const mesh=shape(material,box('#f1d493',0,0,0,1,1,1))
   mesh.isPickable=true
   mesh.metadata={kind:'sand',index:0}
-  let revision=-1,previous=new Set<string>(),start=0
+  let previous=new Set<number>(),start=0,old:Run[]=[]
   let xyz:number[]=[],rising:number[]=[],levels:number[]=[]
   const top=-t.firmDepth+t.bedRise-0.004
-  return (now:number)=>{
-    if(r.joints.revision!==revision){
-      revision=r.joints.revision
+  return (now:number,line?:Run[])=>{
+    if(line && (line.length!==old.length||line.some((a,i)=>{
+      const b=old[i]
+      return a.x!==b.x||a.z!==b.z||Math.abs(a.length-b.length)>1e-9||a.packing!==b.packing
+    }))){
+      old=line
       start=now
-      const data=new VertexData(),current=new Set<string>()
+      const data=new VertexData(),current=new Set<number>()
       const colors:number[]=[],normals:number[]=[],indices:number[]=[]
       xyz=[]
       rising=[]
       levels=[]
-      for(const line of r.joints.runs.values()) for(const {x,z,length,packing} of line){
-        const key=x+'/'+z+'/'+length+'/'+packing
+      for(const {x,z,length,packing} of line){
+        const key=((Math.round(z/t.sandPitch)*10000+Math.round(x/t.sandPitch))*10000+Math.round(length/t.sandPitch))*2+Number(packing)
         const i=xyz.length/3
         current.add(key)
         // Extend under the bevel so its straight edge hides the sampled joint.

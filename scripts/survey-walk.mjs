@@ -6,7 +6,7 @@ import {obstacles as standing} from '../src/rules/limbs.ts'
 export function route(state,x,z,reach){
   const obstacles=state.boulders.map(p=>({...p,r:t.boulderRadius}))
   for(const a of state.obstacles){
-    for(const p of standing(a))obstacles.push({...p,r:p.radius})
+    for(const p of standing({...a}))obstacles.push({...p,r:p.radius})
   }
   const step=.25
   const safe=(x,z)=>Math.abs(x)<t.walkX-.1 && z>-3.65 && z<43 &&

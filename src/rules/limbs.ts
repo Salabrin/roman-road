@@ -3,7 +3,7 @@ import type {Point} from './bed.ts'
 import type {Plant} from './clearing.ts'
 
 export type Tip=Point & {y:number}
-export type Stem={a:Tip,b:Tip,radius:number,leaf:number,seed:number}
+export type Stem={a:Tip,b:Tip,radius:number,leaf:number,seed:number,original?:{a:Tip,b:Tip,leaf:number}}
 export type Limb={wood:Stem[],trunk?:boolean,nick?:number}
 export const woody=(p:Plant)=>p.size===t.plants[2].size
 export const bush=(p:Plant)=>p.size===t.plants[1].size

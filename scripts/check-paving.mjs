@@ -1,3 +1,4 @@
+import {obstacles as colliders} from '../src/rules/limbs.ts'
 import {route} from './survey-walk.mjs'
 import { checkView, recordView } from './check-camera.mjs'
 import { build } from 'vite'
@@ -12,12 +13,13 @@ import assert from 'node:assert/strict'
 
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
-const cameraTest=process.argv.includes('--camera') || process.argv.includes('--survey')
+const labour=process.argv.includes('--labour')
+const cameraTest=labour||process.argv.includes('--camera') || process.argv.includes('--survey')
 const root='artifacts/stage2/'
 const direct=process.argv.includes('--direct'),finish=process.argv.includes('--finish')
 const loop=process.argv.includes('--loop'),survey=process.argv.includes('--survey')
 const pull=process.argv.includes('--pull')
-const tapeName=pull?'pull':loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
+const tapeName=labour?'labour':pull?'pull':loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
 const finishTape=finish?JSON.parse(await readFile(root+'tape.json','utf8')):[]
 const last=finishTape.at(-2)
 const plain = process.argv.includes('--static')
@@ -132,14 +134,14 @@ try {
   const tick = n => input('advance',n)
   const tool = n => input('key','Digit'+n)
   const snap = name => input('shot',name)
-  const read = () => page.evaluate(()=>window.readGame())
+  const read = async () => JSON.parse(await page.evaluate(()=>JSON.stringify(window.readGame())))
   async function look(yaw,pitch) {
     await input('move',width/2+Math.round(yaw/tuning.sensitivity),height/2+Math.round((pitch-0.31)/tuning.sensitivity))
     await tick(32)
     await tick(24)
   }
   async function walk(dx,dz) {
-    const ms = Math.round(Math.abs(dx||dz)*1000/tuning.speed)
+    const ms = Math.round(Math.abs(dx||dz)*1000/tuning.speed/await page.evaluate(()=>window.readGame().factor))
     if(ms>=18) await input('walk',dx ? dx>0?'KeyD':'KeyA' : dz>0?'KeyW':'KeyS',ms)
   }
   async function go(x,z,reach=.17){
@@ -215,6 +217,16 @@ try {
     await input('view',name+' return',0,0)
   }
   const click = async (ms=80) => {await input('down'); await input('up'); await tick(ms)}
+  async function clearTree(tree){
+    const i=(await read()).obstacles.findIndex(a=>Math.hypot(a.x-tree.x,a.z-tree.z)<.06)
+    for(let n=0;n<22;n++){
+      const p=(await read()).stems[i].sort((a,b)=>a.z-b.z)[0]
+      if(!p)return
+      await aim(p.x,p.z,p.y>.25?.395:.13)
+      await click(250)
+      await tick(260)
+    }
+  }
   const act = async (n,p,ms) => {await tool(n); await focus(p); await click(ms)}
   const epoch = new Date('2026-01-01T12:00:00Z')
   await page.clock.install({time:epoch})
@@ -254,7 +266,7 @@ try {
     }else{
       const events=JSON.parse(await readFile(root+'screens/'+tapeName+'-inputs-'+width+'.json','utf8'))
       for(const [command,...args] of events) await input(command,...args)
-      if(!loop&&!pull)assert.match(await page.locator('#count').textContent(),direct?/39\.6 m/:/44\.[34] m/)
+      if(!loop&&!pull&&!labour)assert.match(await page.locator('#count').textContent(),direct?/39\.6 m/:/44\.[34] m/)
       if(!direct&&!survey&&!loop)assert.equal(await page.locator('#tool b').textContent(),'4')
       if(!direct&&!survey&&!loop&&!pull)assert.equal(await page.locator('#tool span').textContent(),words.tool.hands)
       console.log('replayed',events.length)
@@ -342,7 +354,10 @@ try {
       await click()
       return check(s=>Math.hypot(s.nodes.at(-1).x-x,s.nodes.at(-1).z-z)<.04,name)
     }
-    if(pull){
+    if(labour){
+      const {actions}=await import('./actions.mjs')
+      await actions({go,look,check,read,aim,tool,input,click,tick,snap,quarterTurns})
+    }else if(pull){
       const held=tuning.bundle-3
       const second=await plant(-3.25,5.5,'second')
       await tick(80)
@@ -418,7 +433,7 @@ try {
       await tool(1)
       const {obstacles}=await read()
       const tuft=obstacles[56],tree=obstacles[52],bush=obstacles[0]
-      async function approach(a,name,radius){
+      async function approach(a,name){
         await go(a.x,a.z-1.4)
         const p=await read()
         await walk(a.x-p.x,0)
@@ -426,26 +441,23 @@ try {
         await walk(0,1.64)
         const q=await read()
         console.log(name,'separation',a.z-q.z,'lateral',a.x-q.x)
-        assert.ok(Math.abs(a.x-q.x)<.05)
-        assert.ok(Math.abs(a.z-q.z-radius)<.035,name)
+        const current=q.obstacles.find(p=>p.x===a.x&&p.z===a.z)
+        const gap=Math.min(...colliders(current).map(c=>Math.hypot(q.x-c.x,q.z-c.z)-c.radius-tuning.playerRadius))
+        assert.ok(gap>=-1e-7 && gap<.035 && q.z<a.z,name)
         await snap(name)
       }
       await go(tuft.x,tuft.z-1.4)
       await walk(0,2.3)
       await check(p=>p.z>tuft.z+.45,'through tuft')
       await go(tree.x,tree.z-1.4)
-      await approach(tree,'shrub',tuning.shrubRadius+tuning.playerRadius)
-      await aim(tree.x,tree.z,.2)
-      await input('down')
-      for(let i=0;i<4;i++)await tick(430)
-      await input('up')
-      await tick(540)
+      await approach(tree,'shrub')
+      await clearTree(tree)
       await check(p=>p.stumps.length&&p.brush.length,'stump and brush')
-      await approach(tree,'post',tuning.stumpRadius+tuning.playerRadius)
+      await approach(tree,'post')
       await go(tree.x-1.15,tree.z+.5)
       await walk(2.4,0)
       await check(p=>p.x>tree.x+.7&&p.z>tree.z+.32,'through fallen brush')
-      await approach(bush,'bush',tuning.bushSpread+tuning.bushStemRadius+tuning.playerRadius)
+      await approach(bush,'bush')
     }else if(direct){
       await reject(0,1,'short')
       await go(-1,-2)
@@ -700,7 +712,7 @@ try {
     await check(p=>p.block.load===rock.id,'load')
     await aim(block.x,block.z,tuning.blockHeight+rock.height/2)
     await snap('loaded')
-    await aim(block.x,block.z,tuning.blockHeight+rock.height-0.035)
+    await aim(block.x,block.z,tuning.blockHeight+.35)
     await input('down')
     await tick(145)
     await snap('hammer')
@@ -711,9 +723,10 @@ try {
     await tick(107)
     await input('up')
     await tick(100)
-    await check(p=>p.block.hits===1,'first blow')
+    await check(p=>!!p.block.crack&&p.block.hits===0&&!p.loose.length,'first blow')
     await input('down')
     for(let i=0;i<Math.round(rock.height/tuning.bedRise);i++){
+      if(i)await tick(475)
       await tick(475)
       await check(p=>p.loose.length===i+1,'layer '+(i+1))
     }
@@ -765,6 +778,7 @@ try {
     await click()
     await check(p=>p.block.load===slab.id,'load slab')
     await input('down')
+    await tick(465)
     await tick(355)
     await input('up')
     await tick(1400)
@@ -776,11 +790,8 @@ try {
     // Work a woody shrub and an embedded rock along the first diagonal.
     const tree={x:-4.903,z:6.089}
     await tool(1)
-    await focus(tree,1.25)
-    await input('down')
-    for(let i=0;i<4;i++)await tick(430)
-    await input('up')
-    await tick(540)
+    await focus(tree,1.95)
+    await clearTree(tree)
     const stump=await check(p=>p.stumps.some(a=>Math.abs(a.x-tree.x)<.05),'stump')
     const cuttings=stump.brush.find(a=>Math.abs(a.x-tree.x)<.5&&Math.abs(a.z-tree.z)<1)
     await tool(4)

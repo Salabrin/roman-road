@@ -58,7 +58,8 @@ export function stock(r:Road){
   const y=b.y+t.blockHeight
   const seam=lip-t.bedRise/2
   return {id,vertices:stone.vertices,height,piece,lip,seam,
-    x:piece?b.x:lip+t.bedRise/2-height/2,y:y+(piece?height/2:x.hi),z:b.z,
+    x:piece?b.x:lip+t.bedRise/2-height/2,y:y+(piece?height/2:x.hi),
+    z:b.z+(piece?0:(b.hits%2?1:-1)*t.feedSide),
     top:y+(piece?height:x.size)}
 }
 
@@ -73,8 +74,9 @@ export function strike(r:Road,timeMs:number,facing:Point){
   if(id===null || r.held!==null || !Number.isFinite(timeMs) || timeMs<r.ready.hammer) return false
   const piece=r.slabs.get(id)
   if(!b.crack){
-    if(piece&&!cut(piece.vertices,facing))return false
-    b.crack=piece?unit(facing):{x:1,z:0}
+    const n=piece?unit(facing):{x:1,z:0}
+    if(piece&&!cut(piece.vertices,n))return false
+    b.crack=n
   }else{
     if(piece){
       const n=b.crack,span=range(piece.vertices,n)
@@ -91,7 +93,7 @@ export function strike(r:Road,timeMs:number,facing:Point){
       b.load=null
     }else{
       const parts=r.raw.get(id)!.layers
-      release(r,parts[b.hits],{x:stock(r).lip,z:b.z},true)
+      release(r,parts[b.hits],{x:stock(r).lip,z:stock(r).z},true)
       if(++b.hits===parts.length)b.load=null
     }
     b.crack=null

@@ -60,9 +60,9 @@ export function cut(r:Road,a:Plant,p:Point & {y?:number},from:Point){
     for(const s of l.wood){
       if(whole&&s.a.y>=y)wood.push(s)
       else if((tuft||crossed.includes(s))&&s.a.y<=y&&s.b.y>y){
-        const at=along(s,y)
-        wood.push({...s,a:at})
-        if(y>s.a.y)keep.push({...s,b:at,leaf:0})
+        const at=along(s,y),original=s.original??{a:s.a,b:s.b,leaf:s.leaf}
+        wood.push({...s,a:at,original})
+        if(y>s.a.y)keep.push({...s,b:at,leaf:0,original})
       }else keep.push(s)
     }
     const low=y<=(trunk?t.stumpCut:tree?t.forkCut:t.lowCut)

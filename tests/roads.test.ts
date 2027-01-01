@@ -22,5 +22,5 @@ test('a bent road built from a fresh contract pays exactly once and delivers the
   }
   advance(copy,10000)
   expect(apply(copy,{tool:'hands',target:'paved',id:copy.paving[0].id})).toBe(false)
-  for(const key of ['line','bed','soil','loose','paving','joints','slabs'] as const)deepStrictEqual(copy[key],r[key])
+  for(const key of ['line','plants','brush','armful','block','bed','soil','loose','paving','joints','slabs'] as const)deepStrictEqual(copy[key],r[key])
 })

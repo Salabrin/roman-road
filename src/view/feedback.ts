@@ -67,26 +67,37 @@ export function cues(plain: StandardMaterial, road: Road) {
     const n=16
     const color=valid?'#29e4a0':'#fa683b'
     const lines:Mesh[]=[]
-    return (where?:ReturnType<typeof fit>)=>{
-      const v=where?.vertices??[]
-      while(lines.length<v.length){
+    function prepare(nEdges:number){
+      while(lines.length<nEdges){
         const line=shape(plain,...Array.from({length:n},(_,i)=>
           box(color,(i+0.5)/n,0,0,(valid?1.04:0.6)/n,0.012,0.02)))
         line.renderingGroupId=1
-        line.metadata=line.getVerticesData('position')!
-        line.setVerticesData('position',new Float32Array(line.metadata.length),true)
+        const coords=line.getVerticesData('position')!
+        const unique=Array.from(new Set(Array.from(coords).filter((_,j)=>j%3===0)))
+        line.metadata={coords,unique,heights:new Float32Array(unique.length),columns:Array.from(coords,x=>unique.indexOf(x))}
+        line.setVerticesData('position',new Float32Array(coords.length),true)
+        line.setEnabled(false)
         lines.push(line)
       }
+    }
+    prepare(8)
+    return (where?:ReturnType<typeof fit>)=>{
+      const v=where?.vertices??[]
+      prepare(v.length)
       lines.forEach((line,k)=>{
         line.setEnabled(k<v.length)
         if(k>=v.length) return
         const a=v[k],b=v[(k+1)%v.length],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz)
-        const local=line.metadata,xyz=line.getVerticesData('position')!
+        const {coords:local,unique,heights,columns}=line.metadata,xyz=line.getVerticesData('position')!
+        for(let j=0;j<unique.length;j++){
+          const f=unique[j]
+          heights[j]=surfaceHeight(road,a.x+dx*f,a.z+dz*f)+.025
+        }
         for(let i=0;i<xyz.length;i+=3){
           const x=a.x+dx*local[i],z=a.z+dz*local[i]
           xyz[i]=x-dz*local[i+2]/len
           xyz[i+2]=z+dx*local[i+2]/len
-          xyz[i+1]=surfaceHeight(road,x,z)+0.025+local[i+1]
+          xyz[i+1]=heights[columns[i]]+local[i+1]
         }
         line.updateVerticesData('position',xyz,true)
       })

@@ -16,7 +16,7 @@ await build({logLevel:'error',build:{outDir,emptyOutDir:false},plugins:[{
       while(n){i++;if(s[i]==='{')n++;if(s[i]==='}')n--}
       s=s.slice(0,open+1)+'const stamp=performance.now();try{'+s.slice(open+1,i)+'}finally{window.cost.'+name+'=(window.cost.'+name+'||0)+performance.now()-stamp}'+s.slice(i)
     }
-    if(id.endsWith('/rules/joints.ts'))for(const n of ['openings','progress','rebuild','settleFee'])time(n)
+    if(id.endsWith('/rules/joints.ts'))for(const n of ['prepareLift','openings','progress','rebuild','settleFee'])time(n)
     if(id.endsWith('/rules/paving.ts'))time('fit')
     if(id.endsWith('/src/main.ts')){
       for(const n of ['work','aim','refresh'])time(n)
@@ -71,8 +71,11 @@ try{
     }
     const samples=await page.evaluate(()=>window.samples)
     await writeFile(root+process.argv[2]+width+'.json',JSON.stringify(samples))
+    const prep=samples.filter(s=>s.prepareLift)
+    console.log('preparation frames',prep.length,Math.max(...prep.map(s=>s.interval)))
     const clicks=samples.filter(s=>s.clicked)
     assert.equal(clicks.length,16)
+    const next=clicks.map(s=>samples[samples.indexOf(s)+1]);console.log('following frame max',Math.max(...next.map(s=>s.interval)))
     const cost={}
     for(const key of ['work','refresh','fit','rebuild','openings','progress','settleFee','surface','render','sand','frame','cpu','interval']){
       const a=clicks.map(s=>s[key]||0).sort((a,b)=>a-b)

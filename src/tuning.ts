@@ -21,8 +21,6 @@ export const tuning = {
   plants: [
     { size: 0.68, cuts: 1 }, { size: 0.88, cuts: 3 }, { size: 1.15, cuts: 3 },
   ],
-  bushStemRadius: .29,
-  shrubRadius: .53,
   stumpRadius: .155,
   roseMin:8, roseMax:12,
   branchMin:4, branchMax:6,
@@ -83,6 +81,7 @@ export const tuning = {
   shudderMs: 170,
   splitMs: 155,
   overhangCentre: .055,
+  feedSide:.31,
   chipMs: 340,
   pickStopMs: 65,
   pickDriveMs: 105,

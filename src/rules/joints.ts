@@ -47,14 +47,17 @@ function spans(poly:Laid,z:number){
   return [Math.max(0,Math.ceil((lo+half)/pitch-0.5)),Math.min(cols,Math.ceil((hi+half)/pitch-0.5))]
 }
 
-export function rebuild(r:Road,p:Point){
-  const {grid,runs}=r.joints
-  const reach=t.slabMax+t.packLimit
+const reach=t.slabMax+t.packLimit,limit=t.packLimit*Math.SQRT2
+function mask(r:Road,p:Point,skip?:Laid){
   const first=Math.max(0,row(p.z-reach)),last=Math.min(rows-1,row(p.z+reach))
   const start=first-2*radius,end=last+2*radius
   const left=col(p.x-reach)-2*radius,right=col(p.x+reach)+2*radius
   const width=right-left+1
-  const local=r.paving.filter(s=>Math.abs(s.z-p.z)<2*reach+t.packLimit && Math.abs(s.x-p.x)<2*reach+t.packLimit)
+  const local=r.paving.filter(s=>s!==skip&&Math.abs(s.z-p.z)<2*reach+t.packLimit && Math.abs(s.x-p.x)<2*reach+t.packLimit)
+  const near=local.map(s=>{
+    const xs=s.vertices.map(p=>p.x),zs=s.vertices.map(p=>p.z)
+    return {s,x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs)}
+  })
   const solid=new Uint8Array((end-start+1)*width)
   const outside=new Uint8Array(solid.length)
   // Inside a single convex stretch the entire padded rectangle is road.
@@ -68,7 +71,8 @@ export function rebuild(r:Road,p:Point){
       point.x=(i+0.5)*pitch-half
       if(!planned(r,point)) outside[base+i-left]=solid[base+i-left]=1
     }
-    for(const s of local){
+    for(const {s,z0,z1} of near){
+      if(point.z<z0||point.z>=z1)continue
       const [lo,hi]=spans(s,point.z)
       const a=Math.max(lo,left),b=Math.min(hi,right+1)
       if(a<b)solid.fill(1,base+a-left,base+b-left)
@@ -105,14 +109,28 @@ export function rebuild(r:Road,p:Point){
   }
   const gaps=openings(sand), open=openings(pack)
   const from=Math.max(0,left+2*radius),to=Math.min(cols,right-2*radius+1)
-  const near=local.map(s=>{
-    const xs=s.vertices.map(p=>p.x),zs=s.vertices.map(p=>p.z),limit=t.packLimit*Math.SQRT2
-    return {s,x0:Math.min(...xs)-limit,x1:Math.max(...xs)+limit,z0:Math.min(...zs)-limit,z1:Math.max(...zs)+limit}
-  })
+  const witness=interior&&near.every(({s,x0,x1,z0,z1})=>
+    Math.max(s.x-x0,x1-s.x,s.z-z0,z1-s.z)+t.packLimit+pitch<reach)
+  return {first,last,start,width,left,near,solid,outside,gaps,open,from,to,witness}
+}
+
+// A steady aim lets us sample the neighbours ahead of the lift. Keep
+// just one disposable mask. The order itself still does all writes.
+const prepared=new WeakMap<Road,{slab:Laid,revision:number,data:ReturnType<typeof mask>}>()
+export function prepareLift(r:Road,id:number){
+  const slab=r.paving.find(s=>s.id===id)
+  if(slab)prepared.set(r,{slab,revision:r.joints.revision,data:mask(r,slab,slab)})
+}
+export function rebuild(r:Road,p:Point){
+  const {grid,runs,revision}=r.joints
+  const cached=prepared.get(r)
+  prepared.delete(r)
+  const {first,last,start,width,left,near,solid,outside,gaps,open,from,to,witness}=
+    cached?.slab===p && cached.revision===revision && !r.paving.includes(cached.slab)?cached.data:mask(r,p)
   for(let j=first;j<=last;j++){
     const base=(j-start)*width-left,z=t.walkStart+j*pitch
     const line:Run[]=[]
-    const candidates=near.filter(a=>z>=a.z0&&z<=a.z1&&Math.abs(a.s.z-z)<reach)
+    const candidates=near.filter(a=>z>=a.z0-limit&&z<=a.z1+limit&&Math.abs(a.s.z-z)<reach)
     for(const old of runs.get(j)??[]){
       const x0=from*pitch-half,x1=to*pitch-half,end=old.x+old.length
       if(old.x<x0-1e-7)line.push({...old,length:Math.min(end,x0)-old.x})
@@ -124,14 +142,14 @@ export function rebuild(r:Road,p:Point){
       // A solid pixel in this row inside the planned strip is a
       // witness for the proximity test, including half-cell rounding.
       const probe=base+i+span
-      if(interior && solid[probe])close=i+2*span
-      if(interior && i===from)for(let w=probe-1;w>=base+i-span;w--){
+      if(witness && solid[probe])close=i+2*span
+      if(witness && i===from)for(let w=probe-1;w>=base+i-span;w--){
         if(solid[w]){close=Math.max(close,w-base+span);break}
       }
       const k=base+i,x=i*pitch-half,packing=!!gaps[k]
       // The rolling disc above sets the gap limit. This proximity guard
       // excludes unworked corners without clipping a diagonal joint.
-      const filled=!solid[k] && !open[k] && (i<=close||candidates.some(({s,x0,x1})=>x>=x0&&x<=x1&&Math.abs(s.x-x)<reach &&
+      const filled=!solid[k] && !open[k] && (i<=close||candidates.some(({s,x0,x1})=>x>=x0-limit&&x<=x1+limit&&Math.abs(s.x-x)<reach &&
         distance(s.vertices,{x,z})<=t.packLimit*Math.SQRT2))
       grid[j*cols+i]=outside[k]?0:solid[k]?1:filled?(packing?3:2):0
       if(!filled)continue
@@ -148,7 +166,7 @@ export function rebuild(r:Road,p:Point){
 
 // The line fixes the sample addresses. Cache them on demand, up to the
 // first open pixel. A pole move replaces the stretches array.
-const sections=new WeakMap<Road['line']['stretches'],number[][]>()
+const sections=new WeakMap<Road['line']['stretches'],{samples:number[],next:number}[]>()
 // Sample each full-width section between the two mitres, so neither
 // the inside nor the outside of a bend is counted twice.
 function progress(r:Road,p?:Point,first=0,last=rows-1,from=0,to=cols){
@@ -170,21 +188,22 @@ function progress(r:Road,p?:Point,first=0,last=rows-1,from=0,to=cols){
       if(!p||Math.hypot(x+dx/2-p.x,z+dz/2-p.z)<t.width){
         let full=true
         const steps=Math.ceil(Math.hypot(dx,dz)/pitch*2)
-        const addresses=cache[n]??=[]
-        for(let j=0;j<steps;j++){
-          if(j<addresses.length){
-            const i=addresses[j]
-            if(i<0 || grid[i])continue
-            full=false
-            break
-          }
+        const section=cache[n]??={samples:[],next:0}
+        const addresses=section.samples
+        for(let j=0;j<addresses.length;j++){
+          const i=addresses[j]
+          if(i>=0&&!grid[i]){full=false;break}
+        }
+        while(full&&section.next<steps){
+          const j=section.next++
           const u=(j+.5)/steps,q={x:x+u*dx,z:z+u*dz}
           const index=pixel(q)
           // A boundary sample can round out past the furrow.
           q.x=(col(q.x)+.5)*pitch-half
           q.z=(row(q.z)+.5)*pitch+t.walkStart
           const inside=planned(r,q)
-          addresses.push(inside?index:-1)
+          const address=inside?index:-1
+          if(address!==addresses.at(-1))addresses.push(address)
           if(inside&&!grid[index]){full=false;break}
         }
         if(full)complete.add(n)

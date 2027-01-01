@@ -14,6 +14,9 @@ test('load and paving multiply, easing toward the resulting pace',()=>{
     if(f<1)expect(walkingSpeed(r,{x:1,z:1},t.speed,20)).toBeGreaterThan(t.speed*f)
   }
   check(1)
+  r.armful.push({...p,id:1,kind:.68,angle:0,flat:false})
+  check(1)
+  r.armful.pop()
   r.line.poles=7
   check(1)
   r.line.poles=0

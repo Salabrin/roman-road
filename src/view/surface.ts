@@ -306,14 +306,18 @@ export function surface(scene: Scene, road: Road) {
     const scan=new Float32Array(cw)
     let fresh=true
     return ()=>{
+      let moved=fresh
       for(let r=0;r<ch;r++)for(let c=0;c<cw;c++){
         const i=bound(z+r-3,soilRows)*stride+bound(x+c-3,stride-1),j=4*(r*cw+c)
-        data[j]=bedHeight(road,i)
+        const y=Math.fround(bedHeight(road,i))
+        if(y!==data[j])moved=true
+        data[j]=y
         data[j+1]=bed.depth[i]>=t.firmDepth?(bed.skimmed[i]&&!bed.clods[i]?2:1):bed.packed[i]?-1:bed.clods[i]?-2:0
         data[j+2]=bed.firmness[i]*(1+shade[i])
         data[j+3]=!bed.heights[i]&&!bed.depth[i]&&!bed.firmness[i]?0.25:bed.impression[i]
       }
       texture.update(data)
+      if(!moved)return
       for(let r=0;r<=rows*subdivisions;r++){
         const wz=basis[r%subdivisions]
         scan.fill(0)
@@ -333,21 +337,50 @@ export function surface(scene: Scene, road: Road) {
       if(fresh){
         mesh.setVerticesData('position',xyz,true)
         mesh.setIndices(indices)
+        mesh.subdivide(12)
         fresh=false
       }else mesh.updateVerticesData('position',xyz,true)
     }
   }
   const shade=new Float32Array(cells.length)
   const versions=bed.chunks.slice().fill(0)
+  // Contact shade is local. Keep the contribution of each neighbour so
+  // lifting one stone exposes the next darkest edge without a site pass.
+  const shadows=new Map<Road['paving'][number],number[]>()
+  const contributors=new Map<number,Map<number,number>>()
+  function repaint(i:number){
+    shade[i]=Math.max(0,...contributors.get(i)!.values())
+    const row=Math.floor(i/stride),col=i%stride,perRow=(stride-1)/columnsPerChunk
+    for(let z=Math.floor((row-3)/rows);z<=Math.floor((row+3)/rows);z++)
+      for(let x=Math.floor((col-3)/columnsPerChunk);x<=Math.floor((col+3)/columnsPerChunk);x++)
+        versions[z*perRow+x]=-1
+  }
   let revision=0
   return ()=>{
     if(revision!==road.joints.revision){
       revision=road.joints.revision
-      shade.fill(0)
-      for(const slab of road.paving) patch(slab,t.slabMax,t.slabMax,(i,p)=>{
-        shade[i]=Math.max(shade[i],1-distance(slab.vertices,p)/0.22)
-      })
-      for(const id of chunks.keys()) versions[id]=-1
+      const current=new Set(road.paving)
+      for(const [slab,indices] of shadows)if(!current.has(slab)){
+        for(const i of indices){
+          const map=contributors.get(i)!
+          map.delete(slab.id)
+          repaint(i)
+          if(!map.size)contributors.delete(i)
+        }
+        shadows.delete(slab)
+      }
+      for(const slab of current)if(!shadows.has(slab)){
+        const indices:number[]=[]
+        shadows.set(slab,indices)
+        patch(slab,t.slabMax,t.slabMax,(i,p)=>{
+          const value=1-distance(slab.vertices,p)/.22
+          if(value<=0)return
+          indices.push(i)
+          if(!contributors.has(i))contributors.set(i,new Map())
+          contributors.get(i)!.set(slab.id,value)
+          repaint(i)
+        })
+      }
     }
     const size=chunks.size
     for(const id of ids){

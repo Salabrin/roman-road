@@ -126,6 +126,7 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
     for(const m of stakes)m.visibility=m===pole?0:1
     moving.setEnabled(!!pole)
     if(!pole || id===undefined)return
+    moving.metadata.marked=id
     const locked=poleLocked(r,id)
     moving.position.copyFrom(pole.position)
     if(!locked)moving.position.y=.18
@@ -137,9 +138,9 @@ export function surveyView(mat:StandardMaterial,r:Road,camera:FreeCamera){
   }
   function pile(p:Point,index:number,count:number){
     const mesh=shape(mat,...Array.from({length:count},(_,i)=>{
-      const y=.052+.083*Math.floor(i/4),z=(i%4-1.5)*.09
-      return [box('#995c33',0,y,z,1.65,.082,.08),box('#ffefc9',.74,y,z,.16,.086,.085),
-        box('#ae3227',-.74,y,z,.16,.086,.085)]
+      const y=.052+.087*Math.floor(i/4),z=(i%4-1.5)*.09
+      return [box('#995c33',0,y,z,2.9,.085,.085),box('#ffefc9',1.36,y,z,.16,.086,.085),
+        box('#ae3227',-1.36,y,z,.16,.086,.085)]
     }).flat(),...[-1,1].map(k=>box('#5a3924',k*.43,.13,0,.06,.265,.38)))
     mesh.position.set(p.x,0,p.z)
     mesh.metadata={kind:index===-1?'poles':'bundle',index}

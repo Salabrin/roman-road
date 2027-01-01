@@ -45,7 +45,7 @@ export function crumb(hex: string) {
 }
 
 // The same rings are used in the hand, on the ground and on the road.
-export function block(id:number,vertices:{x:number,z:number}[],height:number,raw=false) {
+export function block(id:number,vertices:{x:number,z:number}[],height:number,raw=false,split=false) {
   // The parent prism shares both caps with the physics shape. Only
   // split slabs have a decorative bevel.
   const rings=raw?[-1,1].map(sign=>vertices.map(p=>[p.x,sign*height/2,p.z])):
@@ -71,8 +71,14 @@ export function block(id:number,vertices:{x:number,z:number}[],height:number,raw
       face(lo[i],lo[j],hi[j],value)
       face(lo[i],hi[j],hi[i],value)
     }
-    face([0,-height/2,0],rings[0][j],rings[0][i],0.7)
-    face([0,height/2,0],rings.at(-1)![i],rings.at(-1)![j],1)
+    function cap(a:number[],b:number[],side:number,light:number){
+      const y=side*height/2,centre=[0,y,0]
+      if(raw&&(!split||side<0)){face(centre,a,b,light);return}
+      const q=[(a[0]+b[0])/3,y-side*(.004+.009*Math.abs(Math.sin(id+i*12))),(a[2]+b[2])/3]
+      face(centre,a,q,light);face(a,b,q,light*.96);face(b,centre,q,light*.93)
+    }
+    cap(rings[0][j],rings[0][i],-1,.7)
+    cap(rings.at(-1)![i],rings.at(-1)![j],1,1)
   }
   const data=new VertexData()
   data.positions=positions

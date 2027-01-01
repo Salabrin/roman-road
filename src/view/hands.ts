@@ -1,5 +1,7 @@
 import { stoneMesh } from './mineral.ts'
-import { roots, foliage } from './land.ts'
+import {foliage} from './plants.ts'
+import {loadFactor} from '../rules/paving.ts'
+import { roots } from './land.ts'
 import { heads, swing as strike } from './strike.ts'
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
@@ -64,7 +66,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     box('#ddaa55', 0, 0, 0.415, 0.138, 0.137, 0.048)))
   for (const sleeve of sleeves) sleeve.name = 'sleeve'
   const load:ReturnType<typeof shape>[]=[]
-  let last:number|null=null
+  let last:number|null=null,step=0
   for (const mesh of [left, right, billhook, pole, blade, pick, hammer, rammer, ...sleeves, ...grips]) {
     mesh.parent = grip
     mesh.renderingGroupId = 1
@@ -76,7 +78,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     mesh.rotation.set(-Math.asin(v.y / mesh.scaling.z), Math.atan2(v.x, v.z), 0)
   }
   const ease = (x: number) => x * x * (3 - 2 * x)
-  return (tool: Tool|'hammer', road: Road, angle:number, ready: number, swing: number, action?: { contact?: Vector3, glance?: boolean, wedged?:boolean,variation:number, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
+  return (tool: Tool|'hammer', road: Road, distance:number, angle:number, ready: number, swing: number, action?: { contact?: Vector3, glance?: boolean, wedged?:boolean,variation:number, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
     frame.scaling.set(0.78 * camera.getEngine().getAspectRatio(camera) / (16 / 9), 0.72, 1)
     const bare = tool === 'hands'
     const digging = tool === 'spade'
@@ -102,20 +104,20 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     const longBlock=blockHeight>t.layersMax*t.bedRise
     const bearing=slab?angle+camera.rotation.y:0
     const n=bundle||poles?1:road.stack.length
-    const depth=slab ? 1.20+0.30*(n-1) : held===-1?1.73:longBlock?1.68:1.5
-    const bottom=slab?-0.375-(n-1)*0.157:-0.48
+    const depth=slab ? 1.52+.26*(n-1) : poles?1.96:held===-1?1.92:longBlock||bundle?1.85:1.74
+    const bottom=slab?-.59-(n-1)*.155:poles?-.52:bundle?-.58:-.67
     if(last!==held){
       last=held
       for(const part of load) part.dispose()
       load.length=0
-      for(const id of poles?[-3]:bundle?[-2]:road.block.carried?[-1]:road.stack){
-        const mesh=id===-3?shape(material,...Array.from({length:poles},(_,i)=>{
-          const y=(i%4)*.056,z=Math.floor(i/4)*.06
-          return [box('#aa6d3d',0,y,z,1.65,.052,.05),box('#fff1c5',.76,y,z,.13,.055,.053),
-            box('#a73425',-.75,y,z,.15,.055,.053)]
-        }).flat()):id===-2?shape(material,...road.armful.flatMap((a,j)=>(a.roots?roots():foliage(a.kind,a.id)).map(v=>v.transform(Matrix.RotationZ(j%2?1.12:-1.12).multiply(Matrix.Translation(j%2?0.25:-0.25,-0.1,j*0.1)))))):
+      const ids=poles?Array(poles).fill(-3):bundle?Array(bundle).fill(-2):road.block.carried?[-1]:road.stack
+      for(const [j,id] of ids.entries()){
+        const a=road.armful[j]
+        const mesh=id===-3?shape(material,box('#aa6d3d',0,0,0,2.9,.085,.085),
+          box('#fff1c5',1.36,0,0,.17,.09,.09),box('#a73425',-1.36,0,0,.17,.09,.09)):
+          id===-2?shape(material,...(a.roots?roots():[foliage(a.kind,a.wood!,a.pivot)])):
           id===-1?stoneMesh(material,...bench(road)):stoneMesh(material,stoneFace(road,id))
-        if(bundle) mesh.scaling.setAll(0.52)
+        mesh.metadata={carried:id===-3?'pole'+j:id===-2?'brush'+a.id:id===-1?'bench':'stone'+id}
         mesh.parent=grip
         mesh.renderingGroupId=1
         load.push(mesh)
@@ -130,8 +132,17 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       load.forEach((mesh,i)=>{
         mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Up(),i===n-1?-bearing:i*0.15))
         if(longBlock)mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Forward(),Math.PI/2))
+        if(poles){
+          mesh.position.set(0,bottom+(i%4)*.087,depth+Math.floor(i/4)*.09)
+          return
+        }
+        if(bundle){
+          mesh.rotationQuaternion=Quaternion.RotationAxis(Vector3.Forward(),i%2?1.43:-1.43)
+          mesh.position.set(i%2?.28:-.28,bottom+.035*(i%4),depth+.05*Math.floor(i/4))
+          return
+        }
         const rise=i*t.bedRise
-        mesh.position.set(0,held===-1?-0.98:bottom+rise*Math.cos(0.32),depth-rise*Math.sin(0.32))
+        mesh.position.set(0,held===-1?-1.12:bottom+rise*Math.cos(0.32),depth-rise*Math.sin(0.32))
       })
     }
     pole.scaling.x=pole.scaling.y=1
@@ -240,7 +251,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     const base=road.slabs.get(road.stack[0])
     const rotation=n===1?bearing:0
     const dx = longBlock?blockHeight*.37:bundle?0.17:held===-1?0.45:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
-    const y=held===-1?-0.6:carried?bottom-0.035:-0.36
+    const y=held===-1?-.73:carried?bottom-0.035:-0.36
     const z=held===-1?1.31:carried?depth-0.14:0.80
     left.position.set(-dx,y,z)
     right.position.set(bare ? dx : 0.74,y,z)
@@ -256,14 +267,26 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       const deflect=action?.glance?Math.sin(back*Math.PI):0
       right.position.y+=0.19*deflect
       right.position.addInPlace(new Vector3(-0.15*extend-0.45*pull,0.23*extend,0.85*extend-0.46*pull))
-      billhook.position.copyFrom(right.position)
       billhook.scaling.setAll(1.04)
       billhook.rotation.set(0.41+0.38*extend,-0.2,0.035+0.28*extend+0.96*pull-0.36*deflect)
+      if(action?.contact && pull){
+        const target=Vector3.TransformCoordinates(action.contact,camera.getViewMatrix()).divide(frame.scaling)
+        const {x,y,z}=billhook.rotation
+        const blade=new Vector3(-.058,.36,0).applyRotationQuaternion(Quaternion.RotationYawPitchRoll(y,x,z))
+        if(target.z>0 && Math.abs(target.x)<.7)right.position.copyFrom(Vector3.Lerp(right.position,target.subtract(blade),pull))
+      }
+      billhook.position.copyFrom(right.position)
     }
     for(const arm of sleeves) arm.setEnabled(true)
     connect(sleeves[0],new Vector3(-0.53,-0.76,0.45),left.position)
     connect(sleeves[1],new Vector3(0.53,-0.76,0.45),right.position)
+    const weight=1-loadFactor(road)
+    step+=distance*8
     grip.position.set(-swing*0.045,-swing*(carried?0.18:0.09)-low*(bare && held!==null?0.16:0.47),swing*0.18)
+    if(distance>0&&weight){
+      grip.position.x+=.048*weight*Math.sin(step)
+      grip.position.y-=.10*weight*Math.abs(Math.cos(step))
+    }
   }
 }
 
