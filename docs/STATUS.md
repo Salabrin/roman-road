@@ -13,11 +13,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 06 ·
 
 ## Next
 
-- The director plays build 06 ([review](stages/2/REVIEW-FIX-5.md)): the timber cradle and slabs that peel off a block that stays put (D60).
+- [Stage 2 fix round 6](stages/2/FIX-6.md) goes to the builder: the cradle raised to knee height and a wedge in the seam (D61). Then the planner reviews and updates the play link.
 
 ## Waiting on the director
 
-1. Play stage 2 build 06.
+1. Give the fix round 6 prompt to the builder, then play again.
 
 Open design questions, none blocking stage 1:
 
