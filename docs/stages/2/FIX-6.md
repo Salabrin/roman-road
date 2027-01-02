@@ -42,4 +42,26 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2027-01-02 · Stage 2 · 07 · Built for review.
+
+### Decisions
+
+- Two 60 × 25 × 25 cm sleepers support the existing 15 cm baulks and flush ties. The top is 40 cm above ground. I set the sleepers 32 cm either side of centre and made their ends flush with the rail on the cross-cut drop side. Placement, drawing and collision use the same timber dimensions. Carrying still gives 0.4 walking speed.
+- I used 0.76 linear damping on freshly separated pieces. The lever and zero-speed release are unchanged. Gravity and collisions determine the landing. The heel stays standing without a final blow.
+- I used the existing crack to tell whether the wedge is seated. The free hand presents it, the first hit sets it and the crack spreads from the seam. The second drives it 7 cm deeper and the hand retrieves it as the hammer rises. This also works across a slab. No new item, input or order. I reduced chips at the seam to keep the wedge visible.
+
+### Checks
+
+- `npm test` passed 101/101 in 22.89 s. Includes the raised footprint and support, fixed heel, successive cracks, zero launch speed, settlement, individual lifts, last piece, cross-cut support, volume and exact replay. The new bound is under 1 m horizontally from a slab centre to the cradle's enclosing rectangle. No centre inside it may settle below the baulks.
+- Extra local rules checks on level ground with seeds 42, 13 and 123 split 222 quarry blocks and lifted 1,098 slabs one at a time, removing each after setting it aside. I checked after settlement and between lifts. None stayed awake or ended underneath. Maximum centre distance beyond the rectangle was 0.4882 m rounded up. All 199 legal seed 42 cross-cuts tested left one half supported and one down.
+- `npm run test:roads` passed 1/1 in 70.16 s, including exact replay. The short bent contract took 1,696 orders, 117 placements, 6.88 m and paid 480 coins once. Two of 70 casual offers refused at the edge. The cart and summary completed. TypeScript and Vite passed.
+- Fresh seed 42, Chrome pointer lock, mouse and keyboard with a controlled clock and read-only observer via `scripts/check-paving.mjs --labour` at 1280 × 720 and 1024 × 768. Carried and placed the cradle, turned ±89.954° with zero roll and checked centred aim. Split six and four quarry slabs and three dug slabs in ten, six and four blows respectively. Lifted all 13 individually. Rotated a slab, made a cross-cut and picked up both halves. The hammer face centre came within 5 mm of the wedge cap at all 22 sampled impacts per size. The remaining block's transform stayed fixed.
+- Replayed 1,340 steps per size with `--static --labour` on the production build without instrumentation. Both passed with no browser warnings or errors. Reviewed standing-height images under `artifacts/stage2/static/` with width suffixes, including `cradle`, `six-whole`, `six-seat`, `six-hit`, `six-crack`, `six-drive`, `six-part`, `six-row`, `six-last`, `dug-row` and `across-crack/drive/down`. Local sheets are `artifacts/stage2/cradle07-1280.jpg`, `cradle07-1024.jpg` and the corresponding `cross07` sheets.
+
+### Failures and limits
+
+Centred sleepers caught offcuts and an early block threw a piece 1.28 m beyond the end. The flush edge and damping fixed those failures. Stronger damping missed the existing flat-rest tolerance by 0.22 mm. I reduced it and reran without changing the tolerance. In an extra spacing check, one of 74 seed 42 rows had two centres only 5 cm apart along the rail and its first slab rested slightly inclined. Both settled and lifted. A looser pile is allowed this round.
+
+The first build lacked the initial crack animation argument. I added the idle default. The first browser route aimed through a raised rail at a fallen half. The rail can hide it from that side. Walking to the drop side gave a clear pickup at both sizes. Upper slabs can still hide lower ones.
+
+I did not exhaust seeds, pickup orders, slopes or crowded landing areas, play a full-length road, test other browsers or hardware, or check a hosted build. The look and feel await director review.
