@@ -13,7 +13,7 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 08 ·
 
 ## Next
 
-- [Stage 2 fix round 8](stages/2/FIX-8.md) goes to the builder: clearing a plant in about half the time, and the grass colour on re-rammed ground. Stage 2 stays open: no verdict yet on layout, pay and the ending.
+- [Stage 2 fix round 8](stages/2/FIX-8.md) with its [addition](stages/2/FIX-8b.md) goes to the builder: the blade finds the next wood, fewer steps per plant, clearing a plant in about half the time, and the grass colour on re-rammed ground. Stage 2 stays open: no verdict yet on layout, pay and the ending.
 
 ## Waiting on the director
 
