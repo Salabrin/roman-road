@@ -1,7 +1,7 @@
 import {VertexData} from '@babylonjs/core/Meshes/mesh.vertexData'
 import {Color3} from '@babylonjs/core/Maths/math.color'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
-import type {Stem,Tip} from '../rules/limbs.ts'
+import {along,type Stem,type Tip} from '../rules/limbs.ts'
 import {tuning as t} from '../tuning.ts'
 
 // One mesh per plant or fallen piece. A leaf is a folded blade, with
@@ -10,7 +10,9 @@ const bark=['#895530','#65513a','#91694a']
 const blades=['#8f9842','#798a37','#bab351','#d4b867']
 const rose=['#768540','#93a253','#526829','#a7ad64']
 const lentisk=['#263e21','#465e22','#375124','#617334']
-export function foliage(size:number,wood:Stem[],origin:Tip={x:0,y:0,z:0}):VertexData{
+export type Section={stem:Stem,start:number,end:number,leaves:number,stop:number}
+export function foliage(size:number,wood:Stem[],origin:Tip={x:0,y:0,z:0},
+  sections?:Section[],notches?:Map<Stem,number>):VertexData{
   const grass=size===t.plants[0].size,tree=size===t.plants[2].size
   const palette=tree?lentisk:rose
   const positions:number[]=[],indices:number[]=[],colors:number[]=[],normals:number[]=[]
@@ -27,14 +29,14 @@ export function foliage(size:number,wood:Stem[],origin:Tip={x:0,y:0,z:0}):Vertex
     vertex(middle.subtract(across),c,1.04);vertex(middle.add(new Vector3(0,width*.43,0)),c)
     for(let j=0;j<4;j++)indices.push(i+j,i+4,i+(j+1)%4)
   }
-  function twig(a:Vector3,b:Vector3,r:number,c:Color3){
+  function twig(a:Vector3,b:Vector3,r:number,c:Color3,top=.72){
     const axis=b.subtract(a).normalize()
     const u=Vector3.Cross(axis,Vector3.Right()).normalize(),v=Vector3.Cross(axis,u)
     const i=positions.length/3
     for(let j=0;j<5;j++){
       const k=j*Math.PI*2/5
       const d=u.scale(Math.cos(k)*r).add(v.scale(Math.sin(k)*r))
-      vertex(a.add(d),c,.82);vertex(b.add(d.scale(.72)),c,1.1)
+      vertex(a.add(d),c,.82);vertex(b.add(d.scale(top)),c,1.1)
       const lo=i+j*2,hi=i+((j+1)%5)*2
       indices.push(lo,lo+1,hi,hi,lo+1,hi+1)
     }
@@ -43,19 +45,34 @@ export function foliage(size:number,wood:Stem[],origin:Tip={x:0,y:0,z:0}):Vertex
   for(const s of wood){
     const a=local(s.a),b=local(s.b),seed=s.seed*101
     const source=s.original??s,tipIntact=s.b.y===source.b.y
+    const section={stem:s,start:positions.length,end:0,leaves:0,stop:0}
+    sections?.push(section)
     if(grass){
       const c=Color3.FromHexString(blades[Math.floor(seed)%4])
       twig(a,b,s.radius,c)
       if(tipIntact&&s.b.y>.63&&seed%1<.37)twig(b,b.add(new Vector3(.02,.084,0)),.014,Color3.FromHexString('#d9ba70'))
+      section.end=positions.length
       continue
     }
-    twig(a,b,s.radius,Color3.FromHexString(bark[Math.floor(seed)%3]))
+    const nick=notches?.get(s),color=Color3.FromHexString(bark[Math.floor(seed)%3])
+    if(nick===undefined)twig(a,b,s.radius,color)
+    else{
+      // Expose two faces of pale wood in a bite through the bark.
+      const h=Math.min(.039,(nick-s.a.y)*.85,(s.b.y-nick)*.85)
+      const lo=local(along(s,nick-h)),mid=local(along(s,nick)),hi=local(along(s,nick+h))
+      twig(a,lo,s.radius,color,.94)
+      twig(lo,mid,s.radius,Color3.FromHexString('#ffcc80'),.56)
+      twig(mid,hi,s.radius*.56,Color3.FromHexString('#b77742'),1.65)
+      twig(hi,b,s.radius*.92,color,.78)
+    }
+    section.end=positions.length
     // Place leaves on the original branch, then clip by attachment
     // height. A high sweep must not rearrange either half's foliage.
     if(source.a.y===0 && tree)continue
     const first=local(source.a),last=local(source.b)
     const size=source.leaf||(tree?.128:.059)
     const count=source.leaf?(tree?27:13):(tree?21:10)
+    section.leaves=positions.length
     for(let j=0;j<count;j++){
       const f=(j+1)/count,angle=seed+j*2.4
       const dir=new Vector3(Math.sin(angle),.35+.58*Math.sin(j*7+seed),Math.cos(angle))
@@ -65,6 +82,7 @@ export function foliage(size:number,wood:Stem[],origin:Tip={x:0,y:0,z:0}):Vertex
       const p=Vector3.Lerp(first,last,u),tip=p.add(dir.scale(size*(.76+.24*Math.cos(angle*7))))
       leaf(p,tip,size*.33,angle+1.2,Color3.FromHexString(palette[(Math.floor(seed)+j)%4]))
     }
+    section.end=section.stop=positions.length
     if(tipIntact&&source.leaf&&!tree&&seed%1<.24){
       for(let k=0;k<5;k++){
         const u=k*2*Math.PI/5
@@ -72,6 +90,7 @@ export function foliage(size:number,wood:Stem[],origin:Tip={x:0,y:0,z:0}):Vertex
       }
       twig(b,b.add(new Vector3(0,.022,0)),.014,Color3.FromHexString('#ffb630'))
     }
+    section.end=positions.length
   }
   VertexData.ComputeNormals(positions,indices,normals)
   // Duplicate the reverse faces with opposite normals for slender blades.

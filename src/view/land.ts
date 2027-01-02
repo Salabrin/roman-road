@@ -1,7 +1,7 @@
 import { surfaceHeight } from './surface.ts'
 import { stoneMesh } from './mineral.ts'
-import {standing,along} from '../rules/limbs.ts'
-import {foliage} from './plants.ts'
+import {standing,type Stem} from '../rules/limbs.ts'
+import {foliage,type Section} from './plants.ts'
 import { rockScale } from '../rules/supply.ts'
 import type { Boulder } from '../rules/supply.ts'
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
@@ -76,12 +76,11 @@ export function drawPlant(material: StandardMaterial, road: Road, id: number) {
   if(a.crown)add(shape(material,taper('#948141',0,.04,0,.19,.13,.09)),'clump',i,a.x,a.z)
   const limbs=standing(a)
   if(limbs.length){
-    const parts=[foliage(a.size,limbs.flatMap(l=>l.wood))]
-    for(const l of limbs)if(l.nick!==undefined){
-      const q=along(l.wood[0],l.nick)
-      parts.push(taper('#efc380',q.x,q.y,q.z,.15,.13,.023))
-    }
-    const plant=add(shape(material,...parts),'clump',i,a.x,a.z)
+    const sections:Section[]=[],notches=new Map<Stem,number>()
+    for(const l of limbs)if(l.nick!==undefined)notches.set(l.wood[0],l.nick)
+    const data=foliage(a.size,limbs.flatMap(l=>l.wood),undefined,sections,notches)
+    const plant=add(shape(material,data),'clump',i,a.x,a.z)
+    plant.metadata.sections=sections
     if(a.flat)plant.scaling.y=.18
   }
   return meshes
@@ -195,6 +194,11 @@ export function branches(material:StandardMaterial,r:Road){
       const rotation=Quaternion.RotationAxis(new Vector3(dir.z,0,-dir.x),angle)
       const origin=base&&pivot?new Vector3(base.x+pivot.x,pivot.y,base.z+pivot.z):dest
       mesh.position.copyFrom(Vector3.Lerp(origin,dest,p*p))
+      if(!obj.thrown&&!a.roots&&a.kind!==t.plants[0].size&&p<.5){
+        const kick=.057*Math.sin(4*Math.PI*p)*(1-2*p)
+        mesh.position.x-=dir.z*kick
+        mesh.position.z+=dir.x*kick
+      }
       mesh.rotationQuaternion=Quaternion.Slerp(Quaternion.Identity(),rotation,p*p)
       mesh.scaling.y=a.flat?.2:1
       mesh.computeWorldMatrix(true)

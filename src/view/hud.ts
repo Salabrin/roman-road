@@ -102,6 +102,6 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   }
   hint.hidden = !line
   label(hint, line)
-  return { highlight: inReach && (block || kind === 'boulder' || kind === 'exposed' || lift || kind === 'clump'),
+  return { highlight: inReach && (block || kind === 'boulder' || kind === 'exposed' || lift || (kind === 'clump' && !clear)),
     mark: inReach && (dig || ram), ready: inReach }
 }

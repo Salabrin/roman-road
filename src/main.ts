@@ -1,3 +1,5 @@
+import {cutting} from './view/cutting.ts'
+import {sweep,type Sweep} from './rules/clearing.ts'
 import {prepareLift} from './rules/joints.ts'
 import {transfers} from './view/transfer.ts'
 import {stock,offerLoad} from './rules/masonry.ts'
@@ -53,6 +55,7 @@ const survey=surveyView(material,road,camera)
 const updateSurface = surface(scene,road)
 updateSurface()
 const ground = road.plants.map((_,i)=>drawPlant(material,road,i))
+const foliageMotion=cutting(material,road,ground)
 const laid=new Map(road.paving.map(s=>[s.id,drawPaver(material,road,s)]))
 const rocks = new Map(road.boulders.map(b => [b.first, drawRock(material, b)]))
 const transfer=transfers(scene,road)
@@ -95,6 +98,7 @@ let shudder: { at:number, id:number } | undefined
 let split: { at:number, id:number, hit:Vector3 } | undefined
 let readyPose = 0
 type Stroke = {
+  plan?:Sweep,aimed?:number
   wedge?:{driving:boolean,across:boolean}
   from?: Point, velocity?: Point, glance?: boolean, wedged?:boolean, variation:number, kind:Target['kind'], holdMs: number, hard: boolean, contact?: Vector3,
   tool: 'spade' | 'rammer' | 'pick' | 'billhook' | 'hammer', normal?:Vector3, start: number, landed: boolean, first?: number, point: Point, distance: number
@@ -155,7 +159,9 @@ function aim(preview=true) {
     road.slabs.has(road.held) && road.slabs.has(target.index)
   const offer = preview && !add && target?.kind!=='block' && point && planned(road,point) && tool === 'hands' && road.held !== null && distance <= t.reach ? fit(road,point,angle) : undefined
   const proposal=target?.kind==='pole'?undefined:survey.target(point)
-  return { add, offer, target, point, proposal, distance, inReach: proposal?.near ?? (distance <= t.reach), nearFeet,
+  const aimed=target?.kind==='clump'?target.index:undefined
+  const plan=tool==='billhook'&&distance<=t.reach&&point?sweep(road.plants,point,camera.position,aimed):undefined
+  return { plan, aimed, add, offer, target, point, proposal, distance, inReach: proposal?.near ?? (distance <= t.reach), nearFeet,
     mesh: hit?.pickedMesh, position, normal: () => hit?.getNormal(true,false) ?? Vector3.Up() }
 }
 
@@ -204,7 +210,7 @@ function work(order: Order) {
   } else if('point' in order && order.point) {
     for(const s of road.paving)laid.get(s.id)!.position.y=(s.rise??0)-t.firmDepth+t.bedRise-road.slabs.get(s.id)!.height/2
     for(const a of crowns)if(!a.crown)refresh(road.plants.indexOf(a))
-    if(order.tool!=='spade')for(const [i,a] of road.plants.entries()){
+    if(order.tool!=='spade'&&order.tool!=='billhook')for(const [i,a] of road.plants.entries()){
       if(Math.abs(a.z-order.point.z)<1.5 && Math.abs(a.x-order.point.x)<1.5 && (order.tool!=='pick'||a.stump)) refresh(i)
     }
   }
@@ -240,7 +246,7 @@ function begin(now:number,hit:ReturnType<typeof aim>,holdMs=0){
     point.z=hit.mesh.position.z
   }
   const first=target.kind==='boulder'?target.index:-1
-  stroke={tool:name,kind:target.kind,holdMs,first,contact:hit.position!,normal:hit.normal(),
+  stroke={tool:name,kind:target.kind,plan:hit.plan,aimed:hit.aimed,holdMs,first,contact:hit.position!,normal:hit.normal(),
     variation:Math.sin(++swingNumber*2.43),hard:name==='rammer' && greenHit(road,holdMs),
     start:now, distance,landed:false,point,velocity:{...velocity},from:{x:camera.position.x,z:camera.position.z}}
 }
@@ -252,6 +258,7 @@ function land(action:Stroke,now:number){
   const count=road.loose.length,flights=road.soil.flights.length
   const ok=work(tool==='hammer'?{tool,timeMs:start,facing:{x:Math.sin(camera.rotation.y),z:Math.cos(camera.rotation.y)}}:
     tool==='pick'?{tool,first:action.first!,timeMs:start,point:{x:hit.x,y:hit.y,z:hit.z}}:
+    tool==='billhook'?{tool,timeMs:start,point,from:action.from!,aimed:action.aimed}:
     tool==='rammer'?{tool,timeMs:start,holdMs:action.holdMs,point}:
     {tool,timeMs:start,point,from:action.from!,velocity:action.velocity})
   if(!ok) return
@@ -272,6 +279,12 @@ function land(action:Stroke,now:number){
       action.wedged=true
       split={id:road.loose.at(-1)!.id,hit,at:now+t.pickStopMs}
     }
+  }
+  if(action.plan){
+    const changed=new Set(action.plan.hits.map(h=>road.plants.indexOf(h.plant)))
+    for(const i of changed)refresh(i)
+    foliageMotion.impact(action.plan,now)
+    if(changed.size||kind==='clump')return
   }
   if(green && kind==='clump'){
     const plant=ground.flat().find(m=>m.metadata.kind==='clump' && Math.hypot(m.position.x-point.x,m.position.z-point.z)<0.15)
@@ -541,7 +554,8 @@ engine.runRenderLoop(() => {
   const age=stroke?now-stroke.start:0
   const contact=stroke?.tool==='spade'?t.digContactMs:stroke?.tool==='billhook'?t.hookContactMs:
     stroke?.tool==='pick'?t.pickContactMs:stroke?.tool==='hammer'?t.hammerContactMs:stroke?.hard?t.fastStrikeMs:t.strikeMs
-  const lead=stroke?Math.sin(Math.PI*Math.min(1,age/contact)):0
+  const braceAt=stroke?.plan?contact-t.hookSweepMs/2:contact
+  const lead=stroke?Math.sin(Math.PI*Math.min(1,age/braceAt)):0
   const heave=tool==='hands' && !stroke?Math.sin(Math.PI*Math.min(1,(now-lastSwing)/t.swingMs)):0
   const brace=holding===undefined?0:Math.sin(Math.PI*Math.min(1,holding/t.liftMs))
   const dip=0.032*brace+lead*(stroke?.tool==='spade'?0.072:stroke?.tool==='hammer'?0.018:-0.033)+0.09*heave+
@@ -552,8 +566,10 @@ engine.runRenderLoop(() => {
   camera.position.y=eye-dip
   camera.rotation.x=clamp(pitch+dip*0.44,-t.maxPitch,t.maxPitch)
   transfer.draw(now)
+  foliageMotion.draw(now,stroke?(stroke.landed?undefined:stroke.plan):hit.plan)
   scene.render()
   camera.rotation.x=pitch
+  foliageMotion.restore()
   transfer.restore()
   camera.position.y=eye
 })

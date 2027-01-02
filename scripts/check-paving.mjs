@@ -13,13 +13,14 @@ import assert from 'node:assert/strict'
 
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
-const labour=process.argv.includes('--labour')
+const clearing=process.argv.includes('--clearing')
+const labour=clearing||process.argv.includes('--labour')
 const cameraTest=labour||process.argv.includes('--camera') || process.argv.includes('--survey')
 const root='artifacts/stage2/'
 const direct=process.argv.includes('--direct'),finish=process.argv.includes('--finish')
 const loop=process.argv.includes('--loop'),survey=process.argv.includes('--survey')
 const pull=process.argv.includes('--pull')
-const tapeName=labour?'labour':pull?'pull':loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
+const tapeName=clearing?'clearing':labour?'labour':pull?'pull':loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
 const finishTape=finish?JSON.parse(await readFile(root+'tape.json','utf8')):[]
 const last=finishTape.at(-2)
 const plain = process.argv.includes('--static')
@@ -58,7 +59,7 @@ if (!plain) await build({
         }
         scene.render()
         camera.rotation.x=pitch
-      `) + `\nobserve(road,camera,aim,()=>angle)`
+      `) + `\nobserve(road,camera,aim,()=>angle,${clearing})`
     },
   }],
 })
@@ -354,7 +355,10 @@ try {
       await click()
       return check(s=>Math.hypot(s.nodes.at(-1).x-x,s.nodes.at(-1).z-z)<.04,name)
     }
-    if(labour){
+    if(clearing){
+      const {clearPlants}=await import('./check-clearing.mjs')
+      await clearPlants({go,check,read,aim,tool,input,click,tick,snap,quarterTurns})
+    }else if(labour){
       const {actions}=await import('./actions.mjs')
       await actions({go,look,check,read,aim,tool,input,click,tick,snap,quarterTurns})
     }else if(pull){

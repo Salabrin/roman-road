@@ -1,3 +1,4 @@
+import type {Sweep} from '../rules/clearing.ts'
 import { stoneMesh } from './mineral.ts'
 import {foliage} from './plants.ts'
 import {loadFactor} from '../rules/paving.ts'
@@ -36,9 +37,10 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     box(wood, 0, 0.06, 0, 0.05, 0.4, 0.05),
     box('#634535', 0, 0.21, 0, 0.069, 0.08, 0.065),
     box(iron, -0.005, 0.347, 0, 0.094, 0.22, 0.032),
-    box(edge, -0.055, 0.347, 0, 0.02, 0.22, 0.033),
+    box(edge, -0.055, 0.347, 0, 0.02, 2*t.bladeDepth, 0.033),
     box(iron, -0.048, 0.455, 0, 0.18, 0.076, 0.034, 0.16),
     box(edge, -0.134, 0.407, 0, 0.048, 0.11, 0.033, -0.43))
+  billhook.name='billhook'
   // Every part, including the cuffs, is in camera space. The two grips
   // interpolate along the same shaft that terminates at the working face.
   const pole = shape(material, box(wood, 0, 0, 0, 0.069, 0.069, 1))
@@ -80,7 +82,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     mesh.rotation.set(-Math.asin(v.y / mesh.scaling.z), Math.atan2(v.x, v.z), 0)
   }
   const ease = (x: number) => x * x * (3 - 2 * x)
-  return (tool: Tool|'hammer', road: Road, distance:number, angle:number, ready: number, swing: number, action?: { wedge?:{driving:boolean,across:boolean}, contact?: Vector3, glance?: boolean, wedged?:boolean,variation:number, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
+  return (tool: Tool|'hammer', road: Road, distance:number, angle:number, ready: number, swing: number, action?: { plan?:Sweep, wedge?:{driving:boolean,across:boolean}, contact?: Vector3, glance?: boolean, wedged?:boolean,variation:number, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
     frame.scaling.set(0.78 * camera.getEngine().getAspectRatio(camera) / (16 / 9), 0.72, 1)
     const bare = tool === 'hands'
     const digging = tool === 'spade'
@@ -296,14 +298,36 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       const slice=Math.max(0,Math.min(1,(age-wind)/(t.hookContactMs-wind)))**2.4
       const back=ease(Math.max(0,(age-t.hookContactMs-46)/(t.hookMs-t.hookContactMs-46)))
       const extend=reach*(1-back),pull=slice*(1-back)
-      left.position.addInPlace(new Vector3(0.49,0.44,0.81).scale(extend))
+      left.position.addInPlace(new Vector3(.1,.18,.29).scale(extend))
       // Let the wrist roll off stone after the short contact stop.
       const deflect=action?.glance?Math.sin(back*Math.PI):0
       right.position.y+=0.19*deflect
       right.position.addInPlace(new Vector3(-0.15*extend-0.45*pull,0.23*extend,0.85*extend-0.46*pull))
+      billhook.rotationQuaternion=null
       billhook.scaling.setAll(1.04)
       billhook.rotation.set(0.41+0.38*extend,-0.2,0.035+0.28*extend+0.96*pull-0.36*deflect)
-      if(action?.contact && pull){
+      if(action?.plan){
+        const {centre,angle}=action.plan
+        const start=t.hookContactMs-t.hookSweepMs/2,end=start+t.hookSweepMs
+        const blend=ease(Math.max(0,Math.min(1,age/start,(t.hookMs-age)/(t.hookMs-end))))
+        const across=t.sliceRadius*(1-2*ease(Math.min(1,Math.max(0,(age-start)/t.hookSweepMs))))
+        // Carry the entire sharpened edge across the rules rectangle.
+        // Undo the foreground scale, including the narrow-screen fit.
+        const view=camera.getViewMatrix(),dx=Math.sin(angle),dz=Math.cos(angle)
+        const contact=new Vector3(centre.x+dz*across,centre.y,centre.z-dx*across)
+        const edge=Vector3.TransformCoordinates(contact,view).divide(frame.scaling)
+        const shaft=Vector3.TransformNormal(new Vector3(dx,0,dz),view).divide(frame.scaling)
+        const length=shaft.length()
+        shaft.normalize()
+        const side=Vector3.TransformNormal(new Vector3(dz,0,-dx),view).divide(frame.scaling).normalize()
+        side.subtractInPlace(shaft.scale(Vector3.Dot(side,shaft))).normalize()
+        const q=Quaternion.RotationQuaternionFromAxis(side,shaft,Vector3.Cross(side,shaft))
+        const handle=edge.subtract(shaft.scale(.347*length)).add(side.scale(.055))
+        Vector3.LerpToRef(right.position,handle,blend,right.position)
+        billhook.rotationQuaternion=Quaternion.Slerp(Quaternion.FromEulerVector(billhook.rotation),q,blend)
+        billhook.scaling.y+=blend*(length-1.04)
+        billhook.scaling.x-=blend*.04
+      }else if(action?.contact && pull){
         const target=Vector3.TransformCoordinates(action.contact,camera.getViewMatrix()).divide(frame.scaling)
         const {x,y,z}=billhook.rotation
         const blade=new Vector3(-.058,.36,0).applyRotationQuaternion(Quaternion.RotationYawPitchRoll(y,x,z))
@@ -316,6 +340,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     connect(sleeves[1],new Vector3(0.53,-0.76,0.45),right.position)
     const weight=1-loadFactor(road)
     step+=distance*8
+    if(action?.plan){grip.position.setAll(0);return}
     grip.position.set(-swing*0.045,-swing*(carried?0.18:0.09)-low*(bare && held!==null?0.16:0.47),swing*0.18)
     if(distance>0&&weight){
       grip.position.x+=.048*weight*Math.sin(step)
