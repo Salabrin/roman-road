@@ -13,11 +13,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 07 ·
 
 ## Next
 
-- The cradle and wedge of build 07 are approved (D61). Stage 2 stays open: no verdict yet on layout, pay and the ending.
+- [Stage 2 fix round 7](stages/2/FIX-7.md) goes to the builder: plants that show where to cut (D62). The cradle and wedge are approved (D61). Stage 2 stays open: no verdict yet on layout, pay and the ending.
 
 ## Waiting on the director
 
-1. More play notes on stage 2, or the stage verdict.
+1. Give the fix round 7 prompt to the builder, then play again.
 
 Open design questions, none blocking stage 1:
 
