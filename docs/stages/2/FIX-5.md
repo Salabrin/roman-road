@@ -41,4 +41,23 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2027-01-02 · Stage 2 · 06 · Built for review.
+
+### Decisions
+
+- The director chose facing at set-down, with Q and E as for paving. The cut stays fixed after loading. If that angle leaves a piece below the existing minimum, I search both ways for the nearest usable direction. The director allowed a small piece to rest on the outer baulk if physically supported. I turn the heavier side inward along the same cut line and seat it over a flush tie and the rail. Both halves have mass centred on their actual polygons and fall freely if support goes away.
+- The director asked to block only actual obstructions and show them in the world. I test the proposed solid against loose pieces, try the other tie for a cross-cut and pulse obstructing pieces amber on refusal. The load stays in hand. The scripted road player moves obstructing offcuts aside with ordinary orders.
+- I used two 1.5 × 0.16 × 0.15 m baulks on 0.32 m centres and two flush ties. Drawing, placement and collisions use the same timber outline. The cradle keeps the 0.4 carrying factor. A block moves from the hands in 300 ms. Its back face then stays fixed and the hammer follows each new seam. I lever a freed slab about its lower edge for 140 ms, then release it just past balance with zero launch speed. Gravity and contact form the row. The last piece stays seated upright until lifted or its support is removed. Slab shapes, yield and paving tolerances are unchanged.
+
+### Checks
+
+- `npm test` passed 100/100 in 26.2 s. Checks include ledge refusal, the open channel, true obstructions, fixed pose, first-blow crack only, release at rest, settlement clear of the block, individual pickup, free last piece, cut support and removal, volume and exact replay. Extra local seed 42 physics checks on level ground passed for 74 blocks and 199 legal cross-cuts including recut chips.
+- `npm run test:roads` passed 1/1 in 79.2 s. The short bent road took 1,690 orders, 117 placements and paid 480 coins once for 6.88 m. Cart, summary and exact replay passed. Two of 70 casual offers were refused, both at the edge. TypeScript and the production Vite build passed.
+- At 1280 × 720 and 1024 × 768, `scripts/check-paving.mjs --labour` used pointer lock, mouse and keyboard, a controlled clock and a read-only observer from a fresh seed 42 contract. Carried and placed the cradle, measured 0.4 walking speed and turns of ±89.954° with zero roll. Quarry blocks of six and four took ten and six blows. The dug stone gave three slabs in four blows. Checked the stationary mesh transform through the blows, paused after the first separation and held to finish. Lifted all 13 slabs individually, tried a blocked reload, turned one slab with Q/Q/E, cut it in two blows and lifted both halves, one from the timber and one from the ground.
+- Replayed all 1,314 steps per size on the uninstrumented production build with `--static --labour`. Both passed without browser warnings or errors. Reviewed local captures in `artifacts/stage2/static/` at both widths. See `cradle`, `six-loading`, `six-whole`, `six-crack`, `six-one`, `six-row`, `six-last`, `obstruction`, `four-row`, `dug-row` and `across-whole/crack/down` with width suffixes.
+
+### Failures and limits
+
+Early narrow cuts tipped off their support when simulated about the bounding box. Using the area centroid and seating the heavier side inward fixed that. Some resting edges chattered, so the rules also check sustained pose stability before sleeping. Early control runs aimed through the channel or at a slab covered by its neighbour. I aimed at the timber, lifted from the top of the row and corrected the pickup check to account for the four already set aside. The stowed hammer crossed the row in the first captures. I moved it to the free end and checked the production screenshots again.
+
+Lower slabs can be obscured until the upper ones are lifted. I did not test every seed, crowded landing area, slope or pickup order, other browsers or hardware, the hosted page, or subjective play feel. The road run was the short scripted contract. No full-length playthrough.
