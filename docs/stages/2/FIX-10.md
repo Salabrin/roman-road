@@ -1,4 +1,4 @@
-# Stage 2, fix round 10: a real person's view
+# Stage 2, fix round 10: a real person's view, and a drag that does not stick
 
 For the existing builder conversation. Same branch, `stage/2-contract-line`. Merge `main` into it first; keep `main`'s STATUS, DECISIONS, DESIGN, ROADMAP and LEARNINGS as they are on `main`.
 
@@ -17,6 +17,21 @@ Real sizes here are the planner's estimates, not sourced. Numbers go in tuning.
 5. **The rammer is drawn at real size**: about 1.3 m tall, head about 0.3 m across. The print it leaves does not change. If one small head making one wide print looks wrong, let the blow read as a few quick strikes across the print; say what you did.
 6. **The contract board is about 1 m wide**, on a post, its middle near eye height. Its text stays readable from 2 m.
 
+## Dragging a felled lentisk
+
+The director played build 10 and wrote:
+
+> Also, when attempting to drag trunks they get stuck a lot without a clear reason
+
+Cause, read from `src/rules/drag.ts`: the whole silhouette, leaves included (about 1.8 m wide), is tested against every plant, loose stone, slab, exposed buried stone, the cradle and buildings, and any new contact stops the player dead. That was the planner's rule in round 9 and it was wrong. Change it so that a drag stops rarely, and always for a reason that can be seen:
+
+7. **Leaves give way.** Only the trunk and the wood of the branches can catch. The leafy parts pass over and through other things; where they brush something, the leaves visibly bend or shake.
+8. **Low things are ridden over.** Loose stones, slabs, dug-up stones, stumps, tussock grass and rockrose do not catch a dragged lentisk. Only what stands taller and firm does: a standing lentisk's trunk, an outcrop, the cradle, a building.
+9. **It slides round, it does not stop.** When the wood meets one of those, the piece turns or slips sideways along it and the player keeps walking, slowed. The player is held only when the wood is truly wedged between two things.
+10. **A catch is shown.** Where the wood is held, it visibly strains at that point: the branch bends against the thing and shudders. No text.
+
+Report how far a lentisk felled in the thickest part of the woods can be dragged towards open ground before it is held, before and after, over a few seeds.
+
 ## Does not change
 
 Reach, walking speed, the spade's bite, the rammer's print, the size, weight and carrying of stones, slabs and blocks, plant sizes, the gate and its banner. No rule in `src/rules/` changes except values that depend on eye height, if any; say which.
@@ -27,6 +42,7 @@ The stamp for this round starts at **Stage 2 · 11**.
 
 - `npm test`, `npm run test:roads`, `npm run build`, `node scripts/check-docs.mjs`.
 - Pictures at 4:3, 16:9 and 21:9 of: empty hands, each tool at rest, a carried raw stone, four slabs, the cradle, a full armful. In each, the aim point and the ground under it are visible.
+- A test that a dragged lentisk passes over a loose stone and a rockrose, slides round a standing lentisk, and is held only when wedged.
 - From standing, every job still reaches the ground it could reach before: dig, ram, cut a lentisk at the trunk base, place a slab against another.
 
 ## Report
