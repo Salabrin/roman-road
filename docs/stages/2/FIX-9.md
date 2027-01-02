@@ -50,4 +50,39 @@ Write results in a "Results" section at the end of this file, with your own deci
 
 ## Results
 
-To be filled in by the builder.
+2027-01-02 · Stage 2 · 10 · gameplay commit `30b760f` on `stage/2-contract-line`. Director play pending.
+
+### Cutting and removal
+
+I ran `node scripts/brush.mjs` on builds 09 and 10. For each aim I used seed 42, lentisks 1, 52 and 70 in isolation, each from north, south, east and west. Base aims at 13 cm. Middle works across the forks at 46 cm, then the trunk. Top starts at 1.15 m, works down through 89 and 68 cm and then uses the middle sequence.
+
+| Aim | 09 blows (12 trials) | 10 blows (12 trials) | 10 mouse run at both sizes |
+| --- | --- | --- | --- |
+| Base | 2 | 2 | 2 |
+| Middle | 4–5, mean 4.5 | 3 | 3 |
+| Top down | 7–8, mean 7.5 | 6 | 6 |
+
+The new limit makes clearing cut pieces slower. These are simulated times from the start of pickup through the last throw or release. I excluded cutting, switching tools, aiming, walking between loads and stump work. Each throw takes 300 ms. Each new pickup takes 200 ms within a continuous hold. Build 09 gathered the entire plant in one 300 ms grab.
+
+| Already cut, seed 42 | 09 actions and time | 10 actions and time |
+| --- | --- | --- |
+| Rockrose 0, 12 stems | 1 grab + 1 throw, 0.60 s | 2 holds (8 + 4 pickups) + 2 throws, 3.00 s |
+| Lentisk 52, branches first, 6 pieces | 1 grab + 1 throw, 0.60 s | 3 holds (2 pickups each) + 3 throws, 2.10 s |
+| Lentisk 1, felled whole | 1 grab + 1 throw, 0.60 s | 1 hold, walk and release, 1.40 s |
+
+The drag trial moves the trunk end 3 m on a clear diagonal at the loaded pace in 20 ms steps. The grip draws in from 1 m to 82 cm as the player walks. Obstacles and approach time can make this take longer.
+
+### Decisions
+
+- The director specified gathering on brush and throwing elsewhere. A bare trunk counts as bulk 4. Only a trunk with branches drags. A pulled stump remains a single hand load. A tree may be pulled out of an overlap it starts in.
+- I raised the fork centre to 36 cm, leaving at least 30 cm clear below the thickest branch. The guide moves the foot of the trunk. The first trunk hit still shudders and notches. High cuts still leave lower sections standing.
+- A hold uses the initial aim point so taking one piece cannot redirect the next ray through the gap. I kept the 1.5 m cluster around that point, bounded by hand reach. Pieces that fit stir and come in nearest first, skipping oversized pieces. One refused piece nudges. Half and full loads give walking factors 0.925 and 0.85. Dragging gives 0.6.
+- I used short steps and a chain of circles along the fallen wood, including leafy tips, to check clearance during turns. The player can back up to slacken the pull. Throws use deterministic spread within 2.9 m. Overlapping pieces stack by bulk on earlier pieces and settle again on pickup. Flight is drawn between the order's start and destination. This is a simple layered heap, without rigid-body simulation of individual twigs. Ground obstruction keeps the existing local radius per piece. Stump and soil rules are unchanged.
+
+### Checks, failures and limits
+
+- `npm test` passed 122/122, including 100 seeds for bare height and branch hits, guide selection, trunk blows, pickup order, cooldown and capacity, carried bulk, identity after throwing, speed, snagging on plants, loose stone, outcrop, cradle and house, release and deterministic replay. `npm run test:roads` passed 1/1. The short player cuts the forks first and takes individual pieces. Orders rose from 1,612 to 1,691. Both runs had 117 placements, 6.88 m, 480 coins, cart, summary and exact replay. Both refused 2 of 70 casual offers at the edge. TypeScript and Vite passed.
+- In Chrome, `scripts/check-paving.mjs --brush` used pointer lock, keyboard, mouse, a controlled clock and read-only probes at 1280 × 720 and 1024 × 768. The base was targetable from all four sides. Verified the pulsing section, all three aims, release at half load, resuming to full, one refused piece moving without entering the arms, carried mesh IDs, three pairs from the cut-up lentisk, and three eight-stem loads thrown onto one spot. The 24 pieces reached a maximum stacking offset of 56 cm. Dragged a whole lentisk around a shrub and an outcrop, stopped in the gap and released it in place. Both loaded turn checks gave ±89.954° and zero roll. Replayed 598 inputs per size on the production build with `--static --brush`. No console errors. Also passed the separate removal, clearing and labour control routes at both sizes during development.
+- Reviewed local sheets `artifacts/stage2/brush10-1280.jpg` and `brush10-1024.jpg`. From top left they show the trunk, two guide phases, half, full, refusal, branches, drag and heap. Full captures including the four sides, before refusal and mid-throw are in `artifacts/stage2/static/`. The pulse and nudge are subtle in stills.
+- The old grab tests expected an entire cluster on one click. I updated them for individual pickups. Type checking caught an incomplete house fixture. My first drag route snagged on another plant, so I took a wider approach and kept a deliberate snag at the end. A straight walk over the grip could leave the crown leading indefinitely. A failing test reproduced it and now verifies that the crown turns behind. The first refusal probe mistook the resting mesh offset for motion. It now compares the same pieces before and during the nudge.
+- I did not check other browsers or hardware, the hosted page, all possible tangles or a full-length road. Scripted aims and measured times do not establish how easily a new player finds the trunk or whether the extra trips feel worthwhile.
