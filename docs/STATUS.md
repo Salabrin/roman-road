@@ -29,4 +29,5 @@ Open design questions, none blocking stage 1:
 
 ## Known wrong
 
+- Ramming ground that is already firm can turn it grass coloured near the middle of the print: `bed.ts` sets the print field to the distance from the print's edge and `surface.ts` blends to grass above 0.16. Read in the code by the planner and the art thread, not seen running. For the next builder round.
 A road takes about 17 slabs a metre, near 700 for the direct line. A casual paving pass leaves gaps that keep the full width from closing. Nobody has built a full-length road. The planner has never seen a build running. See the [review](stages/2/REVIEW.md).
