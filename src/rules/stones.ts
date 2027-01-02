@@ -178,7 +178,7 @@ export class Stones {
   }
   inTimbers(p:Point,base:number){
     return timbers.flatMap(a=>this.#intersections(new Box(new Vec3(a.w/2,a.h/2,a.d/2)).convexPolyhedronRepresentation,
-      new Vec3(p.x+a.x,base+a.h/2,p.z+a.z),new Quaternion()))
+      new Vec3(p.x+a.x,base+a.base+a.h/2,p.z+a.z),new Quaternion()))
   }
   inStock(s:Stock){
     const {x,y,z}=s.centre
@@ -208,7 +208,7 @@ export class Stones {
     }
     if(!p)return
     const body=this.#block=new Body({position:new Vec3(p.x,p.y,p.z)})
-    for(const a of timbers)body.addShape(new Box(new Vec3(a.w/2,a.h/2,a.d/2)),new Vec3(a.x,a.h/2,a.z))
+    for(const a of timbers)body.addShape(new Box(new Vec3(a.w/2,a.h/2,a.d/2)),new Vec3(a.x,a.base+a.h/2,a.z))
     this.#world.addBody(body)
   }
 
@@ -286,6 +286,7 @@ export class Stones {
     const h=dimensions(vertices).width/2,d=height/2
     const body=this.#piece(id,s.front-d,s.base+h,s.z)
     body.quaternion.setFromEuler(0,0,s.tilt)
+    body.linearDamping=t.partDamping
     body.type=Body.KINEMATIC
     body.aabbNeedsUpdate=true
     this.#tipping.set(body,{base:s.base,edge:s.front,h,d,age:0})
@@ -338,6 +339,7 @@ export class Stones {
     const body=this.#spawn(id,p.x+delta.x,base+height/2+.001,p.z+delta.z+side*.006,width,length,height,
       v.map(a=>({x:a.x-centre.x,z:a.z-centre.z})))
     this.loose.at(-1)!.vertices=v
+    body.linearDamping=t.partDamping
     this.#centres.set(body,centre)
     body.quaternion.copy(q)
     this.#settling.set(body,{p:body.position.clone(),q:q.clone(),ms:0})
@@ -376,7 +378,7 @@ export class Stones {
     const {width,length}=piece?dimensions(piece.vertices):{width:t.stoneWidth,length:t.stoneLength}
     const block=this.#block?.position
     if(block)for(const a of timbers)if(Math.abs(x-block.x-a.x)<(width+a.w)/2 && Math.abs(z-block.z-a.z)<(length+a.d)/2)
-      top=Math.max(top,block.y+a.h)
+      top=Math.max(top,block.y+a.base+a.h)
     if (this.#soil && Math.abs(x)<=extent && z>=-t.apron && z<=end+t.apron) {
       const i = soilIndex({x,z})
       if (this.#soil.depth[i]) top=Math.max(top,this.#soil.base[i]+this.#soil.depth[i])

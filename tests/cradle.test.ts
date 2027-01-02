@@ -1,6 +1,7 @@
 import {test,expect} from 'vitest'
 import {apply,advance,start,type Order,type Road} from '../src/rules/road.ts'
 import {blockAt,offerLoad,stock} from '../src/rules/masonry.ts'
+import {railEdge} from '../src/rules/cradle.ts'
 import {areaOf,box,cut,layers} from '../src/rules/polygon.ts'
 import {tuning as t} from '../src/tuning.ts'
 
@@ -9,6 +10,16 @@ function yes(r:Road,o:Order){expect(apply(r,o),JSON.stringify(o)).toBe(true)}
 function hammer(r:Road){
   yes(r,{tool:'hammer',timeMs:r.ready.hammer,facing:{x:1,z:0}})
 }
+
+test('sleepers raise the rails and extend the outline only below their ends',()=>{
+  const r=start(42),b=r.block
+  expect(t.blockHeight).toBeCloseTo(.4)
+  expect(blockAt(r,{x:b.x+t.sleeperOffset,z:b.z-.35})).toBe(true)
+  expect(blockAt(r,{x:b.x+t.sleeperOffset,z:b.z-.37})).toBe(false)
+  r.physics.putDown(23,{x:b.x,z:b.z},0)
+  advance(r,2000)
+  expect(r.loose[0].y).toBeCloseTo(t.blockHeight+r.raw.get(23)!.height/2,2)
+})
 
 test('fixed back face, free last slab and individual pickup, from quarry and soil',()=>{
   function run(id:number){
@@ -49,6 +60,11 @@ test('fixed back face, free last slab and individual pickup, from quarry and soi
     expect(settled[0].y).toBeCloseTo(t.bedRise/2,3)
     for(const [i,s] of settled.entries()){
       expect(s.sleeping).toBe(true)
+      // Distance of the centre to the nearest point on the cradle's
+      // outer rectangle. No centre may settle in the space below it.
+      const dx=Math.abs(s.x-b.x),dz=Math.abs(s.z-b.z-railEdge+t.sleeperLength/2)
+      expect(Math.hypot(Math.max(0,dx-t.railLength/2),Math.max(0,dz-t.sleeperLength/2))).toBeLessThan(1)
+      if(dx<t.railLength/2 && dz<t.sleeperLength/2)expect(s.y).toBeGreaterThan(t.blockHeight-.001)
       if(i)expect(s.x).toBeLessThan(settled[i-1].x-.08)
       expect(r.slabs.get(s.id)).toEqual(parts[i])
     }
