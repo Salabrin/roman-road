@@ -13,11 +13,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 09 ·
 
 ## Next
 
-- The director plays build 09 ([review](stages/2/REVIEW-FIX-8.md)): cues for what to do next on a plant, quicker clearing, firm ground keeps its colour. Stage 2 stays open: no verdict yet on layout, pay and the ending.
+- [Stage 2 fix round 9](stages/2/FIX-9.md) goes to the builder: a lentisk with a visible trunk and fewer blows, and cut plants gathered piece by piece with a limit (D63). Stage 2 stays open: no verdict yet on layout, pay and the ending.
 
 ## Waiting on the director
 
-1. Play stage 2 build 09.
+1. Give the fix round 9 prompt to the builder, then play again.
 
 Open design questions, none blocking stage 1:
 
