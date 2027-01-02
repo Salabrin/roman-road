@@ -174,3 +174,15 @@ test('each tool repeats on hold, each material accepts each in-range tool',()=>{
   expect(repeat(true,false,'hands',true)).toBe('swing')
   expect(repeat(true,false,'hands',false)).toBeUndefined()
 })
+
+test('firm print values stay below the grass colour blend on repeated and overlapping blows',()=>{
+  const {b,hit}=fixture()
+  patch(p,1.5,1.5,k=>{b.depth[k]=t.firmDepth;update(b,k)})
+  for(const x of [0,0,.4,-.28]){
+    hit('rammer',{...p,x})
+    expect(b.firmness[i]).toBe(1)
+    let maximum=0
+    patch(p,1.5,1.5,k=>{if(b.firmness[k]===1)maximum=Math.max(maximum,b.impression[k])})
+    expect(maximum).toBeLessThan(.16)
+  }
+})

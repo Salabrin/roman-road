@@ -152,7 +152,8 @@ export function brush(bed: Bed, at: Point, power: number, rocks: Embedded[], blo
     } else if (power) {
       if (bed.firmness[i] === 1) {
         if(dist<=ramRadius){
-          bed.impression[i]=Math.abs(dist-ramRadius)
+          // As on the first blow, keep print distances in the earth range.
+          bed.impression[i]=Math.min(bed.impression[i],ramRadius-dist)
           update(bed,i)
         }
         return

@@ -287,10 +287,12 @@ export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
   const touches=(q:Point)=>dig?bite(q)>0:Math.hypot(p.x-q.x,p.z-q.z)<=radius
   const near=(a:Point)=>Math.abs(a.z-p.z)<=t.cleanupReach+t.slabMax && Math.abs(a.x-p.x)<=t.cleanupReach+t.slabMax
   const roots=road.plants.filter(a=>(a.cuts||a.stump||a.crown)&&near(a))
-  if(dig)for(const a of roots)if(a.crown){
-    const radius=a.size*t.rootRadius
+  if(dig)for(const a of roots)if(a.crown || (a.stump&&!a.pried)){
+    const radius=a.stump?t.roots:a.size*t.rootRadius
     patch(a,radius,radius,(_,q)=>{
-      if(a.crown && rooted(a,q) && planned(road,q) && touches(q))a.crown=false
+      if(!planned(road,q) || !touches(q))return
+      if(a.crown && rooted(a,q))a.crown=false
+      if(a.stump && !rooted(a,q) && Math.hypot(q.x-a.x,q.z-a.z)<=t.roots)a.pried=true
     })
   }
   const rocks=road.buried.filter(near)
