@@ -1,6 +1,6 @@
 import {test,expect} from 'vitest'
 import {tuning as t} from '../src/tuning.ts'
-import {cut,discard,gather,type Plant} from '../src/rules/clearing.ts'
+import {sweep,cut,discard,gather,type Plant} from '../src/rules/clearing.ts'
 import {grow,along,stems,obstacles} from '../src/rules/limbs.ts'
 import {apply} from '../src/rules/road.ts'
 import {sample} from '../src/rules/bed.ts'
@@ -62,12 +62,86 @@ test('low sweep leaves one grass crown which comes out in the first digging stro
 test('two hits on a thick branch, surviving limbs collide, trunk last',()=>{
   const r=start(42),a=plant(2),limbs=grow(a,42)
   const q=stems(a)[1],n=obstacles(a).length
+  const thick=limbs[1],seed=thick.wood[0].seed
   cut(r,a,q,from)
-  expect(limbs[1].nick).toBeDefined()
-  expect(r.brush).toHaveLength(0)
+  expect(thick.nick).toBeDefined()
+  expect(r.brush.some(b=>b.wood![0].seed===seed)).toBe(false)
   cut(r,a,q,from)
-  expect(r.brush).toHaveLength(1)
+  expect(r.brush.filter(b=>b.wood![0].seed===seed)).toHaveLength(1)
   expect(obstacles(a).length).toBeLessThan(n)
   expect(a.stump).toBeFalsy()
   expect(limbs.at(-1)!.trunk).toBe(true)
+})
+
+test('25 cm sweep, closest wood only on a miss, no height or plant jumps',()=>{
+  const point={x:0,y:.45,z:2}
+  function pole(x:number,z:number):Plant{
+    return {x,z:2+z,size:.88,cuts:1,limbs:[{wood:[{
+      a:{x:0,y:0,z:0},b:{x:0,y:1,z:0},leaf:.1,radius:.01,seed:x+z
+    }]}]}
+  }
+  const edge=t.bladeDepth+.01
+  expect(t.bladeDepth*2).toBe(.25)
+  for(const sign of [-1,1]){
+    expect(sweep([pole(0,sign*edge)],point,from).hits).toHaveLength(1)
+    expect(sweep([pole(0,sign*(edge+.001))],point,from).hits).toHaveLength(0)
+    expect(sweep([pole(sign*(t.sliceRadius+.01),0)],point,from).hits).toHaveLength(1)
+    expect(sweep([pole(sign*(t.sliceRadius+.011),0)],point,from).hits).toHaveLength(0)
+  }
+  const both=[pole(0,.1),pole(.2,.03),pole(.2,.19)]
+  const direct=sweep(both,point,from,2)
+  expect(direct.shifted).toBe(false)
+  expect(direct.hits.map(h=>h.plant)).toEqual(both.slice(0,2))
+  const mixed=[pole(0,edge+.25),pole(.03,edge+.24)]
+  const assisted=sweep(mixed,point,from,0)
+  expect(assisted.shifted).toBe(true)
+  expect(assisted.centre).toEqual({...point,z:2.25})
+  expect(assisted.hits.map(h=>h.plant)).toEqual([mixed[0]])
+  mixed[0].z+=.001
+  expect(sweep(mixed,point,from,0).hits).toHaveLength(0)
+  expect(sweep(mixed,{...point,y:1.01},from,1).hits).toHaveLength(0)
+})
+
+test('predicted severances equal fallen wood through repeated swings from many angles',()=>{
+  const r=start(42)
+  for(const index of [56,6,52]){
+    const original=r.plants[index]
+    let cuts=0,misses=0
+    for(let i=0;i<120;i++){
+      const a=structuredClone(original)
+      const point={x:a.x+.61*Math.sin(i*2.3),z:a.z+.48*Math.cos(i),y:.09+(i%14)*.087}
+      const from={x:a.x-2*Math.cos(i*.64),z:a.z+2*Math.sin(i*.64)}
+      for(let hit=0;hit<2;hit++){
+        const before=structuredClone(a)
+        const preview=sweep([a],point,from,0)
+        expect(a).toEqual(before)
+        const expected=preview.hits.filter(h=>h.sever).map(h=>new Set(h.limb.wood.map(s=>s.seed)))
+        r.brush=[]
+        cut(r,a,point,from)
+        expect(r.brush).toHaveLength(expected.length)
+        r.brush.forEach((b,j)=>expect(b.wood!.every(s=>expected[j].has(s.seed))).toBe(true))
+        cuts+=expected.length
+        if(!preview.hits.length){misses++;expect(a).toEqual(before)}
+      }
+    }
+    expect(cuts).toBeGreaterThan(0)
+    expect(misses).toBeGreaterThan(0)
+  }
+})
+
+test('leaf height above wood leaves plant and brush intact, assisted orders replay exactly',()=>{
+  function run(){
+    const r=start(42),a=r.plants[6]
+    const top=Math.max(...a.limbs!.flatMap(l=>l.wood.map(s=>s.b.y)))
+    const before=structuredClone(a)
+    const strike=(y:number)=>apply(r,{tool:'billhook',timeMs:r.ready.billhook,aimed:6,
+      from:{x:a.x,z:a.z-2},point:{x:a.x,z:a.z-.26,y}})
+    expect(strike(top+.01)).toBe(true)
+    expect(a).toEqual(before)
+    expect(r.brush).toHaveLength(0)
+    expect(strike(.13)).toBe(true)
+    expect(r.brush.length).toBeGreaterThan(0)
+    return [a,r.brush,r.ready,r.impact]
+  }
+  expect(run()).toEqual(run())
 })

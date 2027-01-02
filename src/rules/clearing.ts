@@ -25,38 +25,78 @@ export function freeRoots(r:Road,a:Plant){
 }
 export const canPull=(r:Road,a:Plant)=>a.stump && freeRoots(r,a)>=t.rootFree-(a.pried?t.rootAssist:0)
 
-// Sweep across the aim at the height struck. A severed parent brings
-// its forks with it. A cut above a fork leaves its siblings standing.
-export function cut(r:Road,a:Plant,p:Point & {y?:number},from:Point){
-  const limbs=standing(a)
-  if(!limbs.length)return
+// Plan once against the uncut wood. Nicks are contacts too, so they
+// suppress assistance, but only severed limbs predict movement.
+export type SweepHit={
+  plant:Plant,limb:Limb,crossed:Stem[],point:Tip,y:number,sever:boolean,whole:boolean
+}
+export function sweep(plants:Plant[],p:Point & {y?:number},from:Point,aimed?:number){
   const angle=Math.atan2(p.x-from.x,p.z-from.z),dx=Math.sin(angle),dz=Math.cos(angle)
-  const tree=woody(a),tuft=grass(a)
-  const trunk=tree&&limbs.length===1
-  const floor=trunk?.19:tree?.4:.085
-  const y=Math.max(floor,p.y??floor)
-  const hits=limbs.flatMap(l=>{
-    if(l.trunk&&!trunk)return []
-    const crossed:Stem[]=[]
-    let dist=Infinity
-    for(const s of l.wood){
-      if(y<s.a.y||y>=s.b.y)continue
-      const q=along(s,y),x=a.x+q.x-p.x,z=a.z+q.z-p.z
-      if(Math.abs(x*dz-z*dx)>t.sliceRadius+s.radius || Math.abs(x*dx+z*dz)>t.bladeDepth+s.radius)continue
-      crossed.push(s)
-      dist=Math.min(dist,Math.hypot(x,z))
+  const target=aimed===undefined?undefined:plants[aimed]
+  const nearby=plants.filter(a=>a.cuts && Math.abs(a.x-p.x)<2 && Math.abs(a.z-p.z)<2)
+  // Keep the low stroke at the base of the current tier, then the trunk.
+  const base=target??((p.y??0)<.4?nearby.find(a=>near(a,p,.3)):undefined)
+  const low=base&&woody(base)?standing(base).length===1?.19:.4:.085
+  const height=Math.max(p.y??0,low*(base?.flat?.18:1))
+  const centre={x:p.x,y:height,z:p.z}
+  const candidates=[]
+  for(const plant of nearby){
+    const limbs=standing(plant),y=height/(plant.flat?.18:1)
+    for(const limb of limbs){
+      if(limb.trunk&&limbs.length!==1)continue
+      for(const stem of limb.wood){
+        if(y<stem.a.y||y>=stem.b.y)continue
+        const q=along(stem,y),point={x:plant.x+q.x,y:height,z:plant.z+q.z}
+        const x=point.x-p.x,z=point.z-p.z
+        candidates.push({plant,limb,stem,point,y,u:x*dz-z*dx,v:x*dx+z*dz})
+      }
     }
-    return crossed.length?[{l,crossed,dist}]:[]
-  })
-  if(tree)hits.sort((a,b)=>a.dist-b.dist).splice(1)
-  for(const {l,crossed} of hits){
-    if(crossed.some(s=>s.radius>.04)&&(l.nick===undefined||Math.abs(l.nick-y)>.12)){
+  }
+  const beyond=(v:number,r:number)=>v-Math.max(-r,Math.min(r,v))
+  let du=0,dv=0,best=Infinity
+  for(const {plant,stem,u,v} of candidates){
+    const x=beyond(u,t.sliceRadius),z=beyond(v,t.bladeDepth)
+    const length=Math.hypot(x,z),distance=length-stem.radius
+    if(distance<=1e-9){du=dv=0;break}
+    if(plant===target && distance<=t.hookAssist+1e-9 && distance<best){
+      best=distance
+      // Seat the edge over the wood when possible, never move farther
+      // than the assist distance or change the height of the sweep.
+      const fraction=Math.min(1,(distance+t.hookInset)/length,t.hookAssist/length)
+      du=x*fraction
+      dv=z*fraction
+    }
+  }
+  const shifted=!!(du||dv)
+  centre.x+=du*dz+dv*dx
+  centre.z+=dv*dz-du*dx
+  const hits=new Map<Limb,SweepHit>()
+  for(const {plant,limb,stem,point,y,u,v} of candidates){
+    if(shifted&&plant!==target)continue
+    if(Math.hypot(beyond(u-du,t.sliceRadius),beyond(v-dv,t.bladeDepth))>stem.radius+1e-9)continue
+    let hit=hits.get(limb)
+    if(!hit){
+      hit={plant,limb,crossed:[],point,y,whole:grass(plant),sever:true}
+      hits.set(limb,hit)
+    }
+    hit.crossed.push(stem)
+    if(stem===limb.wood[0])hit.whole=true
+    if(stem.radius>.04&&(limb.nick===undefined||Math.abs(limb.nick-y)>.12))hit.sever=false
+  }
+  return {centre,angle,shifted,hits:[...hits.values()]}
+}
+export type Sweep=ReturnType<typeof sweep>
+
+export function sever(r:Road,{hits,angle}:Sweep){
+  const dx=Math.sin(angle),dz=Math.cos(angle)
+  for(const {plant:a,limb:l,crossed,y,whole,sever} of hits){
+    const limbs=standing(a),tuft=grass(a)
+    if(!sever){
       l.nick=y
       continue
     }
     delete l.nick
     const wood:Stem[]=[],keep:Stem[]=[]
-    const whole=crossed.includes(l.wood[0])||tuft
     for(const s of l.wood){
       if(whole&&s.a.y>=y)wood.push(s)
       else if((tuft||crossed.includes(s))&&s.a.y<=y&&s.b.y>y){
@@ -65,7 +105,7 @@ export function cut(r:Road,a:Plant,p:Point & {y?:number},from:Point){
         if(y>s.a.y)keep.push({...s,b:at,leaf:0,original})
       }else keep.push(s)
     }
-    const low=y<=(trunk?t.stumpCut:tree?t.forkCut:t.lowCut)
+    const low=y<=(l.trunk?t.stumpCut:woody(a)?t.forkCut:t.lowCut)
     if(low||!keep.length){
       limbs.splice(limbs.indexOf(l),1)
       if(l.trunk)a.stump=true
@@ -76,6 +116,9 @@ export function cut(r:Road,a:Plant,p:Point & {y?:number},from:Point){
     r.brush.push({id:r.nextBundle++,kind:a.size,flat:false,angle,wood,pivot,
       origin:{x:a.x,z:a.z},x:a.x+pivot.x+dx*t.brushFall,z:a.z+pivot.z+dz*t.brushFall})
   }
+}
+export function cut(r:Road,a:Plant,p:Point & {y?:number},from:Point){
+  sever(r,sweep([a],p,from,0))
 }
 export function disturb(r:Road,p:Point,radius:number,ram:boolean){
   for(const a of r.brush) if(near(p,a,radius+t.brushRadius)){

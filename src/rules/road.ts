@@ -1,7 +1,7 @@
 import {grow} from './limbs.ts'
 import {contract,planned,survey,type Survey} from './line.ts'
 import {settleFee} from './joints.ts'
-import { rooted, tangled, gather, discard, canPull, cut, disturb, type Plant, type Bundle } from './clearing.ts'
+import { rooted, tangled, gather, discard, canPull, sweep, sever, disturb, type Plant, type Bundle } from './clearing.ts'
 import { finishPatches } from './cleanup.ts'
 import { supply, rockScale } from './supply.ts'
 import { joints, rebuild, sandAt } from './joints.ts'
@@ -119,7 +119,7 @@ export type Road = ReturnType<typeof start>
 export type Order = Survey
   | { tool: 'hammer', facing: Point, timeMs: number }
   | { tool: 'pick', first: number, timeMs: number, point?: Point & { y: number } }
-  | { tool:'billhook', point:Point & {y?:number}, from:Point, timeMs:number }
+  | { tool:'billhook', aimed?:number, point:Point & {y?:number}, from:Point, timeMs:number }
   | { tool:'hands', target:'gather', point:Point }
   | { tool:'hands', target:'discard', point:Point, from:Point }
   | { tool:'hands', target:'pull', id:number }
@@ -330,7 +330,7 @@ export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
     pressDirt(road,p,radius,ram?(hard?t.greenPower:1):0,plant)
   }
   if(hook){
-    for(const a of roots) cut(road,a,p,from)
+    sever(road,sweep(road.plants,order.point,from,order.aimed))
   }else{
     for(const a of roots) if(Math.hypot(a.x-p.x,a.z-p.z)<=radius+(a.stump?t.rootCore:a.size*t.rootRadius)){
       if(ram) a.flat=true
