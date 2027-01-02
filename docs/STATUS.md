@@ -13,11 +13,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 08 ·
 
 ## Next
 
-- The director plays build 08 ([review](stages/2/REVIEW-FIX-7.md)): plants that show where to cut (D62). The cradle and wedge are approved (D61). Stage 2 stays open: no verdict yet on layout, pay and the ending.
+- [Stage 2 fix round 8](stages/2/FIX-8.md) goes to the builder: clearing a plant in about half the time, and the grass colour on re-rammed ground. Stage 2 stays open: no verdict yet on layout, pay and the ending.
 
 ## Waiting on the director
 
-1. Play stage 2 build 08.
+1. Give the fix round 8 prompt to the builder, then play again.
 
 Open design questions, none blocking stage 1:
 
