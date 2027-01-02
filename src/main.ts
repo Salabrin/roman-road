@@ -95,6 +95,7 @@ let shudder: { at:number, id:number } | undefined
 let split: { at:number, id:number, hit:Vector3 } | undefined
 let readyPose = 0
 type Stroke = {
+  wedge?:{driving:boolean,across:boolean}
   from?: Point, velocity?: Point, glance?: boolean, wedged?:boolean, variation:number, kind:Target['kind'], holdMs: number, hard: boolean, contact?: Vector3,
   tool: 'spade' | 'rammer' | 'pick' | 'billhook' | 'hammer', normal?:Vector3, start: number, landed: boolean, first?: number, point: Point, distance: number
 }
@@ -218,11 +219,11 @@ function begin(now:number,hit:ReturnType<typeof aim>,holdMs=0){
     const ray=camera.getForwardRay()
     if(Vector3.Dot(ray.direction,hammerAim)<0.985){hammerAim=undefined;pressing=false;return}
     else{
-      const {seam}=stock(road)
+      const {seam,piece}=stock(road)
       const contact=new Vector3(seam.x,seam.y,seam.z)
       const distance=Vector3.Distance(camera.position,contact)
       if(distance>t.reach || stroke || now<road.ready.hammer) return
-      stroke={tool:'hammer',kind:'block',holdMs:0,contact,normal:Vector3.Up(),variation:Math.sin(++swingNumber*2.43),
+      stroke={tool:'hammer',kind:'block',wedge:{driving:!!b.crack,across:!!piece},holdMs:0,contact,normal:Vector3.Up(),variation:Math.sin(++swingNumber*2.43),
         hard:false,start:now,distance,landed:false,point:contact}
       return
     }
@@ -256,7 +257,7 @@ function land(action:Stroke,now:number){
   if(!ok) return
   jolt=now
   weight=tool==='rammer'?1.18:tool==='pick'?0.94:tool==='billhook'?0.22:0.48
-  if(tool==='hammer'){effects.chips(now,hit,normal);return}
+  if(tool==='hammer'){effects.chips(now,hit,normal,true);return}
   const stone=kind==='boulder'||kind==='block'||kind==='loose'||kind==='paved'||kind==='sand'||kind==='exposed'
   const green=kind==='clump'||kind==='brush'||kind==='stump'
   const strong=tool==='rammer' && !stone && !green
@@ -498,7 +499,7 @@ engine.runRenderLoop(() => {
   }
   updateSurface()
   drawSand(now)
-  drawBlock(stroke?.tool==='hammer')
+  drawBlock(stroke?.tool==='hammer',stroke?.wedge&&!stroke.wedge.driving?now-stroke.start-t.hammerContactMs:Infinity)
   const hit = aim(now-liftedAt>=t.pickupMs*.2)
   const focus=tool==='hands'&&hit.inReach&&hit.target?.kind==='paved'&&road.held===null?hit.target.index:undefined
   if(focus!==focusId){

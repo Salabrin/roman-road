@@ -2,7 +2,8 @@ import { stoneMesh } from './mineral.ts'
 import {foliage} from './plants.ts'
 import {loadFactor} from '../rules/paving.ts'
 import { roots } from './land.ts'
-import { heads, swing as strike } from './strike.ts'
+import {stock} from '../rules/masonry.ts'
+import { heads, wedge, swing as strike } from './strike.ts'
 import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -50,6 +51,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     disc('#573629', -t.ramHeight-0.021, 0.31, 0.035),
     box('#573629', 0, 0, -t.ramHeight - 0.02, 0.14, 0.14, 0.07))
   const {pick,hammer}=heads(material)
+  const spike=wedge(material)
   const blade = shape(material,
     box(iron, 0, 0, -t.spadeHeight / 2, t.spadeWidth, 0.075, t.spadeHeight),
     box(edge, 0, 0, -0.032, t.spadeWidth, 0.083, 0.064),
@@ -78,7 +80,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     mesh.rotation.set(-Math.asin(v.y / mesh.scaling.z), Math.atan2(v.x, v.z), 0)
   }
   const ease = (x: number) => x * x * (3 - 2 * x)
-  return (tool: Tool|'hammer', road: Road, distance:number, angle:number, ready: number, swing: number, action?: { contact?: Vector3, glance?: boolean, wedged?:boolean,variation:number, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
+  return (tool: Tool|'hammer', road: Road, distance:number, angle:number, ready: number, swing: number, action?: { wedge?:{driving:boolean,across:boolean}, contact?: Vector3, glance?: boolean, wedged?:boolean,variation:number, age: number, distance: number, holdMs?: number, hard?: boolean }, raising?: number) => {
     frame.scaling.set(0.78 * camera.getEngine().getAspectRatio(camera) / (16 / 9), 0.72, 1)
     const bare = tool === 'hands'
     const digging = tool === 'spade'
@@ -86,6 +88,17 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     const low = (1 - ready) * t.lowPose * 0.31
     const splitting=tool==='hammer'
     const long = digging || mining || splitting || tool === 'rammer'
+    // A paused first blow leaves the iron in the seam. During the second
+    // blow the stone can already be gone, so retain that blow's contact.
+    const blow=action?.wedge
+    const seated=!blow&&road.block.crack?stock(road):undefined
+    spike.setEnabled(!!seated||!!blow)
+    spike.isPickable=!!seated
+    if(seated){
+      const p=seated.seam
+      spike.position.set(p.x,p.y+.131,p.z)
+      spike.rotation.y=seated.piece?Math.PI/2:0
+    }
     hammer.setEnabled(splitting)
     pick.setEnabled(mining)
     billhook.setEnabled(tool === 'billhook')
@@ -142,7 +155,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
           return
         }
         const rise=i*t.bedRise
-        mesh.position.set(0,held===-1?-.62:bottom+rise*Math.cos(0.32),depth-rise*Math.sin(0.32))
+        mesh.position.set(0,held===-1?-.76:bottom+rise*Math.cos(0.32),depth-rise*Math.sin(0.32))
       })
     }
     pole.scaling.x=pole.scaling.y=1
@@ -150,9 +163,28 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       grip.position.setAll(0)
       // The point is in world space. Express it in the same reference
       // projection as the hands, including a moving camera during windup.
-      const target=action?.contact ? Vector3.TransformCoordinates(action.contact,camera.getViewMatrix()).divide(frame.scaling)
-        : new Vector3(0,0,2)
-      const {head,rotation,scale,shaft,handle,slide}=strike(mining,action?.age??0,target,low,action?.variation??0,!!action?.wedged,!!action?.glance)
+      const view=camera.getViewMatrix()
+      const local=(p:Vector3)=>Vector3.TransformCoordinates(p,view).divide(frame.scaling)
+      const age=action?.age??0
+      const ramp=(u:number)=>ease(Math.max(0,Math.min(1,u)))
+      let reach=0
+      if(blow&&action?.contact){
+        const drive=age-t.hammerContactMs
+        const cap=blow.driving?.131-.070*ramp(drive/55):.174-.043*ramp(drive/45)
+        spike.position.copyFrom(action.contact)
+        spike.position.y+=cap
+        spike.rotation.y=blow.across?Math.PI/2:0
+        // The spare hand seats the iron and clears before impact. On
+        // recoil it lifts the iron clear and brings it back to the grip.
+        const travel=blow.driving?ramp((drive-97)/107):1-ramp(age/133)
+        reach=blow.driving?ramp((drive-43)/54):1-ramp((age-133)/72)
+        const palm=Vector3.TransformCoordinates(new Vector3(-.36,-.25,.92).multiply(frame.scaling),camera.getWorldMatrix())
+        Vector3.LerpToRef(spike.position,palm,travel,spike.position)
+        spike.position.y+=.18*Math.sin(Math.PI*travel)
+      }
+      const target=blow?local(spike.position):action?.contact?local(action.contact):new Vector3(0,0,2)
+      const up=blow?Vector3.TransformNormal(Vector3.Up(),view).divide(frame.scaling).normalize():undefined
+      const {head,rotation,scale,shaft,handle,slide}=strike(mining,action?.age??0,target,low,action?.variation??0,!!action?.wedged,!!action?.glance,up)
       const iron=mining?pick:hammer
       iron.position.copyFrom(head)
       iron.rotationQuaternion=rotation
@@ -161,8 +193,10 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       pole.scaling.x=pole.scaling.y=scale
       grips[1].position.copyFrom(handle)
       grips[0].position.copyFrom(Vector3.Lerp(handle,head,slide))
-      grips[0].setEnabled(mining)
-      sleeves[0].setEnabled(mining)
+      if(blow)grips[0].position.copyFrom(Vector3.Lerp(new Vector3(-.46,-.6,.74),
+        local(spike.position).add(new Vector3(-.081,-.09,0)),reach))
+      grips[0].setEnabled(mining||reach>0)
+      sleeves[0].setEnabled(mining||reach>0)
       connect(sleeves[0],new Vector3(-0.44,-0.66,0.56),grips[0].position)
       connect(sleeves[1],new Vector3(0.58,-0.62,0.50),handle)
       for(const hand of grips) hand.scaling.setAll(scale)
@@ -250,9 +284,9 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     }
     const base=road.slabs.get(road.stack[0])
     const rotation=n===1?bearing:0
-    const dx = longBlock?blockHeight*.37:bundle?0.17:held===-1?0.45:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
-    const y=held===-1?-.64:carried?bottom-0.035:-0.36
-    const z=held===-1?1.73:carried?depth-0.14:0.80
+    const dx = longBlock?blockHeight*.37:bundle?0.17:held===-1?t.sleeperOffset:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
+    const y=held===-1?-.70:carried?bottom-0.035:-0.36
+    const z=held===-1?1.59:carried?depth-0.14:0.80
     left.position.set(-dx,y,z)
     right.position.set(bare ? dx : 0.74,y,z)
     if (!bare) {

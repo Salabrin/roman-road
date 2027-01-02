@@ -89,9 +89,9 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
       })
     } })
   }
-  function chips(start:number,at:Vector3,normal:Vector3){
-    dust(start,at,false,true)
-    const bits=Array.from({length:11},(_,i)=>shape(material,
+  function chips(start:number,at:Vector3,normal:Vector3,seam=false){
+    if(!seam)dust(start,at,false,true)
+    const bits=Array.from({length:seam?6:11},(_,i)=>shape(material,
       taper(i%3 ? '#c4c3bc':'#696876',0,0,0,0.087,0.015,0.13,0,4)))
     flights.push({start,duration:t.chipMs,bits,update(p){
       bits.forEach((bit,i)=>{
@@ -101,7 +101,7 @@ export function earth(material: StandardMaterial, camera: FreeCamera, road: Road
         bit.position.copyFrom(at).addInPlace(v.scale(p*0.49))
         bit.position.y-=p*p*0.65
         bit.rotation.set(i+p*8,angle,p*12)
-        bit.scaling.setAll((1-p*p)*(0.51+0.21*(i%4)))
+        bit.scaling.setAll((seam?.42:1)*(1-p*p)*(0.51+0.21*(i%4)))
       })
     }})
   }

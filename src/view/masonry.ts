@@ -20,20 +20,30 @@ const timber={heart:'#935735',light:'#bc8050',edge:'#714024',knot:'#653820',end:
 export function cradle(hammer=true,end=-1){
   const c=timber,h=t.blockHeight
   const parts:VertexData[]=[]
-  for(const {x,z,w,d} of timbers){
-    const rail=z!==0
-    parts.push(box(rail?c.heart:c.light,x,h/2,z,w,h,d))
-    if(!rail)continue
+  for(const {x,z,w,d,h:height,base} of timbers){
+    const centre=base+height/2
+    parts.push(box(!base?c.edge:z?c.heart:c.light,x,centre,z,w,height,d))
+    if(!base){
+      for(const side of [-1,1]){
+        const end=z+side*d/2
+        parts.push(box(c.end,x,centre,end,w-.01,height-.012,.005),
+          box(c.heart,x,centre+.04,end,w*.68,.006,.008),
+          box(c.light,x,centre-.075,end,w*.84,.009,.008),
+          box(c.heart,x+side*w/2,.03,z,.005,.025,d))
+      }
+      continue
+    }
+    if(!z)continue
     for(const side of [-1,1]){
-      parts.push(box(c.end,side*w/2,h/2,z,.004,h-.008,d-.008),
+      parts.push(box(c.end,side*w/2,centre,z,.004,height-.008,d-.008),
         box(c.light,0,h-.008,z+side*(d/2-.006),w,.016,.013),
-        box(c.edge,0,.012,z+side*d/2,w,.023,.003))
+        box(c.edge,0,base+.012,z+side*d/2,w,.023,.003))
     }
     for(let k=0;k<8;k++){
       const u=Math.sin(k*8+z*23)
       parts.push(box(k%2?c.light:c.edge,.35*u,h+.001,z+(k-3.5)*.016,.48+.26*u,.002,.0025))
     }
-    for(const tie of timbers)if(!tie.z){
+    for(const tie of timbers)if(tie.base&&!tie.z){
       parts.push(box(c.edge,tie.x,h+.001,z,tie.w,.004,d-.018),
         box(c.light,tie.x,h+.004,z,tie.w-.008,.004,d-.025),
         taper(c.peg,tie.x,h+.008,z,.046,.046,.011,0,8))
@@ -51,7 +61,7 @@ export function cradle(hammer=true,end=-1){
   return parts
 }
 
-function fracture(r:Road){
+function fracture(r:Road,growth:number){
   const s=stock(r),n=r.block.crack!
   const points:Vector3[]=[]
   if(s.piece){
@@ -60,7 +70,7 @@ function fracture(r:Road){
       const f=dot(a,n)-mid,g=dot(b,n)-mid
       if((f<0)!==(g<0))points.push(new Vector3(a.x+(b.x-a.x)*f/(f-g),s.height/2+.002,a.z+(b.z-a.z)*f/(f-g)))
     }
-    points[1]=Vector3.Lerp(points[0],points[1],.76)
+    points.splice(1,0,Vector3.Lerp(points[0],points[1],.5))
   }else{
     const v=s.vertices,top=v.indexOf(v.reduce((a,b)=>a.x<b.x?a:b))
     for(let k=-1;k<=2;k++){
@@ -82,7 +92,9 @@ function fracture(r:Road){
       }
       const d=b.subtract(a)
       const rot=Quaternion.FromUnitVectorsToRef(Vector3.Forward(),d.normalizeToNew(),Quaternion.Identity())
-      parts.push(box('#30282a',0,0,0,.018,.014,d.length()+.006).transform(Matrix.Compose(Vector3.One(),rot,Vector3.Lerp(a,b,.5))))
+      // Spread in both directions from the top of the wedge seam.
+      const step=i===1?9-j:(i-2)*8+j
+      if(step<=growth*(s.piece?8:16))parts.push(box('#30282a',0,0,0,.018,.014,d.length()+.006).transform(Matrix.Compose(Vector3.One(),rot,Vector3.Lerp(a,b,.5))))
       a=b
     }
   }
@@ -90,9 +102,10 @@ function fracture(r:Road){
 }
 export function workshop(material:StandardMaterial,r:Road){
   let mesh:ReturnType<typeof shape>|undefined,load:typeof mesh,key=''
-  return (working:boolean)=>{
+  return (working:boolean,opening=Infinity)=>{
+    const growth=r.block.crack?Math.min(1,Math.max(1,Math.ceil(opening/25))/4):0
     const b=r.block
-    const next=[b.x,b.y,b.z,b.carried,b.load,b.hits,!!b.crack,working].join('/')
+    const next=[b.x,b.y,b.z,b.carried,b.load,b.hits,growth,working].join('/')
     if(next===key)return
     key=next
     mesh?.dispose()
@@ -105,7 +118,7 @@ export function workshop(material:StandardMaterial,r:Road){
     if(b.load===null)return
     const s=stock(r)
     const centre=s.piece?0:s.height/2
-    const parts=[block(s.id,s.vertices,s.height,!s.piece,b.hits>0),...b.crack?fracture(r):[]]
+    const parts=[block(s.id,s.vertices,s.height,!s.piece,b.hits>0),...b.crack?fracture(r,growth):[]]
     // Keep the mesh transform at the fixed heel. The front cap and
     // fracture recede in local coordinates as the prism shortens.
     if(centre)for(const part of parts)part.transform(Matrix.Translation(0,centre,0))

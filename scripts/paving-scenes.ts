@@ -37,7 +37,12 @@ export function observe(r:Road,camera:FreeCamera,aim:()=>any,angle:()=>number){
     })
     const stock=camera.getScene().meshes.find(m=>m.metadata?.stock!==undefined)
     const anchorPose=stock&&[...stock.position.asArray(),...stock.rotation.asArray()]
-    return {anchorPose,factor:loadFactor(r),dimensions,mark,anchor:proposal?.a,spans:r.line.stretches.map(s=>s.id),missing:r.line.missing,stone,flights:r.soil.flights,landed:r.soil.landed,buried:r.buried.map(a=>({x:a.x,z:a.z,id:a.id,exposure:a.exposure})),accepted:r.line.accepted,closed:r.line.closed,nodes:r.line.nodes,poles:r.line.poles,piles:r.line.bundles,
+    const wedge=camera.getScene().getMeshByName('iron wedge')
+    const hammer=camera.getScene().getMeshByName('mason hammer')
+    const cap=wedge?.isEnabled()?wedge.position:undefined
+    const miss=cap&&hammer?.isEnabled()?Vector3.Distance(cap,
+      Vector3.TransformCoordinates(new Vector3(-.21,0,0),hammer.getWorldMatrix())):undefined
+    return {cap:cap?.y,miss,anchorPose,factor:loadFactor(r),dimensions,mark,anchor:proposal?.a,spans:r.line.stretches.map(s=>s.id),missing:r.line.missing,stone,flights:r.soil.flights,landed:r.soil.landed,buried:r.buried.map(a=>({x:a.x,z:a.z,id:a.id,exposure:a.exposure})),accepted:r.line.accepted,closed:r.line.closed,nodes:r.line.nodes,poles:r.line.poles,piles:r.line.bundles,
       obstacles:r.plants.map(({limbs,...a},i)=>[6,52,56].includes(i)?{...a,limbs}:a),boulders:r.boulders,phase:r.line.phase,coins:r.line.coins,impact:r.impact,brush,arm:r.armful.length,stems:r.plants.map(stems),
       stumps:r.plants.filter(a=>a.stump).map(a=>({...a,free:freeRoots(r,a),pull:canPull(r,a)})),
       x,z,eye:camera.position.y,point,target,offer,inReach,green:r.green,lumps,angle:angle(),
