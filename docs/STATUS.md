@@ -5,19 +5,19 @@ Updated 2027-01-01 by the planner.
 ## What exists
 
 - **Stage 1 is accepted** (D55) and on `main`: the hand work of clearing, digging, ramming, mining, splitting stone and packing slabs.
-- **Stage 2 is built, not accepted**, on `stage/2-contract-line`, build **Stage 2 · 09 · b8afec1**: a contract tablet, two settlements 39.6 m apart, a line laid out with poles and furrows, work only inside it, woods on the direct line, a fixed fee paid as the road advances, a cart and a summary.
+- **Stage 2 is built, not accepted**, on `stage/2-contract-line`, build **Stage 2 · 10 · 3aec893**: a contract tablet, two settlements 39.6 m apart, a line laid out with poles and furrows, work only inside it, woods on the direct line, a fixed fee paid as the road advances, a cart and a summary.
 
 ## Play link
 
-https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 09 · b8afec1**. It is a private Claude page, updated at the same address for every build (DECISIONS A4).
+https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 10 · 3aec893**. It is a private Claude page, updated at the same address for every build (DECISIONS A4).
 
 ## Next
 
-- [Stage 2 fix round 9](stages/2/FIX-9.md) goes to the builder: a lentisk with a visible trunk and fewer blows, and cut plants gathered piece by piece with a limit (D63). Stage 2 stays open: no verdict yet on layout, pay and the ending.
+- The director plays build 10 ([review](stages/2/REVIEW-FIX-9.md)): a lentisk with a visible trunk, and brush gathered piece by piece with a limit, as a trial (D63). Stage 2 stays open: no verdict yet on layout, pay and the ending.
 
 ## Waiting on the director
 
-1. Give the fix round 9 prompt to the builder, then play again.
+1. Play stage 2 build 10.
 
 Open design questions, none blocking stage 1:
 
