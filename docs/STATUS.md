@@ -13,11 +13,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 05 ·
 
 ## Next
 
-- The director plays build 05 ([review](stages/2/REVIEW-FIX-4.md)): slab lag, splitting seam by seam, plants built from limbs, pickup travel, encumbrance (D59).
+- [Stage 2 fix round 5](stages/2/FIX-5.md) goes to the builder: the stone stays put on a timber cradle and slabs peel off the end (D60). Then the planner reviews and updates the play link.
 
 ## Waiting on the director
 
-1. Play stage 2 build 05.
+1. Give the fix round 5 prompt to the builder, then play again.
 
 Open design questions, none blocking stage 1:
 
