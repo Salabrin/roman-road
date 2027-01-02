@@ -169,7 +169,7 @@ function work(order: Order) {
   const removed = order.tool === 'hands' && order.target === 'paved'
     ? road.paving.find(p => p.id === order.id) : undefined
   const animate=order.tool==='hands'?transfer.before(order):undefined
-  const crowns=order.tool==='spade'?road.plants.filter(a=>a.crown):[]
+  const roots=order.tool==='spade'?road.plants.filter(a=>a.crown||(a.stump&&!a.pried)):[]
   const puffs:Point[]=[]
   if (!apply(road, order, puffs)) return false
   animate?.()
@@ -209,7 +209,7 @@ function work(order: Order) {
     if(order.target==='pull')refresh(order.id)
   } else if('point' in order && order.point) {
     for(const s of road.paving)laid.get(s.id)!.position.y=(s.rise??0)-t.firmDepth+t.bedRise-road.slabs.get(s.id)!.height/2
-    for(const a of crowns)if(!a.crown)refresh(road.plants.indexOf(a))
+    for(const a of roots)if(!a.crown&&(!a.stump||a.pried))refresh(road.plants.indexOf(a))
     if(order.tool!=='spade'&&order.tool!=='billhook')for(const [i,a] of road.plants.entries()){
       if(Math.abs(a.z-order.point.z)<1.5 && Math.abs(a.x-order.point.x)<1.5 && (order.tool!=='pick'||a.stump)) refresh(i)
     }

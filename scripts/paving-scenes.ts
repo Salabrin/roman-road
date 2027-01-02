@@ -1,10 +1,11 @@
+import {sample} from '../src/rules/bed.ts'
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import {loadFactor} from '../src/rules/paving.ts'
 // Read-only probes for the optional Chrome control test.
 import type {FreeCamera} from '@babylonjs/core/Cameras/freeCamera'
 import type {Road} from '../src/rules/road.ts'
 import {under,pavedLength} from '../src/rules/paving.ts'
-import {stems,canPull,freeRoots,type Sweep} from '../src/rules/clearing.ts'
+import {cutWood,stems,canPull,freeRoots,type Sweep} from '../src/rules/clearing.ts'
 import {tuning as t} from '../src/tuning.ts'
 
 export function observe(r:Road,camera:FreeCamera,aim:()=>any,angle:()=>number,clearing=false){
@@ -69,12 +70,14 @@ export function observe(r:Road,camera:FreeCamera,aim:()=>any,angle:()=>number,cl
     const expected=(plan as Sweep|undefined)?.hits.flatMap(h=>{
       if(!h.sever)return []
       const sections=camera.getScene().meshes.find(m=>m.metadata?.index===r.plants.indexOf(h.plant)&&m.metadata?.sections)?.metadata.sections
-      return (h.whole?h.limb.wood:h.crossed).flatMap(stem=>{
+      return (h.whole?cutWood(h.plant,h.limb):h.crossed).flatMap(stem=>{
         const range=sections.find((s:any)=>s.stem===stem)
         return range.stop>range.leaves?[stem.seed,-stem.seed]:[stem.seed]
       })
     })
-    return {edge,moved,expected,plan:plan&&{angle:plan.angle,centre:plan.centre,shifted:plan.shifted,
+    const i=point&&sample(point)
+    const print=point&&{firm:r.bed.firmness[i],depth:r.bed.depth[i],ring:r.bed.impression[i]}
+    return {print,edge,moved,expected,plan:plan&&{angle:plan.angle,centre:plan.centre,shifted:plan.shifted,
         hits:plan.hits.map((h:any)=>({index:r.plants.indexOf(h.plant),sever:h.sever}))},
       chips:camera.getScene().meshes.filter(m=>m.name==='wood chip').length,
       leaves:camera.getScene().meshes.filter(m=>m.name==='falling leaf').length,

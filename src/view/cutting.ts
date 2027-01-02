@@ -1,7 +1,7 @@
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import type {Mesh} from '@babylonjs/core/Meshes/mesh'
 import type {StandardMaterial} from '@babylonjs/core/Materials/standardMaterial'
-import type {Sweep,Plant} from '../rules/clearing.ts'
+import {cutWood,type Sweep,type Plant} from '../rules/clearing.ts'
 import type {Road} from '../rules/road.ts'
 import {tuning as t} from '../tuning.ts'
 import type {Section} from './plants.ts'
@@ -86,7 +86,7 @@ export function cutting(material:StandardMaterial,r:Road,ground:Mesh[][]){
       if(!h.sever)continue
       const mesh=plantMesh(h.plant)
       if(!mesh)continue
-      const stems=h.whole?h.limb.wood:h.crossed
+      const stems=h.whole?cutWood(h.plant,h.limb):h.crossed
       const amount=t.hookStir*(.35+.65*Math.sin(now*.014+stems[0].seed*5))
       for(const s of mesh.metadata.sections as Section[])if(stems.includes(s.stem))
         bend(mesh,s.start,s.end,amount,stems[0].a.y)

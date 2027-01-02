@@ -57,7 +57,7 @@ export async function clearPlants({go,check,read,aim,tool,input,click,tick,snap,
     // Hold on the lower centre of the silhouette. Re-read the unaltered
     // pointer ray at every recovery, without selecting a branch or fork.
     let s=await aim(a.x,a.z,.10)
-    assert.ok(s.plan.hits.some(h=>h.index===i&&h.sever),name+' stir')
+    assert.ok(s.plan.hits.some(h=>h.index===i&&h.sever===(name!=='lentisk')),name+' first contact')
     await tick(130)
     const shown=await read()
     assert.deepEqual(shown.moved.sort(),shown.expected.sort(),name+' rendered stir')
@@ -96,6 +96,10 @@ export async function clearPlants({go,check,read,aim,tool,input,click,tick,snap,
       s=await read()
       if(done.obstacles[i].limbs.some(l=>l.nick!==undefined)){
         notch=true
+        if(name==='lentisk'){
+          assert.ok(s.expected.length>1,'whole tree will fall')
+          assert.deepEqual(s.moved.sort(),s.expected.sort(),'whole tree stirs')
+        }
         await snap('notch-'+done.obstacles[i].cuts)
       }
     }

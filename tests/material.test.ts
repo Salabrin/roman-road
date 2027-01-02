@@ -186,3 +186,24 @@ test('firm print values stay below the grass colour blend on repeated and overla
     expect(maximum).toBeLessThan(.16)
   }
 })
+
+test('cut brush masks ramming and paving until it is gathered',()=>{
+  const {r,b,hit,yes}=fixture()
+  const a={...t.plants[1],...p}
+  r.plants.push(a)
+  hit('billhook')
+  const q={x:r.brush[0].x,z:r.brush[0].z},k=sample(q)
+  patch(q,1,1,j=>{b.depth[j]=t.firmDepth;update(b,j)})
+  hit('rammer',q)
+  expect(b.firmness[k]).toBe(0)
+  r.stack.push(909)
+  r.slabs.set(909,{vertices:box(.32,.32),height:.2})
+  expect(fit(r,q).reason).toBe('plant')
+  r.stack.pop()
+  yes({tool:'hands',target:'gather',point:q})
+  yes({tool:'hands',target:'discard',from:q,point:{x:4,z:q.z}})
+  hit('rammer',q)
+  expect(b.firmness[k]).toBe(1)
+  r.stack.push(909)
+  expect(fit(r,q).reason).toBeUndefined()
+})

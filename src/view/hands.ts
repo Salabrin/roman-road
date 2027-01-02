@@ -293,7 +293,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     right.position.set(bare ? dx : 0.74,y,z)
     if (!bare) {
       const age=action?.age??0
-      const wind=142+11*(action?.variation??0)
+      const wind=t.hookContactMs*(.63+.05*(action?.variation??0))
       const reach=ease(Math.max(0,Math.min(1,(age-26)/(wind-26))))
       const slice=Math.max(0,Math.min(1,(age-wind)/(t.hookContactMs-wind)))**2.4
       const back=ease(Math.max(0,(age-t.hookContactMs-46)/(t.hookMs-t.hookContactMs-46)))

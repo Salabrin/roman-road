@@ -14,13 +14,14 @@ import assert from 'node:assert/strict'
 // The observer build is opt-in. Its only additions are a read-only
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
 const clearing=process.argv.includes('--clearing')
-const labour=clearing||process.argv.includes('--labour')
+const removal=process.argv.includes('--removal')
+const labour=removal||clearing||process.argv.includes('--labour')
 const cameraTest=labour||process.argv.includes('--camera') || process.argv.includes('--survey')
 const root='artifacts/stage2/'
 const direct=process.argv.includes('--direct'),finish=process.argv.includes('--finish')
 const loop=process.argv.includes('--loop'),survey=process.argv.includes('--survey')
 const pull=process.argv.includes('--pull')
-const tapeName=clearing?'clearing':labour?'labour':pull?'pull':loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
+const tapeName=removal?'removal':clearing?'clearing':labour?'labour':pull?'pull':loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
 const finishTape=finish?JSON.parse(await readFile(root+'tape.json','utf8')):[]
 const last=finishTape.at(-2)
 const plain = process.argv.includes('--static')
@@ -355,7 +356,10 @@ try {
       await click()
       return check(s=>Math.hypot(s.nodes.at(-1).x-x,s.nodes.at(-1).z-z)<.04,name)
     }
-    if(clearing){
+    if(removal){
+      const {removePlants}=await import('./check-removal.mjs')
+      await removePlants({go,check,read,aim,tool,input,click,tick,snap,quarterTurns})
+    }else if(clearing){
       const {clearPlants}=await import('./check-clearing.mjs')
       await clearPlants({go,check,read,aim,tool,input,click,tick,snap,quarterTurns})
     }else if(labour){
