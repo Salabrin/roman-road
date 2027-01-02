@@ -5,19 +5,22 @@ import {loadFactor} from '../src/rules/paving.ts'
 import type {FreeCamera} from '@babylonjs/core/Cameras/freeCamera'
 import type {Road} from '../src/rules/road.ts'
 import {under,pavedLength} from '../src/rules/paving.ts'
-import {cutWood,stems,canPull,freeRoots,type Sweep} from '../src/rules/clearing.ts'
+import {cuttingCues,stems,canPull,freeRoots,type Sweep} from '../src/rules/clearing.ts'
 import {tuning as t} from '../src/tuning.ts'
 
 export function observe(r:Road,camera:FreeCamera,aim:()=>any,angle:()=>number,clearing=false){
   // Read the rendered vertex changes before the rest pose is restored
   // for picking. Compare each branch and its leaves to the prediction.
   const saved=new Map<number,Float32Array>()
-  let moved:number[]=[]
+  let moved:number[]=[],brushPose:Record<number,number>={},rocking=0,ring=0
   if(clearing)camera.getScene().onAfterRenderObservable.add(()=>{
-    moved=[]
+    moved=[];brushPose={};rocking=ring=0
     for(const m of camera.getScene().meshes){
+      if(m.metadata?.kind==='brush')brushPose[m.metadata.index]=m.position.y
+      if(m.metadata?.kind==='stump')rocking=m.rotation.z
+      if(m.name==='root soil'&&m.isEnabled())ring++
       const sections=m.metadata?.sections
-      if(!sections||![6,52,56].includes(m.metadata.index))continue
+      if(!sections||![0,1,11,6,52,56].includes(m.metadata.index))continue
       const pos=m.getVerticesData('position')!
       let rest=saved.get(m.uniqueId)
       if(!rest){rest=new Float32Array(pos);saved.set(m.uniqueId,rest)}
@@ -67,17 +70,17 @@ export function observe(r:Road,camera:FreeCamera,aim:()=>any,angle:()=>number,cl
       Vector3.TransformCoordinates(new Vector3(-.21,0,0),hammer.getWorldMatrix())):undefined
     const blade=camera.getScene().getMeshByName('billhook')!
     const edge=[-1,1].map(sign=>Vector3.TransformCoordinates(new Vector3(-.055,.347+sign*t.bladeDepth,0),blade.getWorldMatrix()).asArray())
-    const expected=(plan as Sweep|undefined)?.hits.flatMap(h=>{
-      if(!h.sever)return []
+    const cues=plan?cuttingCues(plan as Sweep):[]
+    const expected=cues.flatMap(h=>{
       const sections=camera.getScene().meshes.find(m=>m.metadata?.index===r.plants.indexOf(h.plant)&&m.metadata?.sections)?.metadata.sections
-      return (h.whole?cutWood(h.plant,h.limb):h.crossed).flatMap(stem=>{
+      return h.wood.flatMap(stem=>{
         const range=sections.find((s:any)=>s.stem===stem)
         return range.stop>range.leaves?[stem.seed,-stem.seed]:[stem.seed]
       })
     })
     const i=point&&sample(point)
     const print=point&&{firm:r.bed.firmness[i],depth:r.bed.depth[i],ring:r.bed.impression[i]}
-    return {print,edge,moved,expected,plan:plan&&{angle:plan.angle,centre:plan.centre,shifted:plan.shifted,
+    return {print,brushPose,rocking,ring,cues:cues.map(c=>c.kind),edge,moved,expected,plan:plan&&{angle:plan.angle,centre:plan.centre,shifted:plan.shifted,
         hits:plan.hits.map((h:any)=>({index:r.plants.indexOf(h.plant),sever:h.sever}))},
       chips:camera.getScene().meshes.filter(m=>m.name==='wood chip').length,
       leaves:camera.getScene().meshes.filter(m=>m.name==='falling leaf').length,

@@ -60,7 +60,7 @@ if (!plain) await build({
         }
         scene.render()
         camera.rotation.x=pitch
-      `) + `\nobserve(road,camera,aim,()=>angle,${clearing})`
+      `) + `\nobserve(road,camera,aim,()=>angle,${clearing||removal})`
     },
   }],
 })
@@ -358,7 +358,7 @@ try {
     }
     if(removal){
       const {removePlants}=await import('./check-removal.mjs')
-      await removePlants({go,check,read,aim,tool,input,click,tick,snap,quarterTurns})
+      await removePlants({page,go,check,read,aim,tool,input,click,tick,snap,quarterTurns})
     }else if(clearing){
       const {clearPlants}=await import('./check-clearing.mjs')
       await clearPlants({go,check,read,aim,tool,input,click,tick,snap,quarterTurns})

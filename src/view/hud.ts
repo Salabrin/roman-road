@@ -1,3 +1,4 @@
+import {clearingLessons} from './clearingLessons.ts'
 import { poleLocked } from '../rules/line.ts'
 import { canPull, bush } from '../rules/clearing.ts'
 import { tuning as t } from '../tuning.ts'
@@ -15,6 +16,7 @@ const aim = element('#aim')
 
 const meter = element('#meter'), green = element('#meter i'), marker = element('#meter b')
 const teach = element('#teach')
+const clearingTip=clearingLessons()
 const taught=new Set<string>()
 let timer=0
 element('#wider').textContent = words.wider
@@ -48,7 +50,13 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   const kind = target?.kind
   if(l.nodes.length>2)taught.add(words.teachPull)
   teach.classList.toggle('surveying',!!l.poles && kind!=='pole')
-  if(!l.accepted){
+  const cutting=tool==='billhook'&&inReach&&kind==='clump'&&!!road.plants[target!.index].cuts
+  const reminder=clearingTip(road,cutting,performance.now(),tool)
+  if(reminder&&!held&&!l.poles){
+    window.clearTimeout(timer)
+    label(teach,reminder)
+    teach.hidden=false
+  }else if(!l.accepted){
     label(teach,words.teach)
     teach.hidden=false
   } else if(l.missing<0 && !l.stretches.length && !held && !road.armful.length){
@@ -70,7 +78,7 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   aim.hidden=kind==='tablet'
   const stone = kind === 'paved' || kind === 'loose'
   const carrying = tool === 'hands' && held
-  const clear = kind === 'clump' && tool === 'billhook'
+  const clear = cutting
   const add = target?.kind==='loose' && road.held!==null && road.slabs.has(road.held) && road.slabs.has(target.index)
   const lift = tool === 'hands' && ((!held && stone) || (add && road.stack.length<t.stackLimit))
   const dig = tool === 'spade' && (kind === 'ground' || kind === 'exposed')
@@ -102,6 +110,6 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   }
   hint.hidden = !line
   label(hint, line)
-  return { highlight: inReach && (block || kind === 'boulder' || kind === 'exposed' || lift || (kind === 'clump' && !clear)),
+  return { highlight: inReach && (block || kind === 'boulder' || kind === 'exposed' || lift || (kind === 'clump' && tool!=='billhook')),
     mark: inReach && (dig || ram), ready: inReach }
 }

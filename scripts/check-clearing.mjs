@@ -18,17 +18,21 @@ export async function clearPlants({go,check,read,aim,tool,input,click,tick,snap,
         for(const dx of [0,.19,-.19,.38,-.38,.56,-.56]){
           const s=await aim(a.x+dx,a.z,y)
           if(s.target?.kind!=='clump'||s.target.index!==i||s.plan.hits.length)continue
-          assert.deepEqual(s.moved,[])
+          assert.deepEqual(s.cues,['guide'])
+          assert.deepEqual(s.moved.sort(),s.expected.sort())
+          await snap('guide-a')
+          await tick(235)
+          await snap('guide-b')
           await snap('leaves-before')
           await input('down')
           await tick(248)
           await input('up')
           const miss=await read()
-          await tick(285)
+          await tick(36)
           const shake=await read()
           assert.ok(shake.moved.length&&shake.moved.every(key=>key<0),'leaves alone shake')
           await snap('leaves-miss')
-          await tick(400)
+          await tick(480)
           assert.deepEqual(miss.obstacles[i],a)
           assert.equal(miss.brush.length,s.brush.length)
           if(miss.leaves){leaf=true;console.log('leaves',dx,y,miss.leaves);break}
@@ -36,8 +40,7 @@ export async function clearPlants({go,check,read,aim,tool,input,click,tick,snap,
         if(leaf)break
       }
       await tick(800)
-      // Check a grazing aim on the leafy silhouette as well. Keep the
-      // plant intact for the held low sweep below.
+      // Check a grazing aim on the leafy silhouette as well.
       let assisted=false
       for(const y of [1.29,1.21,1.13,1.05,.97,.89,.81,.73]){
         for(const dx of [.36,-.36,.58,-.58,0,.17,-.17]){
@@ -46,6 +49,9 @@ export async function clearPlants({go,check,read,aim,tool,input,click,tick,snap,
           assert.ok(probe.plan.hits.every(h=>h.index===i))
           assert.deepEqual(probe.moved.sort(),probe.expected.sort())
           await snap('assisted')
+          await snap('full-a')
+          await tick(340)
+          await snap('full-b')
           console.log('assisted aim',dx,y)
           assisted=true
           break
@@ -53,6 +59,31 @@ export async function clearPlants({go,check,read,aim,tool,input,click,tick,snap,
         if(assisted)break
       }
       assert.ok(assisted,'stir on assisted aim')
+      // Cut into the crown before taking the trunk. Look for pale
+      // stubs above fork height and the same leafy section on the ground.
+      let high
+      search: for(const h of [.62,.56,.72,.79])for(const dx of [-.18,.18,-.32,.32,0]){
+        const p=await aim(a.x+dx,a.z,h)
+        if(p.cues.some(c=>c!=='guide')&&p.point.y>.57&&p.point.y<.85){
+          high=p
+          break search
+        }
+      }
+      assert.ok(high,'cut through branches above the fork')
+      console.log('branch',high.point,high.cues)
+      await snap('branches-before')
+      const before=high.brush.length
+      await click(180)
+      await tick(490)
+      if((await read()).brush.length===before){
+        await click(180)
+        await tick(490)
+      }
+      const trimmed=await read()
+      assert.ok(trimmed.brush.length>before&&trimmed.obstacles[i].cuts)
+      await snap('branches-after')
+      await aim(a.x+.19,a.z,.72)
+      await snap('fresh-ends')
     }
     // Hold on the lower centre of the silhouette. Re-read the unaltered
     // pointer ray at every recovery, without selecting a branch or fork.

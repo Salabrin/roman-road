@@ -69,11 +69,15 @@ export function drawPlant(material: StandardMaterial, road: Road, id: number) {
   }
   const i=id,a=road.plants[i]
   if(a.stump){
-    const parts=[taper('#694126',0,0.016,0,0.31,0.2,0.43),taper('#e9b878',0,0.235,0,0.21,0.16,0.02)]
-    for(let k=0;k<7;k++) parts.push(taper(a.pried?'#b07c48':'#573920',0.15,-0.08,0,0.055,0.10,0.41,1.17).transform(Matrix.RotationY(k*0.91)))
+    const parts=[taper('#694126',0,0.016,0,0.31,0.2,0.43),taper('#ffe3a3',0,0.235,0,0.21,0.16,0.02)]
+    for(let k=0;k<7;k++) parts.push(taper(a.pried?'#b07c48':'#573920',0.16,-0.025,0,0.055,0.10,0.37,1.17).transform(Matrix.RotationY(k*0.91)))
     add(shape(material,...parts),'stump',i,a.x,a.z)
   }
-  if(a.crown)add(shape(material,taper('#948141',0,.04,0,.19,.13,.09)),'clump',i,a.x,a.z)
+  if(a.crown){
+    const parts=[taper('#948141',0,.04,0,.19,.13,.09),taper('#ead68c',0,.084,0,.13,.12,.012)]
+    for(let k=0;k<9;k++)parts.push(taper('#ae843d',.083,.014,0,.014,.04,.16,1.13).transform(Matrix.RotationY(k*.70)))
+    add(shape(material,...parts),'clump',i,a.x,a.z)
+  }
   const limbs=standing(a)
   if(limbs.length){
     const sections:Section[]=[],notches=new Map<Stem,number>()
@@ -156,7 +160,7 @@ export function scar(material:StandardMaterial,rock:Mesh,at:Vector3,normal:Vecto
 // trip from the severed stem (or the hands) is interpolated here.
 export function branches(material:StandardMaterial,r:Road){
   const meshes=new Map<number,{mesh:Mesh,at:number,thrown:boolean}>()
-  return (now:number,from?:Vector3)=>{
+  function draw(now:number,from?:Vector3){
     for(const [id,{mesh}] of meshes) if(!r.brush.some(a=>a.id===id)){
       mesh.dispose()
       meshes.delete(id)
@@ -204,4 +208,5 @@ export function branches(material:StandardMaterial,r:Road){
       mesh.computeWorldMatrix(true)
     }
   }
+  return {draw,meshes}
 }

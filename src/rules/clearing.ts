@@ -14,13 +14,15 @@ export function rooted(a:Plant,q:Point){
 }
 export const tangled=(r:Road,q:Point)=>r.brush.some(a=>near(a,q,t.brushRadius))
 
-export function freeRoots(r:Road,a:Plant){
-  let total=0, free=0
+export function rootRing(r:Road,a:Plant,visit:(q:Point,dug:number)=>void){
   patch(a,t.roots,t.roots,(i,q)=>{
     if(!planned(r,q) || !near(a,q,t.roots) || near(a,q,t.rootCore)) return
-    total++
-    free+=Math.max(0,Math.min(1,(r.bed.depth[i]-cover(r,q))/t.firmDepth))
+    visit(q,Math.max(0,Math.min(1,(r.bed.depth[i]-cover(r,q))/t.firmDepth)))
   })
+}
+export function freeRoots(r:Road,a:Plant){
+  let total=0, free=0
+  rootRing(r,a,(_,dug)=>{total++;free+=dug})
   return free/Math.max(1,total)
 }
 export const canPull=(r:Road,a:Plant)=>a.stump && freeRoots(r,a)>=t.rootFree-(a.pried?t.rootAssist:0)
@@ -82,9 +84,33 @@ export function sweep(plants:Plant[],p:Point & {y?:number},from:Point,aimed?:num
     if(stem===limb.wood[0])hit.whole=true
     if(stem.radius>.04&&(limb.nick===undefined||Math.abs(limb.nick-y)>.12))hit.sever=false
   }
-  return {centre,angle,shifted,hits:[...hits.values()]}
+  // A guide is a visual suggestion only. Never add it to the strike.
+  // A notch is already a contact and has its own shudder.
+  const guide=!hits.size&&target?.cuts?nearestWood(target,centre):undefined
+  return {centre,angle,shifted,hits:[...hits.values()],guide}
 }
 export type Sweep=ReturnType<typeof sweep>
+
+function nearestWood(plant:Plant,p:Tip){
+  let best=Infinity,nearest:Limb|undefined
+  const scale=plant.flat?.18:1
+  for(const limb of standing(plant))for(const {a,b,radius} of limb.wood){
+    const x=p.x-plant.x-a.x,y=p.y-a.y*scale,z=p.z-plant.z-a.z
+    const dx=b.x-a.x,dy=(b.y-a.y)*scale,dz=b.z-a.z
+    const f=Math.max(0,Math.min(1,(x*dx+y*dy+z*dz)/(dx*dx+dy*dy+dz*dz||1)))
+    const distance=Math.hypot(x-dx*f,y-dy*f,z-dz*f)-radius
+    if(distance<best){best=distance;nearest=limb}
+  }
+  return nearest&&{plant,limb:nearest}
+}
+
+export function cuttingCues(plan:Sweep){
+  if(plan.guide)return [{kind:'guide',plant:plan.guide.plant,wood:plan.guide.limb.wood}] as const
+  return plan.hits.map(({plant,limb,sever,whole,crossed,y})=>({
+    kind:sever?'cut' as const:'notch' as const,plant,
+    wood:!whole?crossed:sever?cutWood(plant,limb).filter(s=>s.b.y>y):limb.wood
+  }))
+}
 
 // A cut through the trunk carries all remaining branches. Keep the
 // trunk first so the cut face stays the pivot of the single bundle.
@@ -136,9 +162,10 @@ export function disturb(r:Road,p:Point,radius:number,ram:boolean){
     }
   }
 }
+export const armfulAt=(r:Road,p:Point)=>r.brush.filter(a=>near(a,p,t.gatherRadius))
 export function gather(r:Road,p:Point){
   if(r.stack.length || r.block.carried) return false
-  const pieces=r.brush.filter(a=>near(a,p,t.gatherRadius))
+  const pieces=armfulAt(r,p)
   if(!pieces.length) return false
   r.armful.push(...pieces)
   r.brush=r.brush.filter(a=>!pieces.includes(a))

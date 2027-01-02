@@ -1,3 +1,4 @@
+import {clearingWork} from './view/clearingWork.ts'
 import {cutting} from './view/cutting.ts'
 import {sweep,type Sweep} from './rules/clearing.ts'
 import {prepareLift} from './rules/joints.ts'
@@ -69,7 +70,8 @@ function rotate(direction:number){
   return true
 }
 
-const drawBrush=branches(material,road)
+const {draw:drawBrush,meshes:brushMeshes}=branches(material,road)
+const clearing=clearingWork(material,road,ground,brushMeshes)
 const effects = earth(material, camera, road)
 const feedback = cues(material, road)
 function refresh(i:number) {
@@ -566,9 +568,11 @@ engine.runRenderLoop(() => {
   camera.position.y=eye-dip
   camera.rotation.x=clamp(pitch+dip*0.44,-t.maxPitch,t.maxPitch)
   transfer.draw(now)
+  clearing.draw(now,tool,hit.target,hit.inReach?hit.point:undefined)
   foliageMotion.draw(now,stroke?(stroke.landed?undefined:stroke.plan):hit.plan)
   scene.render()
   camera.rotation.x=pitch
+  clearing.restore()
   foliageMotion.restore()
   transfer.restore()
   camera.position.y=eye

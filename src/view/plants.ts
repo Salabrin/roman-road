@@ -29,6 +29,22 @@ export function foliage(size:number,wood:Stem[],origin:Tip={x:0,y:0,z:0},
     vertex(middle.subtract(across),c,1.04);vertex(middle.add(new Vector3(0,width*.43,0)),c)
     for(let j=0;j<4;j++)indices.push(i+j,i+4,i+(j+1)%4)
   }
+  // Use a separate rim of fresh wood so cap normals and colour do
+  // not blend into the bark. Both ends can be cut on a short piece.
+  function cutFace(p:Vector3,toward:Vector3,r:number,tip=false){
+    const axis=toward.subtract(p).normalize()
+    const u=Vector3.Cross(axis,Vector3.Right()).normalize(),v=Vector3.Cross(axis,u)
+    const i=positions.length/3,fresh=Color3.FromHexString('#ffe3a3')
+    for(let j=0;j<5;j++){
+      const k=j*Math.PI*2/5
+      const edge=p.add(u.scale(Math.cos(k)*r*(tip?-1:1))).add(v.scale(Math.sin(k)*r))
+      vertex(edge.subtract(axis.scale(.001)),fresh,1.22)
+      vertex(edge.add(axis.scale(Math.min(.014,r*.45))),fresh,.97)
+      const lo=i+j*2,hi=i+((j+1)%5)*2
+      indices.push(lo,lo+1,hi,hi,lo+1,hi+1)
+    }
+    for(let j=1;j<4;j++)indices.push(i,i+2*j,i+2*j+2)
+  }
   function twig(a:Vector3,b:Vector3,r:number,c:Color3,top=.72){
     const axis=b.subtract(a).normalize()
     const u=Vector3.Cross(axis,Vector3.Right()).normalize(),v=Vector3.Cross(axis,u)
@@ -47,6 +63,8 @@ export function foliage(size:number,wood:Stem[],origin:Tip={x:0,y:0,z:0},
     const source=s.original??s,tipIntact=s.b.y===source.b.y
     const section={stem:s,start:positions.length,end:0,leaves:0,stop:0}
     sections?.push(section)
+    if(s.a.y!==source.a.y)cutFace(a,b,s.radius*1.025)
+    if(!tipIntact)cutFace(b,a,s.radius*.75,true)
     if(grass){
       const c=Color3.FromHexString(blades[Math.floor(seed)%4])
       twig(a,b,s.radius,c)
@@ -78,7 +96,7 @@ export function foliage(size:number,wood:Stem[],origin:Tip={x:0,y:0,z:0},
       const dir=new Vector3(Math.sin(angle),.35+.58*Math.sin(j*7+seed),Math.cos(angle))
       const u=source.leaf?.24+f*.76:.48+f*.52
       const h=source.a.y+(source.b.y-source.a.y)*u
-      if(h<s.a.y||h>s.b.y)continue
+      if(h<s.a.y||h>s.b.y||(!tipIntact&&h===s.b.y))continue
       const p=Vector3.Lerp(first,last,u),tip=p.add(dir.scale(size*(.76+.24*Math.cos(angle*7))))
       leaf(p,tip,size*.33,angle+1.2,Color3.FromHexString(palette[(Math.floor(seed)+j)%4]))
     }

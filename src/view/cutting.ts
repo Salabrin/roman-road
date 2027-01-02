@@ -1,7 +1,7 @@
 import {Vector3} from '@babylonjs/core/Maths/math.vector'
 import type {Mesh} from '@babylonjs/core/Meshes/mesh'
 import type {StandardMaterial} from '@babylonjs/core/Materials/standardMaterial'
-import {cutWood,type Sweep,type Plant} from '../rules/clearing.ts'
+import {cuttingCues,type Sweep,type Plant} from '../rules/clearing.ts'
 import type {Road} from '../rules/road.ts'
 import {tuning as t} from '../tuning.ts'
 import type {Section} from './plants.ts'
@@ -18,7 +18,7 @@ export function cutting(material:StandardMaterial,r:Road,ground:Mesh[][]){
   function plantMesh(a:Plant){
     return ground[r.plants.indexOf(a)].find(m=>m.metadata.sections)
   }
-  function bend(mesh:Mesh,start:number,end:number,amount:number,base:number,leaf=false){
+  function bend(mesh:Mesh,start:number,end:number,amount:number,base:number,leaf=false,span=.625){
     let data=cache.get(mesh)
     if(!data){
       const rest=new Float32Array(mesh.getVerticesData('position')!)
@@ -32,7 +32,7 @@ export function cutting(material:StandardMaterial,r:Road,ground:Mesh[][]){
       moving.add(mesh)
     }
     for(let i=start;i<end;i+=3){
-      const d=leaf?amount:amount*Math.min(1,Math.max(0,(rest[i+1]-base)*1.6))
+      const d=leaf?amount:amount*Math.min(1,Math.max(0,(rest[i+1]-base)/span))
       pose[i]=pose[n+i]=rest[i]+d
       pose[i+1]=pose[n+i+1]=rest[i+1]+d*.34
       pose[i+2]=pose[n+i+2]=rest[i+2]+d*.6
@@ -82,14 +82,19 @@ export function cutting(material:StandardMaterial,r:Road,ground:Mesh[][]){
     }
   }
   function draw(now:number,preview?:Sweep){
-    for(const h of preview?.hits??[]){
-      if(!h.sever)continue
-      const mesh=plantMesh(h.plant)
+    if(preview)for(const {kind,plant,wood} of cuttingCues(preview)){
+      const mesh=plantMesh(plant)
       if(!mesh)continue
-      const stems=h.whole?cutWood(h.plant,h.limb):h.crossed
-      const amount=t.hookStir*(.35+.65*Math.sin(now*.014+stems[0].seed*5))
-      for(const s of mesh.metadata.sections as Section[])if(stems.includes(s.stem))
-        bend(mesh,s.start,s.end,amount,stems[0].a.y)
+      // A slow sway for a cut, a smaller double pulse to guide a miss,
+      // and a tight vibration rooted at the base for a thick stem.
+      const phase=wood[0].seed*5
+      const amount=kind==='notch'?t.notchShake*Math.sin(now*.046+phase):
+        kind==='guide'?t.guideStir*Math.sin(now*.01+phase)*(.65+.35*Math.cos(now*.005)):
+        t.hookStir*Math.sin(now*.006+phase)
+      const base=Math.min(...wood.map(s=>s.a.y))
+      const span=Math.min(.65,Math.max(...wood.map(s=>s.b.y))-base)
+      for(const s of mesh.metadata.sections as Section[])if(wood.includes(s.stem))
+        bend(mesh,s.start,s.end,amount,base,false,span)
     }
     for(const [key,at] of jolts)if(now-at>t.hookJoltMs)jolts.delete(key)
     if(jolts.size)for(const group of ground)for(const mesh of group){

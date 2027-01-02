@@ -1,7 +1,13 @@
+import {words} from '../src/words.ts'
 import assert from 'node:assert/strict'
 import {tuning as t} from '../src/tuning.ts'
 
-export async function removePlants({go,check,read,aim,tool,input,click,tick,snap,quarterTurns}){
+export async function removePlants({page,go,check,read,aim,tool,input,click,tick,snap,quarterTurns}){
+  const text=async selector=>page.locator(selector).innerText()
+  const teaching=async line=>{
+    assert.ok(await page.locator('#teach').isVisible())
+    assert.equal(await text('#teach'),line)
+  }
   await go(-2.65,8.45)
   await aim(0,9.5)
   await click()
@@ -31,17 +37,26 @@ export async function removePlants({go,check,read,aim,tool,input,click,tick,snap
   for(const [i,name] of [[0,'rockrose'],[1,'lentisk'],[11,'grass']]){
     const a=(await read()).obstacles[i]
     const tree=name==='lentisk'
-    await go(i===0?a.x:a.x+1.8,i===0?a.z-1.8:a.z)
+    await go(a.x+1.8,a.z)
     await tool(1)
     const before=await aim(a.x,a.z,0)
     console.log(name,before.x,before.z,before.point,before.plan)
     assert.ok(before.plan?.hits.some(h=>h.index===i),'contact '+name)
+    if(i===0)await teaching(words.teachCut)
+    await tick(230)
+    const cue=await read()
+    assert.deepEqual(cue.moved.sort(),cue.expected.sort())
+    assert.ok(cue.moved.length)
+    assert.ok(cue.cues.every(c=>c===(tree?'notch':'cut')))
+    if(name==='grass')assert.ok(!await page.locator('#teach').isVisible())
+    await snap('aim-'+name)
     await input('down')
     await tick(t.hookContactMs+20)
     if(tree){
       const nick=await read()
       assert.equal(nick.obstacles[i].cuts,a.cuts)
       await tick(t.hookMs-t.hookContactMs-20)
+      assert.deepEqual((await read()).cues,['cut'])
       await tick(t.hookContactMs+20)
     }
     await input('up')
@@ -49,17 +64,29 @@ export async function removePlants({go,check,read,aim,tool,input,click,tick,snap
     const cut=await check(s=>!s.obstacles[i].cuts,name+' cut')
     const pieces=cut.brush.filter(b=>b.origin?.x===a.x)
     assert.equal(pieces.length,tree?1:a.cuts)
+    if(tree)await teaching(words.teachFell)
     await tool(4)
     if(tree){
       await aim(a.x-.65,a.z,.48)
       await snap('whole-tree')
     }
+    // Search the fallen silhouette along the swing. Use only the
+    // displayed Gather cue to choose the grab, never an ID or a tip.
     let found=false
-    for(const q of pieces[0].tips.sort((a,b)=>b.y-a.y)){
-      const p=await aim(q.x,q.z,q.y)
-      if(p.target?.kind==='brush'&&p.inReach){found=true;break}
+    for(const h of tree?[.48,.6,.25,.12]:[.1,.04,.2]){
+      for(const d of [.65,.42,.9,1.1,.26]){
+        await aim(a.x-d,a.z,h)
+        if(await text('#hint')===words.gather){found=true;break}
+      }
+      if(found)break
     }
     assert.ok(found,'reachable brush')
+    const resting=await read()
+    await snap('gather-'+name+'-a')
+    await tick(265)
+    const raised=await read()
+    for(const id of pieces.map(b=>b.id))assert.ok(Math.abs(raised.brushPose[id]-resting.brushPose[id])>.00001)
+    await snap('gather-'+name+'-b')
     await click(390)
     await check(s=>s.arm===pieces.length,name+' gathered')
     if(tree){
@@ -76,14 +103,23 @@ export async function removePlants({go,check,read,aim,tool,input,click,tick,snap
     if(tree||a.size===t.plants[0].size){
       await tool(2)
       await aim(a.x,a.z,0)
+      if(tree){
+        assert.ok((await read()).ring>0)
+        await snap('dig-ring')
+      }
       await click(220)
       await tick(360)
       const q=await read()
       console.log('dug',name,q.point,q.print,q.stumps)
       if(tree){
         assert.ok(q.stumps[0]?.pried&&q.stumps[0].pull)
+        await teaching(words.teachRoots)
         await tool(4)
         await aim(a.x,a.z,.14)
+        const ready=await read()
+        await tick(185)
+        assert.notEqual((await read()).rocking,ready.rocking)
+        assert.equal(await text('#hint'),words.pull)
         await snap('pried')
         await click(360)
         await check(s=>!s.stumps.length&&s.arm===1,'pulled')
@@ -98,4 +134,5 @@ export async function removePlants({go,check,read,aim,tool,input,click,tick,snap
     await snap('clear-'+name)
   }
   await tool(4)
+  await tick(80)
 }
