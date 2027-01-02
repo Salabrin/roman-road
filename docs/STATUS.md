@@ -1,6 +1,6 @@
 # STATUS
 
-Updated 2027-01-01 by the planner.
+Updated 2027-01-02 by the planner.
 
 ## What exists
 
@@ -18,6 +18,7 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 10 ·
 ## Waiting on the director
 
 1. Play stage 2 build 10.
+2. Carry [FIX-10](stages/2/FIX-10.md) (a real person's view, D64) to the builder.
 
 Open design questions, none blocking stage 1:
 

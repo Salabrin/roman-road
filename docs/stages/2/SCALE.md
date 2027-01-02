@@ -1,6 +1,6 @@
 # Scale in the game: a proposal
 
-2027-01-02. Planner's proposal, not approved. It follows the director's note in the art thread on its scale sheet: "Let's scale up or down to match realisim". He has not yet said that about the game's own sizes; this page asks.
+2027-01-02. Planner's proposal. The director chose "View and drawn sizes only" (D64). It follows the director's note in the art thread on its scale sheet: "Let's scale up or down to match realisim". He has not yet said that about the game's own sizes; this page asks.
 
 Real sizes below are general knowledge from the art thread and the planner, not sourced. Game sizes are read from `src/tuning.ts` and `src/main.ts` at build 10.
 
