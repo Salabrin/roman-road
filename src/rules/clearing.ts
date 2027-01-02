@@ -7,7 +7,7 @@ import { cover } from './soil.ts'
 import type { Road } from './road.ts'
 
 export type Plant=Point & {size:number,cuts:number,limbs?:Limb[],crown?:boolean,flat?:boolean,stump?:boolean,pried?:boolean}
-export type Bundle=Point & {id:number,kind:number,angle:number,flat:boolean,roots?:boolean,wood?:Stem[],origin?:Point,pivot?:Tip}
+export type Bundle=Point & {id:number,kind:number,angle:number,flat:boolean,fall?:number,lift?:number,roots?:boolean,wood?:Stem[],origin?:Point,pivot?:Tip}
 const near=(a:Point,b:Point,d:number)=>Math.hypot(a.x-b.x,a.z-b.z)<=d
 export function rooted(a:Plant,q:Point){
   return !!(a.cuts || a.stump || a.crown) && near(a,q,a.stump?t.rootCore:a.size*t.rootRadius)
@@ -82,16 +82,19 @@ export function sweep(plants:Plant[],p:Point & {y?:number},from:Point,aimed?:num
     }
     hit.crossed.push(stem)
     if(stem===limb.wood[0])hit.whole=true
-    if(stem.radius>.04&&(limb.nick===undefined||Math.abs(limb.nick-y)>.12))hit.sever=false
+    if(limb.trunk&&limb.nick===undefined)hit.sever=false
   }
   // A guide is a visual suggestion only. Never add it to the strike.
-  // A notch is already a contact and has its own shudder.
-  const guide=!hits.size&&target?.cuts?nearestWood(target,centre):undefined
-  return {centre,angle,shifted,hits:[...hits.values()],guide}
+  // Notching still shudders, with the same base pulse on the trunk.
+  const contacts=[...hits.values()]
+  const guide=target?.cuts&&!contacts.some(h=>h.sever)?nearestWood(target,centre):undefined
+  return {centre,angle,shifted,hits:contacts,guide}
 }
 export type Sweep=ReturnType<typeof sweep>
 
 function nearestWood(plant:Plant,p:Tip){
+  const trunk=standing(plant).find(l=>l.trunk)
+  if(trunk)return {plant,limb:trunk}
   let best=Infinity,nearest:Limb|undefined
   const scale=plant.flat?.18:1
   for(const limb of standing(plant))for(const {a,b,radius} of limb.wood){
@@ -105,7 +108,7 @@ function nearestWood(plant:Plant,p:Tip){
 }
 
 export function cuttingCues(plan:Sweep){
-  if(plan.guide)return [{kind:'guide',plant:plan.guide.plant,wood:plan.guide.limb.wood}] as const
+  if(plan.guide&&!plan.hits.length)return [{kind:'guide',plant:plan.guide.plant,wood:plan.guide.limb.wood}] as const
   return plan.hits.map(({plant,limb,sever,whole,crossed,y})=>({
     kind:sever?'cut' as const:'notch' as const,plant,
     wood:!whole?crossed:sever?cutWood(plant,limb).filter(s=>s.b.y>y):limb.wood
@@ -136,7 +139,7 @@ export function sever(r:Road,{hits,angle}:Sweep){
         if(y>s.a.y)keep.push({...s,b:at,leaf:0,original})
       }else keep.push(s)
     }
-    const low=y<=(l.trunk?t.stumpCut:woody(a)?t.forkCut:t.lowCut)
+    const low=l.trunk||y<=(woody(a)?t.forkCut:t.lowCut)
     if(l.trunk)limbs.splice(0,limbs.length,l)
     if(low||!keep.length){
       limbs.splice(limbs.indexOf(l),1)
@@ -145,7 +148,8 @@ export function sever(r:Road,{hits,angle}:Sweep){
     }else l.wood=keep
     a.cuts=limbs.length
     const pivot=wood[0].a
-    r.brush.push({id:r.nextBundle++,kind:a.size,flat:false,angle,wood,pivot,
+    const fall=l.trunk&&wood.length>1?angle:undefined
+    r.brush.push({id:r.nextBundle++,kind:a.size,flat:false,angle,fall,wood,pivot,
       origin:{x:a.x,z:a.z},x:a.x+pivot.x+dx*t.brushFall,z:a.z+pivot.z+dz*t.brushFall})
   }
 }
@@ -153,7 +157,9 @@ export function cut(r:Road,a:Plant,p:Point & {y?:number},from:Point){
   sever(r,sweep([a],p,from,0))
 }
 export function disturb(r:Road,p:Point,radius:number,ram:boolean){
-  for(const a of r.brush) if(near(p,a,radius+t.brushRadius)){
+  let changed=false
+  for(const a of r.brush) if(a.fall===undefined&&near(p,a,radius+t.brushRadius)){
+    changed=true
     if(ram) a.flat=true
     else {
       const angle=Math.atan2(a.x-p.x,a.z-p.z)
@@ -161,23 +167,63 @@ export function disturb(r:Road,p:Point,radius:number,ram:boolean){
       a.z+=t.brushShift*Math.cos(angle)
     }
   }
+  if(changed)stackBrush(r)
 }
-export const armfulAt=(r:Road,p:Point)=>r.brush.filter(a=>near(a,p,t.gatherRadius))
-export function gather(r:Road,p:Point){
-  if(r.stack.length || r.block.carried) return false
-  const pieces=armfulAt(r,p)
-  if(!pieces.length) return false
-  r.armful.push(...pieces)
-  r.brush=r.brush.filter(a=>!pieces.includes(a))
+export function bulk(a:Bundle){
+  if(a.roots)return t.armCapacity
+  return a.kind===t.plants[2].size?t.branchBulk:t.stemBulk
+}
+export const carriedBulk=(r:Road)=>r.armful.reduce((n,p)=>n+bulk(p),0)
+const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z)
+
+// Preview and pickup use the same stable ordering, including ties in a heap.
+export function selection(r:Road,p:Point,from?:Point){
+  const pieces:Bundle[]=[]
+  let refused:Bundle|undefined,room=t.armCapacity-carriedBulk(r)
+  const candidates=r.brush.filter(a=>a.fall===undefined&&near(a,p,t.gatherRadius)&&
+    (!from||near(a,from,t.reach))).sort((a,b)=>dist(a,p)-dist(b,p)||b.id-a.id)
+  for(const a of candidates){
+    if(bulk(a)>room){refused??=a;continue}
+    room-=bulk(a)
+    pieces.push(a)
+  }
+  return {pieces,refused}
+}
+export function armfulAt(r:Road,p:Point,from?:Point){return selection(r,p,from).pieces}
+
+// Keep the actual pieces. Each lies on the highest earlier piece below
+// its footprint and settles again if a supporting piece is removed.
+export function stackBrush(r:Road){
+  for(let i=0;i<r.brush.length;i++){
+    const a=r.brush[i]
+    if(a.lift===undefined)continue
+    a.lift=0
+    for(let j=0;j<i;j++){
+      const b=r.brush[j]
+      if(near(a,b,t.brushRadius))a.lift=Math.max(a.lift,(b.lift??0)+t.brushLayer*(b.flat?.2:Math.sqrt(bulk(b))))
+    }
+  }
+}
+export function gather(r:Road,p:Point,from?:Point){
+  if(r.stack.length||r.block.carried||r.dragging||r.gatherWait>0)return false
+  const a=armfulAt(r,p,from)[0]
+  if(!a)return false
+  r.armful.push(a)
+  r.brush.splice(r.brush.indexOf(a),1)
+  r.gatherWait=t.gatherMs
+  stackBrush(r)
   return true
 }
 export function discard(r:Road,from:Point,p:Point){
   if(!r.armful.length || !Number.isFinite(from.x+from.z+p.x+p.z)) return false
   const angle=Math.atan2(p.x-from.x,p.z-from.z)
-  const d=Math.min(t.brushCast,Math.hypot(p.x-from.x,p.z-from.z))
-  for(const a of r.armful.splice(0)){
-    const turn=angle+0.12*Math.sin(a.id*5)
-    r.brush.push({...a,flat:false,angle:turn,x:from.x+d*Math.sin(turn),z:from.z+d*Math.cos(turn)})
+  const d=Math.min(t.brushCast,dist(p,from)),n=r.armful.length
+  for(const [i,a] of r.armful.splice(0).entries()){
+    const spread=Math.min(d,t.brushSpread)*Math.sqrt(i/n),turn=a.id*2.4
+    const x=d*Math.sin(angle)+spread*Math.sin(turn),z=d*Math.cos(angle)+spread*Math.cos(turn)
+    const k=t.brushCast/Math.max(t.brushCast,Math.hypot(x,z))
+    r.brush.push({...a,flat:false,lift:0,angle:angle+.65*Math.sin(turn),x:from.x+k*x,z:from.z+k*z})
   }
+  stackBrush(r)
   return true
 }

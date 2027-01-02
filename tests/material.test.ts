@@ -127,6 +127,9 @@ test('only reached stems fall, flattened brush masks the bite and gathering clea
   hit('pick',piece)
   expect(piece.z).not.toBe(z)
   yes({tool:'hands',target:'gather',point:{x:0,z:2.65}})
+  expect(r.armful).toHaveLength(1)
+  advance(r,t.gatherMs)
+  yes({tool:'hands',target:'gather',point:{x:0,z:2.65}})
   expect(r.armful.length).toBeGreaterThan(1)
   yes({tool:'hands',target:'discard',from:p,point:{x:4,z:p.z}})
   expect(r.brush.some(s=>s.x>2.4)).toBe(true)
@@ -139,8 +142,11 @@ test('trunk, roots, material contacts and brush replay exactly',()=>{
     for(let n=0;a.cuts;n++){expect(n).toBeLessThan(16);hit('billhook',stems(a)[0])}
     expect(a.stump).toBe(true)
     expect(apply(r,pull)).toBe(false)
-    yes({tool:'hands',target:'gather',point:r.brush[0]})
-    yes({tool:'hands',target:'discard',from:p,point:{x:4,z:2}})
+    const tree=r.brush[0]
+    yes({tool:'hands',target:'drag',id:tree.id,from:{x:1,z:tree.z}})
+    yes({tool:'hands',target:'haul',delta:{x:3,z:0}})
+    yes({tool:'hands',target:'release'})
+    expect(tree.x).toBeGreaterThan(2.4)
     hit('pick')
     expect(a.pried).toBe(true)
     expect(apply(r,pull)).toBe(false)
@@ -200,8 +206,12 @@ test('cut brush masks ramming and paving until it is gathered',()=>{
   r.slabs.set(909,{vertices:box(.32,.32),height:.2})
   expect(fit(r,q).reason).toBe('plant')
   r.stack.pop()
-  yes({tool:'hands',target:'gather',point:q})
-  yes({tool:'hands',target:'discard',from:q,point:{x:4,z:q.z}})
+  while(r.brush.some(a=>a.x<1)){
+    yes({tool:'hands',target:'gather',point:q})
+    advance(r,t.gatherMs)
+    if(r.armful.length===t.armCapacity||!r.brush.some(a=>a.x<1))
+      yes({tool:'hands',target:'discard',from:q,point:{x:4,z:q.z}})
+  }
   hit('rammer',q)
   expect(b.firmness[k]).toBe(1)
   r.stack.push(909)

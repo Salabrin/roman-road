@@ -1,3 +1,5 @@
+import {walkStep} from './walking.ts'
+import {grip,type Drag} from './drag.ts'
 import {grow} from './limbs.ts'
 import {contract,planned,survey,type Survey} from './line.ts'
 import {settleFee} from './joints.ts'
@@ -68,7 +70,7 @@ export function start(seed: number,end:number=t.gateDistance) {
   physics.block(block)
   const road = {
     line, block, slabs:physics.slabs, joints:joints(),
-    brush:[] as Bundle[],armful:[] as Bundle[],nextBundle:0,impact:[] as Contact[],
+    gatherWait:0,dragging:undefined as Drag|undefined,brush:[] as Bundle[],armful:[] as Bundle[],nextBundle:0,impact:[] as Contact[],
     seed, raw, plants, bed, buried, boulders, paving: [] as Laid[],
     soil: soil(),
     remainder: 0, biteSeed: seed >>> 0, randomState: state, green: 0,
@@ -120,7 +122,10 @@ export type Order = Survey
   | { tool: 'hammer', facing: Point, timeMs: number }
   | { tool: 'pick', first: number, timeMs: number, point?: Point & { y: number } }
   | { tool:'billhook', aimed?:number, point:Point & {y?:number}, from:Point, timeMs:number }
-  | { tool:'hands', target:'gather', point:Point }
+  | { tool:'hands', target:'gather', point:Point, from?:Point }
+  | { tool:'hands', target:'drag', id:number, from:Point }
+  | { tool:'hands', target:'haul', delta:Point }
+  | { tool:'hands', target:'release' }
   | { tool:'hands', target:'discard', point:Point, from:Point }
   | { tool:'hands', target:'pull', id:number }
   | { tool: 'spade', point: Point, from: Point, velocity?: Point, timeMs: number }
@@ -154,6 +159,7 @@ export function advance(road: Road, elapsedMs: number) {
     return
   }
   if(l.accepted)l.elapsed+=elapsedMs
+  road.gatherWait=Math.max(0,road.gatherWait-elapsedMs)
   road.remainder += elapsedMs
   let ticks = Math.floor(road.remainder / t.stepMs)
   road.remainder -= ticks * t.stepMs
@@ -181,11 +187,23 @@ function settleBed(road: Road) {
 }
 
 function useHands(road: Road, order: Exclude<Extract<Order, { tool: 'hands' }>,Survey>) {
-  if(order.target==='gather') return gather(road,order.point)
+  if(order.target==='drag')return grip(road,order.id,order.from)
+  if(order.target==='release'){
+    if(!road.dragging)return false
+    road.dragging=undefined
+    return true
+  }
+  if(order.target==='haul'){
+    const {x,z}=order.delta
+    if(!road.dragging||!(Math.hypot(x,z)<=t.reach))return false
+    walkStep(road,road.dragging.feet,x,z)
+    return true
+  }
+  if(order.target==='gather') return gather(road,order.point,order.from)
   if(order.target==='discard') return discard(road,order.from,order.point)
   if(order.target==='pull'){
     const a=road.plants[order.id]
-    if(!a || road.held!==null || road.block.carried || !canPull(road,a)) return false
+    if(!a || road.armful.length || road.held!==null || road.block.carried || !canPull(road,a)) return false
     a.stump=false
     road.armful.push({id:road.nextBundle++,kind:a.size,roots:true,x:a.x,z:a.z,angle:0,flat:false})
     return true
@@ -249,6 +267,7 @@ function useHands(road: Road, order: Exclude<Extract<Order, { tool: 'hands' }>,S
 
 export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
   if(road.line.phase!=='work')return false
+  if(road.dragging&&!(order.tool==='hands'&&(order.target==='haul'||order.target==='release')))return false
   if(order.tool==='hands' && ['accept','poles','bundle','leave','plant','unplant'].includes(order.target)){
     const revision=road.line.revision
     const ok=survey(road,order as Survey)

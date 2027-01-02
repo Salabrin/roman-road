@@ -15,13 +15,14 @@ import assert from 'node:assert/strict'
 // snapshot for routing mouse/keyboard input and order-driven end scenes.
 const clearing=process.argv.includes('--clearing')
 const removal=process.argv.includes('--removal')
-const labour=removal||clearing||process.argv.includes('--labour')
+const brushTrial=process.argv.includes('--brush')
+const labour=brushTrial||removal||clearing||process.argv.includes('--labour')
 const cameraTest=labour||process.argv.includes('--camera') || process.argv.includes('--survey')
 const root='artifacts/stage2/'
 const direct=process.argv.includes('--direct'),finish=process.argv.includes('--finish')
 const loop=process.argv.includes('--loop'),survey=process.argv.includes('--survey')
 const pull=process.argv.includes('--pull')
-const tapeName=removal?'removal':clearing?'clearing':labour?'labour':pull?'pull':loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
+const tapeName=brushTrial?'brush':removal?'removal':clearing?'clearing':labour?'labour':pull?'pull':loop?'loop':survey?'survey':direct?'direct':finish?'finish':cameraTest?'camera':'basic'
 const finishTape=finish?JSON.parse(await readFile(root+'tape.json','utf8')):[]
 const last=finishTape.at(-2)
 const plain = process.argv.includes('--static')
@@ -60,7 +61,7 @@ if (!plain) await build({
         }
         scene.render()
         camera.rotation.x=pitch
-      `) + `\nobserve(road,camera,aim,()=>angle,${clearing||removal})`
+      `) + `\nobserve(road,camera,aim,()=>angle,${clearing||removal||brushTrial})`
     },
   }],
 })
@@ -356,7 +357,10 @@ try {
       await click()
       return check(s=>Math.hypot(s.nodes.at(-1).x-x,s.nodes.at(-1).z-z)<.04,name)
     }
-    if(removal){
+    if(brushTrial){
+      const {checkBrush}=await import('./check-brush.mjs')
+      await checkBrush({go,check,read,aim,tool,input,click,tick,snap,quarterTurns,look})
+    }else if(removal){
       const {removePlants}=await import('./check-removal.mjs')
       await removePlants({page,go,check,read,aim,tool,input,click,tick,snap,quarterTurns})
     }else if(clearing){

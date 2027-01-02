@@ -21,7 +21,7 @@ export function grow(p:Plant,seed:number){
   const stem=(a:Tip,b:Tip,radius:number,leaf=0):Stem=>({a,b,radius,leaf,seed:rand()})
   const tree=woody(p),tuft=grass(p)
   const n=tuft?54:tree?count(t.branchMin,t.branchMax):count(t.roseMin,t.roseMax)
-  const base={x:0,y:0,z:0},fork=point(rand()*6,.045,.32)
+  const base={x:0,y:0,z:0},fork=point(rand()*6,.045,t.forkHeight)
   const angle=rand()*6.28,limbs:Limb[]=[]
   if(tuft)limbs.push({wood:[]})
   for(let i=0;i<n;i++){

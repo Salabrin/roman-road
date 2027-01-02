@@ -11,11 +11,11 @@ test('load and paving multiply, easing toward the resulting pace',()=>{
     expect(loadFactor(r)).toBeCloseTo(f)
     expect(walkingSpeed(r,{x:1,z:1},t.speed,1000)).toBeCloseTo(t.speed*f)
     expect(walkingSpeed(r,p,t.speed,1000)).toBeCloseTo(t.speed*f*(1+t.pavingBoost))
-    if(f<1)expect(walkingSpeed(r,{x:1,z:1},t.speed,20)).toBeGreaterThan(t.speed*f)
+    if(f<1)expect(walkingSpeed(r,{x:1,z:1},t.speed,5)).toBeGreaterThan(t.speed*f)
   }
   check(1)
   r.armful.push({...p,id:1,kind:.68,angle:0,flat:false})
-  check(1)
+  check(1-.15/8)
   r.armful.pop()
   r.line.poles=7
   check(1)

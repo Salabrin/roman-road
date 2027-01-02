@@ -176,7 +176,8 @@ export function branches(material:StandardMaterial,r:Road){
       }
       const {mesh}=obj
       const p=obj.thrown?1:Math.min(1,(now-obj.at)/390)
-      const dir=new Vector3(Math.sin(a.angle),0,Math.cos(a.angle))
+      const fall=a.fall??a.angle
+      const dir=new Vector3(Math.sin(fall),0,Math.cos(fall))
       let angle=Math.PI/2
       const pivot=a.pivot,base=a.origin
       const dest=new Vector3(a.x,surfaceHeight(r,a.x,a.z),a.z)
@@ -188,14 +189,23 @@ export function branches(material:StandardMaterial,r:Road){
           rise+=b.y-pivot.y
           run+=dir.x*(b.x-pivot.x)+dir.z*(b.z-pivot.z)
         }
-        angle=Math.atan2(rise,run)
+        if(a.fall===undefined)angle=Math.atan2(rise,run)
         let low=0
         for(const s of a.wood)for(const q of [s.a,s.b])
           low=Math.min(low,Math.cos(angle)*(q.y-pivot.y)-Math.sin(angle)*(dir.x*(q.x-pivot.x)+dir.z*(q.z-pivot.z))-s.radius)
         dest.y-=low
-        dest.subtractInPlace(dir.scale(.21))
+        if(a.fall===undefined)dest.subtractInPlace(dir.scale(.21))
       }else dest.y+=.13
-      const rotation=Quaternion.RotationAxis(new Vector3(dir.z,0,-dir.x),angle)
+      dest.y+=a.lift??0
+      const rotation=Quaternion.RotationAxis(Vector3.Up(),a.angle-fall)
+        .multiply(Quaternion.RotationAxis(new Vector3(dir.z,0,-dir.x),angle))
+      if(a.fall!==undefined&&a.wood&&pivot){
+        // The crown rests on the highest contact even across a bank.
+        for(const s of a.wood){
+          const q=new Vector3(s.b.x-pivot.x,s.b.y-pivot.y,s.b.z-pivot.z).applyRotationQuaternion(rotation)
+          dest.y=Math.max(dest.y,surfaceHeight(r,a.x+q.x,a.z+q.z)-q.y+s.radius)
+        }
+      }
       const origin=base&&pivot?new Vector3(base.x+pivot.x,pivot.y,base.z+pivot.z):dest
       mesh.position.copyFrom(Vector3.Lerp(origin,dest,p*p))
       if(!obj.thrown&&!a.roots&&a.kind!==t.plants[0].size&&p<.5){

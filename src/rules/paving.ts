@@ -1,4 +1,4 @@
-import { rooted } from './clearing.ts'
+import { carriedBulk, rooted } from './clearing.ts'
 import { tuning as t } from '../tuning.ts'
 import {planned,borders} from './line.ts'
 import { patch, update, step, stride, cells, type Point } from './bed.ts'
@@ -56,7 +56,7 @@ function refusal(r:Road,v:Point[],neighbours:Laid[],blockers:Point[]){
 
 // Project both caps and take their convex hull. A corner cut away by
 // the hammer must leave room for a neighbour, even while the slab tips.
-function projectLoose(s:Point & Pick<Loose,'rotation'|'height'>,outline:Point[]){
+export function projectLoose(s:Point & Pick<Loose,'rotation'|'height'>,outline:Point[]){
   const {x,y,z,w}=s.rotation
   const points=[-s.height/2,s.height/2].flatMap(h=>outline.map(p=>({
     x:s.x+(1-2*y*y-2*z*z)*p.x+2*(x*y-w*z)*h+2*(x*z+w*y)*p.z,
@@ -217,6 +217,8 @@ export const pavedLength=(r:Road)=>r.line.paved
 export const finished=(r:Road)=>r.line.phase!=='work'
 
 export function loadFactor(r:Road){
+  if(r.dragging)return t.dragSpeed
+  if(r.armful.length&&!r.armful[0].roots)return 1-(1-t.fullArmSpeed)*carriedBulk(r)/t.armCapacity
   if(r.block.carried)return t.blockSpeed
   if(r.held===null)return 1
   if(r.slabs.has(r.held))return t.slabSpeed-(r.stack.length-1)*t.extraSlabPenalty

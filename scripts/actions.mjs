@@ -75,9 +75,9 @@ export async function actions({go,look,check,read,aim,tool,input,click,tick,snap
       const hit=await aim(q.x,q.z,q.y)
       if(hit.target?.kind==='brush'&&hit.inReach)break
     }
-    await click(400)
+    await click(t.gatherMs*t.armCapacity)
     const got=await check(p=>p.arm>0,'gather')
-    if(!n)await pace('brush',1)
+    if(!n)await pace('brush',1-(1-t.fullArmSpeed)*got.bulk/t.armCapacity)
     await aim(-7,2)
     await click(500)
     assert.ok(got.arm)

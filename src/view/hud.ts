@@ -95,12 +95,14 @@ export function hud(road: Road, tool: Tool, target: Target | undefined, inReach:
   else if(kind==='poles'||kind==='bundle')line=l.accepted&&!l.poles?(tool==='hands'?words.takePoles:words.poles):''
   else if(kind==='pole'&&tool==='hands'&&inReach)line=poleLocked(road,target!.index)?words.locked:words.remove
   else if(l.poles)line=l.closed?words.place:''
+  else if(road.dragging)line=''
+  else if(kind==='brush'&&tool==='hands'&&!held&&inReach)
+    line=road.brush.find(a=>a.id===target!.index)?.fall!==undefined?words.dragTree:words.gather
   else if(bundle) line=words.discard
   else if (road.block.carried && inReach) line=words.place
   else if (carrying && !road.block.carried && !block && !offer && !add) line = nearFeet ? words.place : words.toss
   else if (inReach && target) {
     if(kind==='stump') line=canPull(road,road.plants[target.index])?words.pull:words.roots
-    else if(kind==='brush' && tool==='hands') line=words.gather
     else if(clear && bush(road.plants[target.index])) line=words.side
     else if (lift) line = words.lift
     else if (clear) line = road.plants[target.index].cuts > 1 ? words.large : words.clear

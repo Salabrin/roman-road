@@ -5,22 +5,25 @@ import {loadFactor} from '../src/rules/paving.ts'
 import type {FreeCamera} from '@babylonjs/core/Cameras/freeCamera'
 import type {Road} from '../src/rules/road.ts'
 import {under,pavedLength} from '../src/rules/paving.ts'
-import {cuttingCues,stems,canPull,freeRoots,type Sweep} from '../src/rules/clearing.ts'
+import {carriedBulk,armfulAt,cuttingCues,stems,canPull,freeRoots,type Sweep} from '../src/rules/clearing.ts'
 import {tuning as t} from '../src/tuning.ts'
 
 export function observe(r:Road,camera:FreeCamera,aim:()=>any,angle:()=>number,clearing=false){
   // Read the rendered vertex changes before the rest pose is restored
   // for picking. Compare each branch and its leaves to the prediction.
   const saved=new Map<number,Float32Array>()
-  let moved:number[]=[],brushPose:Record<number,number>={},rocking=0,ring=0
+  let brushX:Record<number,number>={},moved:number[]=[],brushPose:Record<number,number>={},rocking=0,ring=0
   if(clearing)camera.getScene().onAfterRenderObservable.add(()=>{
-    moved=[];brushPose={};rocking=ring=0
+    brushX={};moved=[];brushPose={};rocking=ring=0
     for(const m of camera.getScene().meshes){
-      if(m.metadata?.kind==='brush')brushPose[m.metadata.index]=m.position.y
+      if(m.metadata?.kind==='brush'){
+        brushPose[m.metadata.index]=m.position.y
+        brushX[m.metadata.index]=m.position.x
+      }
       if(m.metadata?.kind==='stump')rocking=m.rotation.z
       if(m.name==='root soil'&&m.isEnabled())ring++
       const sections=m.metadata?.sections
-      if(!sections||![0,1,11,6,52,56].includes(m.metadata.index))continue
+      if(!sections||![0,1,2,11,6,52,56,70].includes(m.metadata.index))continue
       const pos=m.getVerticesData('position')!
       let rest=saved.get(m.uniqueId)
       if(!rest){rest=new Float32Array(pos);saved.set(m.uniqueId,rest)}
@@ -80,7 +83,9 @@ export function observe(r:Road,camera:FreeCamera,aim:()=>any,angle:()=>number,cl
     })
     const i=point&&sample(point)
     const print=point&&{firm:r.bed.firmness[i],depth:r.bed.depth[i],ring:r.bed.impression[i]}
-    return {print,brushPose,rocking,ring,cues:cues.map(c=>c.kind),edge,moved,expected,plan:plan&&{angle:plan.angle,centre:plan.centre,shifted:plan.shifted,
+    return {print,brushX,bulk:carriedBulk(r),dragging:r.dragging,armIds:r.armful.map(a=>a.id),
+      carried:camera.getScene().meshes.filter(m=>m.metadata?.carried?.startsWith('brush')).map(m=>m.metadata.carried),
+      fits:point&&armfulAt(r,point,camera.position).map(a=>a.id),brushPose,rocking,ring,cues:cues.map(c=>c.kind),edge,moved,expected,plan:plan&&{angle:plan.angle,centre:plan.centre,shifted:plan.shifted,
         hits:plan.hits.map((h:any)=>({index:r.plants.indexOf(h.plant),sever:h.sever}))},
       chips:camera.getScene().meshes.filter(m=>m.name==='wood chip').length,
       leaves:camera.getScene().meshes.filter(m=>m.name==='falling leaf').length,

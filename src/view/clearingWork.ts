@@ -19,7 +19,9 @@ export function clearingWork(material:StandardMaterial,r:Road,ground:Mesh[][],
   let previous:Patch[]=[]
   const raised=new Map<Mesh,number>()
   let rocking:Mesh|undefined
-  function draw(now:number,tool:Tool,target?:Target,p?:Point){
+  let nudge:{id:number,start:number}|undefined,offset=0
+  function refuse(id:number,start:number){nudge={id,start}}
+  function draw(now:number,tool:Tool,target:Target|undefined,p:Point|undefined,from:Point,gathering?:Point){
     const stump=p&&tool==='spade'&&r.plants.find(a=>a.stump&&Math.hypot(p.x-a.x,p.z-a.z)<t.roots*1.75)
     const patches:Patch[]=[]
     if(stump&&!canPull(r,stump))rootRing(r,stump,(q,dug)=>{
@@ -45,13 +47,22 @@ export function clearingWork(material:StandardMaterial,r:Road,ground:Mesh[][],
       soil.position.y=.009*Math.sin(now*.007)
     }
     soil?.setEnabled(!!patches.length)
-    if(!p||tool!=='hands'||r.armful.length||r.stack.length||r.line.poles||r.block.carried)return
-    if(target?.kind==='stump'&&canPull(r,r.plants[target.index])){
+    if(nudge){
+      const mesh=brush.get(nudge.id)?.mesh,u=(now-nudge.start)/t.pickupMs
+      if(!mesh||u>=1)nudge=undefined
+      else{
+        offset=.115*Math.sin(2*Math.PI*u)*(1-u)
+        mesh.position.x+=offset
+      }
+    }
+    if(tool!=='hands'||r.dragging||r.stack.length||r.line.poles||r.block.carried)return
+    if(!r.armful.length&&p&&target?.kind==='stump'&&canPull(r,r.plants[target.index])){
       rocking=ground[target.index].find(m=>m.metadata.kind==='stump')
       if(rocking)rocking.rotation.z=.15*Math.sin(now*.009)
     }
-    if(target?.kind==='brush'){
-      for(const a of armfulAt(r,p)){
+    const aim=gathering??(target?.kind==='brush'&&r.brush.find(a=>a.id===target.index)?.fall===undefined?p:undefined)
+    if(aim){
+      for(const a of armfulAt(r,aim,from)){
         const mesh=brush.get(a.id)?.mesh
         if(!mesh)continue
         raised.set(mesh,mesh.position.y)
@@ -62,11 +73,15 @@ export function clearingWork(material:StandardMaterial,r:Road,ground:Mesh[][],
   function restore(){
     for(const [m,y] of raised){m.position.y=y;m.computeWorldMatrix(true)}
     raised.clear()
+    if(nudge){
+      const mesh=brush.get(nudge.id)?.mesh
+      if(mesh){mesh.position.x-=offset;mesh.computeWorldMatrix(true)}
+    }
     if(rocking){
       rocking.rotation.z=0
       rocking.computeWorldMatrix(true)
       rocking=undefined
     }
   }
-  return {draw,restore}
+  return {draw,restore,refuse}
 }

@@ -18,7 +18,7 @@ export function cutting(material:StandardMaterial,r:Road,ground:Mesh[][]){
   function plantMesh(a:Plant){
     return ground[r.plants.indexOf(a)].find(m=>m.metadata.sections)
   }
-  function bend(mesh:Mesh,start:number,end:number,amount:number,base:number,leaf=false,span=.625){
+  function bend(mesh:Mesh,start:number,end:number,amount:number,base:number,leaf=false,span=.625,foot=0){
     let data=cache.get(mesh)
     if(!data){
       const rest=new Float32Array(mesh.getVerticesData('position')!)
@@ -32,7 +32,8 @@ export function cutting(material:StandardMaterial,r:Road,ground:Mesh[][]){
       moving.add(mesh)
     }
     for(let i=start;i<end;i+=3){
-      const d=leaf?amount:amount*Math.min(1,Math.max(0,(rest[i+1]-base)/span))
+      const f=Math.min(1,Math.max(0,(rest[i+1]-base)/span))
+      const d=leaf?amount:amount*f+foot*(1-f)
       pose[i]=pose[n+i]=rest[i]+d
       pose[i+1]=pose[n+i+1]=rest[i+1]+d*.34
       pose[i+2]=pose[n+i+2]=rest[i+2]+d*.6
@@ -91,10 +92,12 @@ export function cutting(material:StandardMaterial,r:Road,ground:Mesh[][]){
       const amount=kind==='notch'?t.notchShake*Math.sin(now*.046+phase):
         kind==='guide'?t.guideStir*Math.sin(now*.01+phase)*(.65+.35*Math.cos(now*.005)):
         t.hookStir*Math.sin(now*.006+phase)
+      const trunk=preview?.guide?.limb.trunk&&preview.guide.plant===plant
+      const foot=trunk?t.guideStir*Math.sin(now*.01+phase)*(.65+.35*Math.cos(now*.005)):0
       const base=Math.min(...wood.map(s=>s.a.y))
       const span=Math.min(.65,Math.max(...wood.map(s=>s.b.y))-base)
       for(const s of mesh.metadata.sections as Section[])if(wood.includes(s.stem))
-        bend(mesh,s.start,s.end,amount,base,false,span)
+        bend(mesh,s.start,s.end,trunk&&kind==='guide'?0:amount,base,false,span,foot)
     }
     for(const [key,at] of jolts)if(now-at>t.hookJoltMs)jolts.delete(key)
     if(jolts.size)for(const group of ground)for(const mesh of group){

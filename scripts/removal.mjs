@@ -21,7 +21,7 @@ console.log('inside',inside.length,t.plants.map(k=>inside.filter(a=>a.size===k.s
 for(const [kind,index] of [['grass',11],['rockrose',0],['lentisk',1]]){
   const r=direct(),a=r.plants[index],point={x:a.x,z:a.z},from={x:a.x-1.7,z:a.z}
   let timeMs=0,switches=0,tool
-  const times={blow:[],grab:[],throw:[],dig:[],pull:[]}
+  const times={blow:[],grab:[],throw:[],dig:[],pull:[],drag:[]}
   function act(name,order,ms){
     assert.ok(apply(r,{timeMs,...order}),name)
     if(tool&&tool!==order.tool)switches++
@@ -36,10 +36,24 @@ for(const [kind,index] of [['grass',11],['rockrose',0],['lentisk',1]]){
     act('blow',{tool:'billhook',aimed:index,point:{...point,y:.13},from},t.hookMs)
   }
   const pieces=r.brush.length
-  for(const piece of [...r.brush])if(r.brush.includes(piece)){
-    act('grab',{tool:'hands',target:'gather',point:{x:piece.x,z:piece.z}},t.pickupMs)
+  const tree=r.brush.find(b=>b.fall!==undefined)
+  if(tree){
+    const grip={x:tree.x+1,z:tree.z-.7}
+    act('drag',{tool:'hands',target:'drag',id:tree.id,from:grip},0)
+    const ms=1000
+    assert.ok(apply(r,{tool:'hands',target:'haul',delta:{x:1.6,z:-1.2}}))
+    assert.ok(Math.hypot(tree.x-a.x,tree.z-a.z)>1)
+    assert.ok(apply(r,{tool:'hands',target:'release'}))
+    advance(r,ms)
+    times.drag[0]=ms
+    timeMs+=ms
+  }else{
+    for(let j=0;j<pieces;j++){
+      const piece=r.brush.find(b=>b.origin.x===a.x&&Math.abs(b.x-a.x)<2)
+      act('grab',{tool:'hands',target:'gather',point:{x:piece.x,z:piece.z}},t.gatherMs)
+      if(r.armful.length===t.armCapacity||j+1===pieces)discard()
+    }
   }
-  discard()
   while(a.crown||a.stump&&!canPull(r,a)){
     const n=times.dig.length
     assert.ok(n<8)

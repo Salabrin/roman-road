@@ -1,4 +1,4 @@
-import type {Sweep} from '../rules/clearing.ts'
+import {bulk,type Sweep} from '../rules/clearing.ts'
 import { stoneMesh } from './mineral.ts'
 import {foliage} from './plants.ts'
 import {loadFactor} from '../rules/paving.ts'
@@ -69,6 +69,9 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     box(cuff, 0, 0, -0.04, 0.134, 0.13, 0.92),
     box('#ddaa55', 0, 0, 0.415, 0.138, 0.137, 0.048)))
   for (const sleeve of sleeves) sleeve.name = 'sleeve'
+  const forearm=shape(material,box(cuff,0,0,0,.145,.14,.92))
+  forearm.parent=grip
+  forearm.renderingGroupId=1
   const load:ReturnType<typeof shape>[]=[]
   let last:number|null=null,step=0
   for (const mesh of [left, right, billhook, pole, blade, pick, hammer, rammer, ...sleeves, ...grips]) {
@@ -112,6 +115,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     right.setEnabled(!long)
     for (const part of [...sleeves, ...grips]) part.setEnabled(long)
     const bundle=road.armful.length
+    forearm.setEnabled(!!bundle)
     const poles=road.line.poles
     const held=poles?-1000-poles:bundle?-1-bundle:road.block.carried?-1:road.held
     const slab=held!==null && road.slabs.get(held)
@@ -144,6 +148,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       // sight line, with the hands braced under the bottom stone.
       frame.scaling.setAll(1)
       const tilt=Quaternion.RotationAxis(Vector3.Right(),-0.32)
+      let weight=0
       load.forEach((mesh,i)=>{
         mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Up(),i===n-1?-bearing:i*0.15))
         if(longBlock)mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Forward(),-Math.PI/2))
@@ -152,8 +157,20 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
           return
         }
         if(bundle){
-          mesh.rotationQuaternion=Quaternion.RotationAxis(Vector3.Forward(),i%2?1.43:-1.43)
-          mesh.position.set(i%2?.28:-.28,bottom+.035*(i%4),depth+.05*Math.floor(i/4))
+          const piece=road.armful[i]
+          const slot=weight
+          weight+=bulk(piece)
+          // Lay the real cut face across the left forearm. Align each
+          // piece by its own growth direction, with tips fanning out.
+          const axis=Vector3.Zero()
+          if(piece.wood&&piece.pivot)for(const {b} of piece.wood)
+            axis.addInPlace(new Vector3(b.x-piece.pivot.x,b.y-piece.pivot.y,b.z-piece.pivot.z))
+          else axis.y=1
+          axis.normalize()
+          const unit=new Vector3(-1,.23+.065*slot,.16+.38*Math.sin(i*3.6)).normalize()
+          mesh.rotationQuaternion=Quaternion.RotationAxis(Vector3.Cross(axis,unit).normalize(),
+            Math.acos(Math.min(1,Math.max(-1,Vector3.Dot(axis,unit)))))
+          mesh.position.set(-.25+.05*Math.sin(i*7),-.52+.046*Math.floor(slot/2),1.28-(slot%2)*.085)
           return
         }
         const rise=i*t.bedRise
@@ -291,6 +308,18 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     const z=held===-1?1.59:carried?depth-0.14:0.80
     left.position.set(-dx,y,z)
     right.position.set(bare ? dx : 0.74,y,z)
+    if(bundle){
+      left.position.set(-.34,-.46,1.39)
+      right.position.set(.59,-.41,.95)
+    }
+    if(road.dragging){
+      const tree=material.getScene().meshes.find(m=>m.metadata?.kind==='brush'&&m.metadata.index===road.dragging!.id)
+      if(tree){
+        const handle=Vector3.TransformCoordinates(tree.position,camera.getViewMatrix()).divide(frame.scaling)
+        if(handle.z>.24&&Math.abs(handle.x)<handle.z*1.5)left.position.copyFrom(handle)
+        else left.position.set(-.48,-.6,.53)
+      }
+    }
     if (!bare) {
       const age=action?.age??0
       const wind=t.hookContactMs*(.63+.05*(action?.variation??0))
@@ -336,11 +365,13 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       billhook.position.copyFrom(right.position)
     }
     for(const arm of sleeves) arm.setEnabled(true)
-    connect(sleeves[0],new Vector3(-0.53,-0.76,0.45),left.position)
+    const elbow=bundle?new Vector3(-.49,-.62,1.06):left.position
+    connect(sleeves[0],new Vector3(-0.53,-0.76,0.45),elbow)
+    if(bundle)connect(forearm,elbow,left.position)
     connect(sleeves[1],new Vector3(0.53,-0.76,0.45),right.position)
     const weight=1-loadFactor(road)
     step+=distance*8
-    if(action?.plan){grip.position.setAll(0);return}
+    if(action?.plan||road.dragging){grip.position.setAll(0);return}
     grip.position.set(-swing*0.045,-swing*(carried?0.18:0.09)-low*(bare && held!==null?0.16:0.47),swing*0.18)
     if(distance>0&&weight){
       grip.position.x+=.048*weight*Math.sin(step)

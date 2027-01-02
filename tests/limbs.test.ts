@@ -2,7 +2,7 @@ import {test,expect} from 'vitest'
 import {tuning as t} from '../src/tuning.ts'
 import {sweep,cut,canPull,rooted,cuttingCues,armfulAt,discard,gather,type Plant} from '../src/rules/clearing.ts'
 import {grow,along,stems,obstacles} from '../src/rules/limbs.ts'
-import {apply} from '../src/rules/road.ts'
+import {apply,advance} from '../src/rules/road.ts'
 import {sample} from '../src/rules/bed.ts'
 import {start} from './straight.ts'
 
@@ -59,14 +59,12 @@ test('low sweep leaves one grass crown which comes out in the first digging stro
   expect(a.crown).toBe(false)
   expect(r.bed.depth[sample(a)]).toBeGreaterThan(0)
 })
-test('two hits on a thick branch, surviving limbs and trunk still collide',()=>{
+test('one hit on a thick branch, surviving limbs and trunk still collide',()=>{
   const r=start(42),a=plant(2),limbs=grow(a,42)
   const q=stems(a)[1],n=obstacles(a).length
   const thick=limbs[1],seed=thick.wood[0].seed
   cut(r,a,q,from)
-  expect(thick.nick).toBeDefined()
-  expect(r.brush.some(b=>b.wood![0].seed===seed)).toBe(false)
-  cut(r,a,q,from)
+  expect(thick.nick).toBeUndefined()
   expect(r.brush.filter(b=>b.wood![0].seed===seed)).toHaveLength(1)
   expect(obstacles(a).length).toBeLessThan(n)
   expect(a.stump).toBeFalsy()
@@ -121,7 +119,8 @@ test('predicted severances equal fallen wood through repeated swings from many a
         if(!preview.hits.length && a.cuts){
           expect(cues.map(c=>c.kind)).toEqual(['guide'])
           expect(a.limbs!.some(l=>l.wood===cues[0].wood)).toBe(true)
-        }else expect(preview.guide).toBeUndefined()
+        }else if(!expected.length&&a.cuts)expect(preview.guide?.limb.trunk).toBe(true)
+        else expect(preview.guide).toBeUndefined()
         r.brush=[]
         cut(r,a,point,from)
         expect(r.brush).toHaveLength(expected.length)
@@ -152,7 +151,7 @@ test('leaf height above wood leaves plant and brush intact, assisted orders repl
   expect(run()).toEqual(run())
 })
 
-test('a low rockrose sweep leaves no root and one grab gathers every piece out to 1.5 m',()=>{
+test('a low rockrose sweep leaves no root and only fitting pieces within 1.5 m stir',()=>{
   const r=start(42),a=r.plants[0],n=a.cuts
   cut(r,a,{...a,y:.13},{x:a.x-2,z:a.z})
   expect(r.brush).toHaveLength(n)
@@ -160,10 +159,17 @@ test('a low rockrose sweep leaves no root and one grab gathers every piece out t
   const p={x:0,z:1}
   r.brush.push({...r.brush[0],id:101,x:1.5,z:1},{...r.brush[0],id:102,x:1.501,z:1})
   const armful=armfulAt(r,p)
-  expect(gather(r,p)).toBe(true)
+  for(const next of armful){
+    expect(gather(r,p)).toBe(true)
+    expect(r.armful.at(-1)).toBe(next)
+    advance(r,t.gatherMs)
+  }
+  expect(gather(r,p)).toBe(false)
   expect(r.armful).toEqual(armful)
-  expect(r.armful).toHaveLength(n+1)
-  expect(r.brush.map(b=>b.id)).toEqual([102])
+  expect(r.armful).toHaveLength(8)
+  discard(r,p,{x:-4,z:1})
+  expect(armfulAt(r,p).map(a=>a.id)).toContain(101)
+  expect(armfulAt(r,p).map(a=>a.id)).not.toContain(102)
 })
 
 test('two low swings at 300 ms fell the whole lentisk, with its original wood, in one replayable piece',()=>{
@@ -184,9 +190,8 @@ test('two low swings at 300 ms fell the whole lentisk, with its original wood, i
     expect(a.stump).toBe(true)
     expect(r.brush).toHaveLength(1)
     expect(r.brush[0].wood!.map(s=>s.seed).sort()).toEqual(seeds)
-    expect(gather(r,r.brush[0])).toBe(true)
-    expect(r.armful).toHaveLength(1)
-    discard(r,a,{x:6,z:a.z})
+    expect(gather(r,r.brush[0])).toBe(false)
+    expect(r.armful).toHaveLength(0)
     expect(canPull(r,a)).toBe(false)
     expect(apply(r,{tool:'spade',point:{x:a.x+.2,z:a.z},from:blow.from,timeMs:600})).toBe(true)
     expect(a.pried).toBe(true)
@@ -209,11 +214,29 @@ test('pull at half the ring dug, or 31 percent after prying',()=>{
   }
 })
 
-test('a miss guides to the closest standing wood on that plant without cutting it',()=>{
+test('a lentisk miss guides to the trunk regardless of the closest leaf',()=>{
   const a=plant(2),limbs=grow(a,42)
   const tip=limbs[1].wood[2].b
   const plan=sweep([a],{x:tip.x,y:2,z:a.z+tip.z},from,0)
   expect(plan.hits).toEqual([])
-  expect(plan.guide?.limb).toBe(limbs[1])
+  expect(plan.guide?.limb).toBe(limbs.find(l=>l.trunk))
   expect(plan.shifted).toBe(false)
+})
+
+test('a bare 30 cm below the forks and one blow per branch on seeded lentisks',()=>{
+  const r=start(42)
+  for(let seed=0;seed<100;seed++){
+    const a=plant(2),limbs=grow(a,seed)
+    for(const l of limbs.filter(l=>!l.trunk)){
+      expect(l.wood[0].a.y-l.wood[0].radius).toBeGreaterThanOrEqual(.30)
+      for(const s of l.wood)expect(s.b.y-s.leaf).toBeGreaterThan(.30)
+      const q=along(l.wood[0],.46)
+      const hits=sweep([a],{...q,z:a.z+q.z},from,0).hits
+      expect(hits.some(h=>h.limb===l&&h.sever)).toBe(true)
+    }
+    cut(r,a,{...a,y:.12},from)
+    expect(a.stump).toBeFalsy()
+    cut(r,a,{...a,y:.30},from)
+    expect(a.stump).toBe(true)
+  }
 })

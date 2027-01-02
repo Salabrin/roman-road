@@ -1,6 +1,6 @@
 import {clearingWork} from './view/clearingWork.ts'
 import {cutting} from './view/cutting.ts'
-import {sweep,type Sweep} from './rules/clearing.ts'
+import {selection,sweep,type Sweep} from './rules/clearing.ts'
 import {prepareLift} from './rules/joints.ts'
 import {transfers} from './view/transfer.ts'
 import {stock,offerLoad} from './rules/masonry.ts'
@@ -92,6 +92,7 @@ let fallback = window !== window.top && (window.origin === 'null' ||
   (frame instanceof HTMLIFrameElement && frame.hasAttribute('sandbox') && !frame.sandbox.contains('allow-pointer-lock')))
 let drag: { x: number, y: number } | undefined
 let pressing = false
+let gathering:Point|undefined
 let hammerAim:Vector3|undefined
 const charge = new Charge()
 let weight=1
@@ -304,7 +305,20 @@ function land(action:Stroke,now:number){
   }
 }
 
+function letGo(){
+  gathering=undefined
+  if(road.dragging)apply(road,{tool:'hands',target:'release'})
+}
+function takeNext(now:number){
+  if(!gathering||road.gatherWait>0)return
+  const {pieces,refused}=selection(road,gathering,camera.position)
+  if(!pieces.length){
+    if(refused)clearing.refuse(refused.id,now)
+    gathering=undefined
+  }else work({tool:'hands',target:'gather',point:gathering,from:camera.position})
+}
 function release() {
+  letGo()
   hammerAim=undefined
   pressing = false
   charge.cancel()
@@ -390,6 +404,16 @@ canvas.addEventListener('pointerdown', async e => {
     else if(road.line.closed)work({tool,target:'leave',point:camera.position})
     return
   }
+  if(tool==='hands'&&inReach&&point&&target?.kind==='brush'&&!road.stack.length&&!road.block.carried){
+    const piece=road.brush.find(a=>a.id===target.index)
+    if(piece?.fall!==undefined){
+      if(!apply(road,{tool,target:'drag',id:piece.id,from:camera.position}))clearing.refuse(piece.id,now)
+    }else{
+      gathering=point
+      takeNext(now)
+    }
+    return
+  }
   if(tool==='hands' && road.armful.length){
     work({tool,target:'discard',from:camera.position,point:point??camera.position.add(camera.getForwardRay().direction.scale(t.brushCast))})
     return
@@ -447,7 +471,6 @@ canvas.addEventListener('pointerdown', async e => {
   if (tool !== 'hands') return
   if(kind==='poles')work({tool,target:'poles'})
   if(kind==='bundle')work({tool,target:'bundle',id:index})
-  if(kind==='brush') work({tool,target:'gather',point})
   if(kind==='stump') work({tool,target:'pull',id:index})
   if (kind === 'loose' || kind === 'paved') work({ tool, target: kind, id: index })
   if (kind === 'exposed' && hit.mesh) feedback.knock(hit.mesh as ReturnType<typeof drawLoose>, now)
@@ -455,6 +478,7 @@ canvas.addEventListener('pointerdown', async e => {
 window.addEventListener('pointerup', e => {
   if (e.button === 2) drag = undefined
   if (e.button === 0) {
+    letGo()
     pressing = false
     hammerAim=undefined
     if(stroke?.tool==='hammer' && !stroke.landed) stroke=undefined
@@ -476,7 +500,12 @@ function walk(seconds: number) {
   const cos = Math.cos(camera.rotation.y), sin = Math.sin(camera.rotation.y)
   const p = camera.position
   const { x,z }=p
-  walkStep(road,p,distance*(side*cos+forward*sin),distance*(forward*cos-side*sin))
+  const delta={x:distance*(side*cos+forward*sin),z:distance*(forward*cos-side*sin)}
+  if(road.dragging){
+    apply(road,{tool:'hands',target:'haul',delta})
+    p.x=road.dragging.feet.x
+    p.z=road.dragging.feet.z
+  }else walkStep(road,p,delta.x,delta.z)
   velocity.x=(p.x-x)/seconds
   velocity.z=(p.z-z)/seconds
   feedback.step(p,camera.rotation.y)
@@ -504,6 +533,7 @@ engine.runRenderLoop(() => {
   const impact = Math.min(1, (now - jolt) / t.joltMs)
   camera.position.y = t.eye + elevation - weight*t.jolt * Math.sin(impact * Math.PI * 2) * (1 - impact)
   drawBrush(now)
+  takeNext(now)
   const auto = charge.release(now)
   if (auto !== undefined) begin(now, aim(), auto)
   if (stroke) {
@@ -568,7 +598,7 @@ engine.runRenderLoop(() => {
   camera.position.y=eye-dip
   camera.rotation.x=clamp(pitch+dip*0.44,-t.maxPitch,t.maxPitch)
   transfer.draw(now)
-  clearing.draw(now,tool,hit.target,hit.inReach?hit.point:undefined)
+  clearing.draw(now,tool,hit.target,hit.inReach?hit.point:undefined,camera.position,gathering)
   foliageMotion.draw(now,stroke?(stroke.landed?undefined:stroke.plan):hit.plan)
   scene.render()
   camera.rotation.x=pitch

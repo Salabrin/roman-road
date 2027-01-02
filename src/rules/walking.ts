@@ -1,3 +1,4 @@
+import {follow} from './drag.ts'
 import { tuning as t } from '../tuning.ts'
 import type { Road } from './road.ts'
 import { step, type Point } from './bed.ts'
@@ -90,13 +91,14 @@ function hasExit(r:Road,p:Point) {
 }
 
 export function walkStep(r:Road,p:Point,dx:number,dz:number) {
-  const n=Math.ceil(Math.hypot(dx,dz)/step)
+  const n=Math.ceil(Math.hypot(dx,dz)/(r.dragging?t.dragStep:step))
   for(let i=0;i<n;i++){
     const q=project(r,p,dx/n,dz/n)
     const d=Math.hypot(q.x-p.x,q.z-p.z)
     if(!d) break
     const h=heightAt(r,p)
     if(heightAt(r,q)>h && blocked(r,p,h,(q.x-p.x)/d,(q.z-p.z)/d) && hasExit(r,p)) break
+    if(r.dragging&&!follow(r,q))break
     p.x=q.x
     p.z=q.z
   }

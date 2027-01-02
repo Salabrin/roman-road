@@ -1,6 +1,6 @@
 import {offerLoad} from '../src/rules/masonry.ts'
 import {advance,apply,type Road,type Order} from '../src/rules/road.ts'
-import {canPull} from '../src/rules/clearing.ts'
+import {canPull,stems,armfulAt,woody} from '../src/rules/clearing.ts'
 import {pixel} from '../src/rules/joints.ts'
 import {planned} from '../src/rules/line.ts'
 import {patch,type Point} from '../src/rules/bed.ts'
@@ -37,10 +37,14 @@ export function player(r:Road,trace:(name:string)=>void=()=>{}){
     let blows=0
     while(a.cuts){
       if(++blows>50)throw Error('Uncut '+JSON.stringify(a))
-      const point={x:a.x,z:a.z,y:.13},from={x:a.x-side(a),z:a.z}
+      // Cut up the woody plants so every piece can go out in hand.
+      const point=woody(a)?stems(a)[0]:{x:a.x,z:a.z,y:.13},from={x:a.x-side(a),z:a.z}
       doIt({tool:'billhook',point,from,aimed:r.plants.indexOf(a),timeMs},t.hookMs)
       while(r.brush.some(b=>Math.abs(b.x)<3)){
-        doIt({tool:'hands',target:'gather',point:r.brush.find(b=>Math.abs(b.x)<3)!})
+        const b=r.brush.find(b=>Math.abs(b.x)<3)!
+        const aim={x:b.x,z:b.z}
+        if(!armfulAt(r,aim).length)throw Error('Trunk needs dragging')
+        while(armfulAt(r,aim).length)doIt({tool:'hands',target:'gather',point:aim},t.gatherMs)
         discard({x:side(point)*2.4,z:point.z})
       }
     }

@@ -67,31 +67,18 @@ export async function removePlants({page,go,check,read,aim,tool,input,click,tick
     if(tree)await teaching(words.teachFell)
     await tool(4)
     if(tree){
+      await go(.10,1.85)
       await aim(a.x-.65,a.z,.48)
       await snap('whole-tree')
     }
-    // Search the fallen silhouette along the swing. Use only the
-    // displayed Gather cue to choose the grab, never an ID or a tip.
-    let found=false
-    for(const h of tree?[.48,.6,.25,.12]:[.1,.04,.2]){
-      for(const d of [.65,.42,.9,1.1,.26]){
-        await aim(a.x-d,a.z,h)
-        if(await text('#hint')===words.gather){found=true;break}
+    async function locate(){
+      for(const h of tree?[.48,.6,.25,.12]:[.1,.04,.2]){
+        for(const d of [.65,.42,.9,1.1,.26]){
+          await aim(a.x-d,a.z,h)
+          if(await text('#hint')===(tree?words.dragTree:words.gather))return
+        }
       }
-      if(found)break
-    }
-    assert.ok(found,'reachable brush')
-    const resting=await read()
-    await snap('gather-'+name+'-a')
-    await tick(265)
-    const raised=await read()
-    for(const id of pieces.map(b=>b.id))assert.ok(Math.abs(raised.brushPose[id]-resting.brushPose[id])>.00001)
-    await snap('gather-'+name+'-b')
-    await click(390)
-    await check(s=>s.arm===pieces.length,name+' gathered')
-    if(tree){
-      await snap('carried-tree')
-      await quarterTurns('lentisk')
+      throw Error('brush not found')
     }
     async function discard(){
       const p=await read()
@@ -99,7 +86,33 @@ export async function removePlants({page,go,check,read,aim,tool,input,click,tick
       await click(420)
       await check(s=>!s.arm,name+' thrown')
     }
-    await discard()
+    if(tree){
+      await locate()
+      await input('down')
+      await quarterTurns('lentisk')
+      await input('walk','KeyS',1300)
+      await input('up')
+      await tick(400)
+      await check(s=>s.brush.find(b=>b.id===pieces[0].id).z<a.z-1,'tree dragged')
+      await go(a.x+1.8,a.z)
+    }else{
+      for(let left=pieces.length;left>0;){
+        await locate()
+        const resting=await read()
+        await snap('gather-'+name+'-a')
+        await tick(265)
+        const raised=await read()
+        for(const id of resting.fits)assert.ok(Math.abs(raised.brushPose[id]-resting.brushPose[id])>.00001)
+        await snap('gather-'+name+'-b')
+        await input('down')
+        for(let j=1;j<resting.fits.length;j++)await tick(t.gatherMs)
+        await input('up')
+        await tick(300)
+        const load=await check(s=>s.arm>0&&s.arm===resting.fits.length,name+' gathered')
+        left-=load.arm
+        await discard()
+      }
+    }
     if(tree||a.size===t.plants[0].size){
       await tool(2)
       await aim(a.x,a.z,0)

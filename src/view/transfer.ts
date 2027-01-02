@@ -14,7 +14,7 @@ function pose(mesh:AbstractMesh,offset=Vector3.Zero()):Pose{
 // Orders still take effect immediately. Interpolate only the drawing;
 // picking, physics and subsequent orders see the true destination.
 export function transfers(scene:Scene,r:Road){
-  const flights=new Map<string,{start:number,from:Pose,brush:boolean}>()
+  const flights=new Map<string,{start:number,from:Pose,brush:boolean,ms:number}>()
   let frozen:AbstractMesh[]=[]
   function restore(){
     for(const m of frozen)if(!m.isDisposed())m.unfreezeWorldMatrix()
@@ -60,7 +60,7 @@ export function transfers(scene:Scene,r:Road){
           Quaternion.RotationAxis(Vector3.Forward(),carrying?Math.PI/2:-Math.PI/2))
         flights.delete(key)
         const dest=carrying?key:target==='plant'?'post'+index:target==='leave'?'bundle'+(r.line.bundles.length-1):'world'+key
-        flights.set(dest,{start,from:origin,brush:target==='discard'})
+        flights.set(dest,{start,from:origin,brush:target==='discard',ms:target==='gather'?t.gatherMs:t.pickupMs})
       }
     }
   }
@@ -74,18 +74,23 @@ export function transfers(scene:Scene,r:Road){
         a.kind==='loose'||a.kind==='paved'?'worldstone'+a.index:'')
       const f=flights.get(key)
       if(!f)continue
-      const u=Math.max(0,Math.min(1,(now-f.start)/t.pickupMs))
+      const u=Math.max(0,Math.min(1,(now-f.start)/f.ms))
       if(u>=1)continue
       const centre=key.startsWith('post')?new Vector3(0,1.45,0):new Vector3(0,a.centre??0,0)
       const end=pose(m,centre),k=u*u*(3-2*u)
       const q=Quaternion.Slerp(f.from.rotation,end.rotation,k)
       const p=Vector3.Lerp(f.from.position,end.position,k)
-      p.y+=(f.brush?1.65:.34)*k*(1-k)
+      if(f.brush){
+        const phase=a.index*2.4
+        p.x+=.65*Math.cos(phase)*k*(1-k)
+        p.z+=.65*Math.sin(phase)*k*(1-k)
+        p.y+=(2.2+.62*Math.sin(phase))*k*(1-k)
+      }else p.y+=.34*k*(1-k)
       p.subtractInPlace(centre.applyRotationQuaternion(q))
       m.freezeWorldMatrix(Matrix.Compose(Vector3.One(),q,p))
       frozen.push(m)
     }
-    for(const [k,f] of flights)if(now-f.start>=t.pickupMs)flights.delete(k)
+    for(const [k,f] of flights)if(now-f.start>=f.ms)flights.delete(k)
   }
   return {before,draw,restore}
 }
