@@ -13,11 +13,11 @@ https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 07 ·
 
 ## Next
 
-- The director plays build 07 ([review](stages/2/REVIEW-FIX-6.md)): the raised cradle and the wedge (D61).
+- The cradle and wedge of build 07 are approved (D61). Stage 2 stays open: no verdict yet on layout, pay and the ending.
 
 ## Waiting on the director
 
-1. Play stage 2 build 07.
+1. More play notes on stage 2, or the stage verdict.
 
 Open design questions, none blocking stage 1:
 
