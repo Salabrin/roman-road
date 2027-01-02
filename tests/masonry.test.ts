@@ -41,14 +41,16 @@ test('empty block moves more slowly, refuses a ledge, loaded block stays put and
   expect(r.loose.length).toBe(0)
   expect(apply(r,hammer(t.hammerMs-1))).toBe(false)
   const pieces=layers(r.seed,0)
-  for(let i=1;i<=pieces.length;i++){
+  for(let i=1;i<pieces.length;i++){
     if(i>1)yes(r,hammer(r.ready.hammer))
     yes(r,hammer(r.ready.hammer))
     advance(r,450)
-    expect(r.loose).toHaveLength(i)
+    expect(r.loose).toHaveLength(i+Number(i===pieces.length-1))
     expect(r.slabs.get(r.loose[i-1].id)).toEqual(pieces[i-1])
   }
   expect(r.block.load).toBeNull()
+  advance(r,2400)
+  expect(r.slabs.get(r.loose.at(-1)!.id)).toEqual(pieces.at(-1))
   const s=r.loose[0],before=r.slabs.get(s.id)!
   yes(r,take(s.id))
   yes(r,load)
@@ -154,7 +156,7 @@ test('orders replay the block, split, physical slides and placement exactly',()=
     r.physics.putDown(12,{x:3,z:3},0)
     yes(r,take(12))
     yes(r,load)
-    for(let i=0;i<4;i++){
+    for(let i=0;i<2*(r.raw.get(12)!.layers.length-1);i++){
       yes(r,hammer(i*t.hammerMs))
       advance(r,1200)
     }

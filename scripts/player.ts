@@ -1,3 +1,4 @@
+import {offerLoad} from '../src/rules/masonry.ts'
 import {advance,apply,type Road,type Order} from '../src/rules/road.ts'
 import {canPull,stems} from '../src/rules/clearing.ts'
 import {pixel} from '../src/rules/joints.ts'
@@ -85,7 +86,19 @@ export function player(r:Road,trace:(name:string)=>void=()=>{}){
   const pieces:number[]=[]
   function split(facing={x:1,z:0}){
     const next=r.block.next
-    doIt({tool:'hands',target:'load'})
+    // Free the timber between finishing cuts. Keep the offer order
+    // unchanged, including chips still waiting in the supply queue.
+    const blocked=offerLoad(r,facing)?.blockers??[]
+    if(blocked.length){
+      const id=r.held!
+      doIt({tool:'hands',target:'drop',point:{x:5,z:0}})
+      for(const obstacle of blocked){
+        take(obstacle)
+        doIt({tool:'hands',target:'drop',point:{x:6+obstacle%6,z:-2}})
+      }
+      take(id)
+    }
+    doIt({tool:'hands',target:'load',facing})
     while(r.block.load!==null)doIt({tool:'hammer',timeMs,facing},t.hammerMs)
     for(let k=next;k<r.block.next;k++)pieces.push(k)
   }

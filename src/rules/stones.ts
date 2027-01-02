@@ -1,6 +1,8 @@
 import { rockScale } from './supply.ts'
 import type { Boulder } from './supply.ts'
-import { Body, Box, ConvexPolyhedron, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
+import {timbers} from './cradle.ts'
+import type {Stock} from './masonry.ts'
+import { Quaternion, Body, Box, ConvexPolyhedron, ContactMaterial, Cylinder, GSSolver, Heightfield, Material, SAPBroadphase, Vec3, World } from 'cannon-es'
 import { tuning as t } from '../tuning.ts'
 import { rows, span, step, stride } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
@@ -85,6 +87,7 @@ export class Stones {
     const last = Math.min((t.along+apronRows) / rows - 1, Math.floor((z + radius) / span))
     for (let i = first; i <= last; i++) this.#dirty.add(i)
     for (const body of this.#bodies.values()) {
+      if(this.#standing.has(body))continue
       if (Math.abs(body.position.z - z) > radius + t.stoneLength ||
           Math.abs(body.position.x) > half + t.stoneWidth) continue
       body.wakeUp()
@@ -155,16 +158,58 @@ export class Stones {
     this.#terrain.set(id, body)
   }
 
+  #stock?:Body
+  #centres=new Map<Body,Vec3>()
+  #standing=new Set<Body>()
+  #settling=new Map<Body,{p:Vec3,q:Quaternion,ms:number}>()
+  #tipping=new Map<Body,{base:number,edge:number,h:number,d:number,age:number}>()
+
+  // Convex separating axes distinguish a real obstruction from an
+  // overlapping bounding box (especially on the leaning end of a row).
+  #intersections(hull:ConvexPolyhedron,pos:Vec3,q:Quaternion){
+    const ids:number[]=[]
+    for(const [id,b] of this.#bodies){
+      if(pos.distanceTo(b.position)>hull.boundingSphereRadius+b.boundingRadius)continue
+      const shape=b.shapes[0]
+      const other=shape instanceof Box?shape.convexPolyhedronRepresentation:shape as ConvexPolyhedron
+      if(hull.findSeparatingAxis(other,pos,q,b.position,b.quaternion,new Vec3()))ids.push(id)
+    }
+    return ids
+  }
+  inTimbers(p:Point,base:number){
+    return timbers.flatMap(a=>this.#intersections(new Box(new Vec3(a.w/2,a.h/2,a.d/2)).convexPolyhedronRepresentation,
+      new Vec3(p.x+a.x,base+a.h/2,p.z+a.z),new Quaternion()))
+  }
+  inStock(s:Stock){
+    const {x,y,z}=s.centre
+    return this.#intersections(prism(s.vertices,s.height),new Vec3(x,y,z),new Quaternion().setFromEuler(0,s.yaw,s.tilt))
+  }
+  stock(s?:Stock){
+    if(this.#stock){
+      this.#world.removeBody(this.#stock)
+      this.#stock=undefined
+    }
+    if(!s)return
+    const {x,y,z}=s.centre
+    this.#stock=new Body({shape:prism(s.vertices,s.height),position:new Vec3(x,y,z),
+      quaternion:new Quaternion().setFromEuler(0,s.yaw,s.tilt)})
+    this.#world.addBody(this.#stock)
+  }
   block(p?:Point & {y:number}){
     if(this.#block){
       this.#world.removeBody(this.#block)
+      for(const b of this.#standing){
+        b.type=Body.DYNAMIC
+        b.wakeUp()
+      }
+      this.#standing.clear()
       this.#wakePile(this.#block)
       this.#block=undefined
     }
-    if(!p) return
-    this.#block=new Body({position:new Vec3(p.x,p.y+t.blockHeight/2,p.z),
-      shape:new Box(new Vec3(t.blockWidth/2,t.blockHeight/2,t.blockWidth/2))})
-    this.#world.addBody(this.#block)
+    if(!p)return
+    const body=this.#block=new Body({position:new Vec3(p.x,p.y,p.z)})
+    for(const a of timbers)body.addShape(new Box(new Vec3(a.w/2,a.h/2,a.d/2)),new Vec3(a.x,a.h/2,a.z))
+    this.#world.addBody(body)
   }
 
   unearth(s: Embedded) {
@@ -217,19 +262,93 @@ export class Stones {
     body.angularVelocity.set(nz,0,-nx)
   }
 
-  part(id:number,p:Point,base:number,tip:boolean){
+  #piece(id:number,x:number,y:number,z:number){
     const {vertices,height}=this.slabs.get(id)!
     const {width,length}=dimensions(vertices)
-    const angle=tip?-Math.PI/2-.04:0
-    const support=tip?Math.max(...vertices.map(v=>v.x))*-Math.sin(angle)+height*Math.abs(Math.cos(angle))/2:height/2
-    // Start just clear of the support. No linear or angular impulse.
-    for(const other of this.#bodies.values()){
-      other.updateAABB()
-      const {upperBound:hi,lowerBound:lo}=other.aabb,dx=tip?height/2+.02:width/2
-      if(p.x+dx>lo.x&&p.x-dx<hi.x&&p.z+length/2>lo.z&&p.z-length/2<hi.z && tip)base=Math.max(base,hi.y)
+    return this.#spawn(id,x,y,z,width,length,height,vertices)
+  }
+
+  stand(id:number,s:Stock){
+    const h=dimensions(this.slabs.get(id)!.vertices).width/2
+    const body=this.#piece(id,s.centre.x,s.base+h,s.z)
+    body.quaternion.setFromEuler(0,0,s.tilt)
+    // The uncut heel is still seated in the cradle. Lifting it is
+    // an ordinary stone pickup. Taking its support away frees it too.
+    body.type=Body.STATIC
+    body.sleep()
+    this.#standing.add(body)
+    body.aabbNeedsUpdate=true
+    this.#sync()
+  }
+
+  peel(id:number,s:Stock){
+    const {vertices,height}=this.slabs.get(id)!
+    const h=dimensions(vertices).width/2,d=height/2
+    const body=this.#piece(id,s.front-d,s.base+h,s.z)
+    body.quaternion.setFromEuler(0,0,s.tilt)
+    body.type=Body.KINEMATIC
+    body.aabbNeedsUpdate=true
+    this.#tipping.set(body,{base:s.base,edge:s.front,h,d,age:0})
+    this.#sync()
+  }
+
+  #tip(){
+    for(const [b,a] of this.#tipping){
+      // The hammer levers the end just past its balance point about
+      // the lower outside edge. Release from rest and let gravity work.
+      const u=Math.min(1,(a.age+=t.stepMs)/t.tipMs)
+      const angle=(Math.atan2(a.d,a.h)+t.tipPastBalance)*u*u*(3-2*u)
+      const c=Math.cos(angle),s=Math.sin(angle)
+      b.position.x=a.edge+s*a.h-c*a.d
+      b.position.y=a.base+c*a.h+s*a.d+.001
+      b.quaternion.setFromEuler(0,0,-Math.PI/2-angle)
+      b.aabbNeedsUpdate=true
+      if(u===1){
+        this.#tipping.delete(b)
+        b.type=Body.DYNAMIC
+        b.wakeUp()
+        this.#settling.set(b,{p:b.position.clone(),q:b.quaternion.clone(),ms:0})
+      }
     }
-    const body=this.#spawn(id,p.x,base+support+.003,p.z,width,length,height,vertices)
-    body.quaternion.setFromEuler(0,0,angle)
+  }
+
+  // Contacts along a thin, uneven edge can chatter indefinitely even
+  // though the whole slab stays still. Test the pose over a full sleep
+  // window too. Lifting a supporting neighbour still wakes the pile.
+  #settleSlabs(){
+    for(const [b,a] of this.#settling){
+      if(b.sleepState===Body.SLEEPING){a.ms=0;continue}
+      const q=b.quaternion
+      if(b.position.distanceTo(a.p)>.003||Math.abs(q.x*a.q.x+q.y*a.q.y+q.z*a.q.z+q.w*a.q.w)<.99998){
+        a.p.copy(b.position)
+        a.q.copy(q)
+        a.ms=0
+      }else if((a.ms+=t.stepMs)>=1000*t.sleepSeconds && b.velocity.length()<.025)b.sleep()
+    }
+  }
+
+  across(id:number,p:Point,base:number,yaw:number,side:number){
+    // A cut can leave a long triangle. Its bounding-box centre can
+    // be on an edge. Simulate it about the area centroid, preserving
+    // the original local coordinates for drawing and later paving.
+    const {vertices:v,height}=this.slabs.get(id)!
+    const {width,length}=dimensions(v)
+    const centre=new Vec3()
+    let area=0
+    for(let i=0;i<v.length;i++){
+      const a=v[i],b=v[(i+1)%v.length],k=a.x*b.z-b.x*a.z
+      centre.x+=(a.x+b.x)*k
+      centre.z+=(a.z+b.z)*k
+      area+=k
+    }
+    centre.scale(1/(3*area),centre)
+    const q=new Quaternion().setFromEuler(0,yaw,0),delta=q.vmult(centre)
+    const body=this.#spawn(id,p.x+delta.x,base+height/2+.001,p.z+delta.z+side*.006,width,length,height,
+      v.map(a=>({x:a.x-centre.x,z:a.z-centre.z})))
+    this.loose.at(-1)!.vertices=v
+    this.#centres.set(body,centre)
+    body.quaternion.copy(q)
+    this.#settling.set(body,{p:body.position.clone(),q:q.clone(),ms:0})
     body.aabbNeedsUpdate=true
     this.#sync()
   }
@@ -264,8 +383,8 @@ export class Stones {
     const piece=this.slabs.get(id)??this.raw.get(id)
     const {width,length}=piece?dimensions(piece.vertices):{width:t.stoneWidth,length:t.stoneLength}
     const block=this.#block?.position
-    if(block && Math.abs(x-block.x)<(width+t.blockWidth)/2 && Math.abs(z-block.z)<(length+t.blockWidth)/2)
-      top=Math.max(top,block.y+t.blockHeight/2)
+    if(block)for(const a of timbers)if(Math.abs(x-block.x-a.x)<(width+a.w)/2 && Math.abs(z-block.z-a.z)<(length+a.d)/2)
+      top=Math.max(top,block.y+a.h)
     if (this.#soil && Math.abs(x)<=extent && z>=-t.apron && z<=end+t.apron) {
       const i = soilIndex({x,z})
       if (this.#soil.depth[i]) top=Math.max(top,this.#soil.base[i]+this.#soil.depth[i])
@@ -314,6 +433,10 @@ export class Stones {
     const body = this.#bodies.get(id)
     if (!body) return false
     this.#world.removeBody(body)
+    this.#settling.delete(body)
+    this.#centres.delete(body)
+    this.#standing.delete(body)
+    this.#tipping.delete(body)
     this.#bodies.delete(id)
     const socket=this.#sockets.get(id)
     if(socket){this.#sockets.delete(id);this.changed(socket.z,t.slabMax)}
@@ -332,7 +455,7 @@ export class Stones {
       bounds.lowerBound.y -= t.seamsPerBlock*t.layersMax*t.bedRise/2
       bounds.upperBound.y += t.seamsPerBlock*t.layersMax*t.bedRise/2
       for (const other of this.#bodies.values()) {
-        if (affected.has(other)) continue
+        if (affected.has(other)||this.#standing.has(other)) continue
         other.updateAABB()
         if (!bounds.overlaps(other.aabb)) continue
         other.wakeUp()
@@ -357,7 +480,9 @@ export class Stones {
         const id = Math.floor(z / span)
         for (let j = id - 1; j <= id + 1; j++) this.#support(j, road)
       }
+      this.#tip()
       this.#world.step(t.stepMs / 1000)
+      if(this.#settling.size)this.#settleSlabs()
       this.#active = this.loose.some(s => this.#bodies.get(s.id)!.sleepState !== Body.SLEEPING)
     }
     this.#sync()
@@ -366,7 +491,8 @@ export class Stones {
   #sync() {
     for (const stone of this.loose) {
       const body = this.#bodies.get(stone.id)!
-      Object.assign(stone, body.position)
+      const centre=this.#centres.get(body)
+      Object.assign(stone,centre?body.position.vsub(body.quaternion.vmult(centre)):body.position)
       Object.assign(stone.rotation, body.quaternion)
       stone.speed=body.velocity.length()
       stone.sleeping = body.sleepState === Body.SLEEPING

@@ -128,7 +128,7 @@ export type Order = Survey
   | { tool: 'hands', target: 'loose' | 'paved', id: number }
   | { tool: 'hands', target: 'toss', from: Point, point: Point & { y: number } }
   | { tool: 'hands', target: 'pave', point: Point, angle?:number }
-  | { tool: 'hands', target:'load'|'block' }
+  | { tool: 'hands', target:'load'|'block', facing?:Point }
   | { tool: 'hands', target:'set', point:Point }
   | { tool: 'hands', target: 'drop'|'pile', point: Point }
 
@@ -206,7 +206,7 @@ function useHands(road: Road, order: Exclude<Extract<Order, { tool: 'hands' }>,S
     road.physics.block()
     return true
   }
-  if(order.target==='load') return load(road)
+  if(order.target==='load') return load(road,order.facing)
   if (order.target === 'drop' || order.target==='pile') {
     const {point:p}=order
     if (road.held===null || !(Math.abs(p.x)<=t.walkX && p.z>=t.walkStart && p.z<=t.length+t.walkPast)) return false
@@ -255,7 +255,7 @@ export function apply(road: Road, order: Order, puffs?: Point[]): boolean {
     if(road.line.revision!==revision)settleFee(road,true)
     return ok
   }
-  if (order.tool === 'hammer') return strike(road,order.timeMs,order.facing)
+  if (order.tool === 'hammer') return strike(road,order.timeMs)
   if (order.tool === 'pick' && order.first>=0) {
     const b = road.boulders.find(b => b.first === order.first)
     if (!b || !Number.isFinite(order.timeMs) || order.timeMs < road.ready.pick) return false

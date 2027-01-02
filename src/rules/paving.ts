@@ -46,7 +46,7 @@ export function under(v:Point[],visit:(i:number,p:Point)=>void){
 function refusal(r:Road,v:Point[],neighbours:Laid[],blockers:Point[]){
   if(v.some(p=>!r.line.stretches.some(s=>distance(s.poly,p)<=t.overhang+eps)))return 'edge'
   if(neighbours.some(s=>overlap(v,s.vertices))) return 'overlap'
-  if(!r.block.carried && overlap(v,blockCorners(r))) return 'block'
+  if(!r.block.carried && blockCorners(r).some(timber=>overlap(v,timber))) return 'block'
   if(r.plants.some(a=>rooted(a,a) && Math.abs(a.z-v[0].z)<2 && distance(v,a)<=(a.stump?t.rootCore:a.size*t.rootRadius)) || r.brush.some(a=>distance(v,a)<=t.brushRadius)) return 'plant'
   if(r.loose.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,projectLoose(s,s.vertices??r.slabs.get(s.id)?.vertices??box(s.width,s.length)))) ||
     r.buried.some(s=>Math.abs(s.z-v[0].z)<2 && overlap(v,projectLoose({...s,rotation:{x:0,y:0,z:Math.sin(s.tilt/2),w:Math.cos(s.tilt/2)}},s.vertices)))) return 'stone'
