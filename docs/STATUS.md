@@ -5,19 +5,19 @@ Updated 2027-01-01 by the planner.
 ## What exists
 
 - **Stage 1 is accepted** (D55) and on `main`: the hand work of clearing, digging, ramming, mining, splitting stone and packing slabs.
-- **Stage 2 is built, not accepted**, on `stage/2-contract-line`, build **Stage 2 · 06 · 13f5fe8**: a contract tablet, two settlements 39.6 m apart, a line laid out with poles and furrows, work only inside it, woods on the direct line, a fixed fee paid as the road advances, a cart and a summary.
+- **Stage 2 is built, not accepted**, on `stage/2-contract-line`, build **Stage 2 · 07 · 8db7582**: a contract tablet, two settlements 39.6 m apart, a line laid out with poles and furrows, work only inside it, woods on the direct line, a fixed fee paid as the road advances, a cart and a summary.
 
 ## Play link
 
-https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 06 · 13f5fe8**. It is a private Claude page, updated at the same address for every build (DECISIONS A4).
+https://claude.ai/artifact/TJiC2Rpp59VsV6g9UKNGbC shows build **Stage 2 · 07 · 8db7582**. It is a private Claude page, updated at the same address for every build (DECISIONS A4).
 
 ## Next
 
-- [Stage 2 fix round 6](stages/2/FIX-6.md) goes to the builder: the cradle raised to knee height and a wedge in the seam (D61). Then the planner reviews and updates the play link.
+- The director plays build 07 ([review](stages/2/REVIEW-FIX-6.md)): the raised cradle and the wedge (D61).
 
 ## Waiting on the director
 
-1. Give the fix round 6 prompt to the builder, then play again.
+1. Play stage 2 build 07.
 
 Open design questions, none blocking stage 1:
 
