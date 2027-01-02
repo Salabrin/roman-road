@@ -76,7 +76,7 @@ export function transfers(scene:Scene,r:Road){
       if(!f)continue
       const u=Math.max(0,Math.min(1,(now-f.start)/t.pickupMs))
       if(u>=1)continue
-      const centre=key.startsWith('post')?new Vector3(0,1.45,0):Vector3.Zero()
+      const centre=key.startsWith('post')?new Vector3(0,1.45,0):new Vector3(0,a.centre??0,0)
       const end=pose(m,centre),k=u*u*(3-2*u)
       const q=Quaternion.Slerp(f.from.rotation,end.rotation,k)
       const p=Vector3.Lerp(f.from.position,end.position,k)

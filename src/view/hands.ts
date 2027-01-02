@@ -7,7 +7,7 @@ import { Matrix, Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { FreeCamera } from '@babylonjs/core/Cameras/freeCamera'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
-import { bench, stoneFace } from './masonry.ts'
+import { cradle, stoneFace } from './masonry.ts'
 import type { Road } from '../rules/road.ts'
 import { box, shape, taper } from './shapes.ts'
 import { tuning as t } from '../tuning.ts'
@@ -116,7 +116,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
         const mesh=id===-3?shape(material,box('#aa6d3d',0,0,0,2.9,.085,.085),
           box('#fff1c5',1.36,0,0,.17,.09,.09),box('#a73425',-1.36,0,0,.17,.09,.09)):
           id===-2?shape(material,...(a.roots?roots():[foliage(a.kind,a.wood!,a.pivot)])):
-          id===-1?stoneMesh(material,...bench(road)):stoneMesh(material,stoneFace(road,id))
+          id===-1?shape(material,...cradle()):stoneMesh(material,stoneFace(road,id))
         mesh.metadata={carried:id===-3?'pole'+j:id===-2?'brush'+a.id:id===-1?'bench':'stone'+id}
         mesh.parent=grip
         mesh.renderingGroupId=1
@@ -131,7 +131,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
       const tilt=Quaternion.RotationAxis(Vector3.Right(),-0.32)
       load.forEach((mesh,i)=>{
         mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Up(),i===n-1?-bearing:i*0.15))
-        if(longBlock)mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Forward(),Math.PI/2))
+        if(longBlock)mesh.rotationQuaternion=tilt.multiply(Quaternion.RotationAxis(Vector3.Forward(),-Math.PI/2))
         if(poles){
           mesh.position.set(0,bottom+(i%4)*.087,depth+Math.floor(i/4)*.09)
           return
@@ -142,7 +142,7 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
           return
         }
         const rise=i*t.bedRise
-        mesh.position.set(0,held===-1?-1.12:bottom+rise*Math.cos(0.32),depth-rise*Math.sin(0.32))
+        mesh.position.set(0,held===-1?-.62:bottom+rise*Math.cos(0.32),depth-rise*Math.sin(0.32))
       })
     }
     pole.scaling.x=pole.scaling.y=1
@@ -251,8 +251,8 @@ export function hands(camera: FreeCamera, material: StandardMaterial) {
     const base=road.slabs.get(road.stack[0])
     const rotation=n===1?bearing:0
     const dx = longBlock?blockHeight*.37:bundle?0.17:held===-1?0.45:base?Math.max(...base.vertices.map(p=>Math.abs(p.x*Math.cos(rotation)-p.z*Math.sin(rotation)))):held!==null?0.29:0.71
-    const y=held===-1?-.73:carried?bottom-0.035:-0.36
-    const z=held===-1?1.31:carried?depth-0.14:0.80
+    const y=held===-1?-.64:carried?bottom-0.035:-0.36
+    const z=held===-1?1.73:carried?depth-0.14:0.80
     left.position.set(-dx,y,z)
     right.position.set(bare ? dx : 0.74,y,z)
     if (!bare) {

@@ -3,7 +3,7 @@ import {tuning as t} from '../tuning.ts'
 import {rockScale,type Boulder} from './supply.ts'
 import {cover,ground} from './soil.ts'
 import {step,type Point} from './bed.ts'
-import {box,at,cut,edges,range,unit,clip,shift,mag,type Slab} from './polygon.ts'
+import {centroid,dot,box,at,cut,edges,range,unit,clip,shift,mag,type Slab} from './polygon.ts'
 import {timbers,railEdge} from './cradle.ts'
 
 const X={x:1,z:0},Z={x:0,z:1}
@@ -77,20 +77,22 @@ function placement(r:Road,id:number,hits:number,n:Point,offset:number){
   const vertices=stone.vertices,base=b.y+t.blockHeight
   const height=stone.height-hits*t.bedRise
   const section=range(vertices,X)
-  const yaw=piece?-Math.atan2(n.x,n.z):0
   const tilt=piece?0:-Math.PI/2
   const span=piece?range(vertices,n):undefined
-  // The outside arris is the fracture line. Centre the retained half
-  // over a flush tie so even a narrow chip has actual timber beneath it.
-  const line=b.z+railEdge
-  const x=b.x+(piece?offset-at(cutCentres(piece,n),{x:0,z:0},-yaw)[0].x:t.railLength/2-stone.height)
-  const z=span?line-(span.lo+span.hi)/2:b.z
+  // The same cut can sit either way round. Turn the heavier side
+  // inward, putting the mass over real wood before the first blow.
+  const middle=span?(span.lo+span.hi)/2:0
+  const direction=piece&&dot(centroid(vertices),n)>middle?-1:1
+  const yaw=piece?-Math.atan2(n.x*direction,n.z*direction):0
+  const line=b.z+railEdge-.005
+  const x=b.x+(piece?offset-at(cutCentres(piece,n),{x:0,z:0},-yaw)[direction>0?0:1].x:t.railLength/2-stone.height)
+  const z=span?line-direction*middle:b.z
   const y=base+(piece?height/2:section.hi)
   const centre={x:piece?x:x+height/2,y,z}
   const front=x+height
   const top=base+(piece?height:section.size)
   const seam=piece?{x,y:top,z:line}:{x:front-t.bedRise,y:top,z:b.z+vertices.reduce((a,b)=>a.x<b.x?a:b).z}
-  return {id,piece,vertices,height,x,y,z,yaw,tilt,front,centre,base,seam}
+  return {id,piece,vertices,height,x,y,z,yaw,tilt,direction,front,centre,base,seam}
 }
 export type Stock=ReturnType<typeof placement>
 export function stock(r:Road){
@@ -140,7 +142,7 @@ export function strike(r:Road,timeMs:number){
         const p=centres[k]
         const part=b.next++
         r.slabs.set(part,{vertices:halves[k],height:s.height})
-        r.physics.across(part,p,s.base,s.yaw,sign)
+        r.physics.across(part,p,s.base,s.yaw,sign*s.direction)
       }
       r.slabs.delete(id)
       b.load=null

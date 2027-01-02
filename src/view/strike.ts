@@ -49,8 +49,8 @@ export function swing(mining:boolean,age:number,contact:Vector3,low:number,varia
   const rotation=Quaternion.RotationQuaternionFromAxis(back,shaft,cross)
   // Keep the rig visible if the player looks away mid-stroke.
   contact.z=Math.max(0.24,contact.z)
-  contact.x=Math.max(-0.55*contact.z,Math.min(0.26*contact.z,contact.x))
-  contact.y=Math.max(-0.1*contact.z,Math.min(0.32*contact.z,contact.y))
+  contact.x=Math.max((mining?-.55:-1)*contact.z,Math.min((mining?.26:1)*contact.z,contact.x))
+  contact.y=Math.max((mining?-.1:-.85)*contact.z,Math.min((mining?.32:.85)*contact.z,contact.y))
   const scale=1-hit*(1-Math.min(1,contact.z/(mining?1.95:1.27)))
   const length=mining ? 1.03 : 0.51
   const head=mix(mining ? new Vector3(0.65,0.36-low,1.48) : new Vector3(0.72,0.09-low,1.17),

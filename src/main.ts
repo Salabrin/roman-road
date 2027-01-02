@@ -1,6 +1,6 @@
 import {prepareLift} from './rules/joints.ts'
 import {transfers} from './view/transfer.ts'
-import {stock} from './rules/masonry.ts'
+import {stock,offerLoad} from './rules/masonry.ts'
 import {surveyView} from './view/survey.ts'
 import {planned} from './rules/line.ts'
 import { Engine } from '@babylonjs/core/Engines/engine'
@@ -216,10 +216,10 @@ function begin(now:number,hit:ReturnType<typeof aim>,holdMs=0){
   const b=road.block
   if(tool==='hands' && hammerAim && b.load!==null){
     const ray=camera.getForwardRay()
-    if(Vector3.Dot(ray.direction,hammerAim)<0.985) hammerAim=undefined
+    if(Vector3.Dot(ray.direction,hammerAim)<0.985){hammerAim=undefined;pressing=false;return}
     else{
-      const s=stock(road)
-      const contact=new Vector3(s.piece?s.x:s.seam,s.top,s.z)
+      const {seam}=stock(road)
+      const contact=new Vector3(seam.x,seam.y,seam.z)
       const distance=Vector3.Distance(camera.position,contact)
       if(distance>t.reach || stroke || now<road.ready.hammer) return
       stroke={tool:'hammer',kind:'block',holdMs:0,contact,normal:Vector3.Up(),variation:Math.sin(++swingNumber*2.43),
@@ -383,7 +383,17 @@ canvas.addEventListener('pointerdown', async e => {
     return
   }
   if(tool==='hands' && inReach && target?.kind==='block'){
-    if(road.held!==null) work({tool,target:'load'})
+    if(road.held!==null){
+      // Transform the sight line back through the slab's Q/E rotation.
+      const yaw=camera.rotation.y+angle
+      const facing={x:Math.sin(yaw),z:Math.cos(yaw)}
+      if(work({tool,target:'load',facing}))angle=0
+      else{
+        const ids=offerLoad(road,facing)?.blockers??[]
+        feedback.obstructed(now,ids.map(id=>loose.get(id)!).filter(Boolean))
+        if(road.block.load!==null)feedback.obstructed(now,[hit.mesh as ReturnType<typeof drawLoose>])
+      }
+    }
     else if(road.block.load===null) work({tool,target:'block'})
     else {
       pressing=true

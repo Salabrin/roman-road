@@ -1,6 +1,6 @@
 export const words = {
   title: 'Roman Road',
-  stamp: 'Stage 2 · 05',
+  stamp: 'Stage 2 · 06',
   tool: { billhook: 'Billhook', rammer: 'Rammer', spade: 'Spade', hands: 'Hands', pick: 'Pick' },
   contract: 'ROAD CONTRACT',
   route:'South Gate  →  North Gate',
@@ -43,8 +43,8 @@ export const words = {
   dig: 'Dig  ·  Hold to dig',
   toss: 'Click to toss  ·  Look down to set down',
   place: 'Click to set down',
-  block: 'Hands · Mason’s block',
-  split: 'Set a stone on the mason’s block by the outcrop, then hold to split.',
+  block: 'Hands · Timber cradle',
+  split: 'Set a stone on the timber cradle by the outcrop, then hold to split.',
   turn: 'Turn a slab with Q and E or the wheel. Split it again for a smaller piece.',
   teach: 'Click the tablet to take the contract.',
   wider: 'Make the window wider.',

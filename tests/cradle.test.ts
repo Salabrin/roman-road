@@ -95,7 +95,7 @@ test('cut direction is fixed at loading, halves keep volume, retained chip has r
     hammer(r)
     expect(r.loose.map(a=>a.speed)).toEqual([0,0])
     advance(r,2000)
-    const [kept,off]=r.loose
+    const [kept,off]=[...r.loose].sort((a,b)=>a.z-b.z)
     expect(r.loose.every(a=>a.sleeping)).toBe(true)
     expect(kept.y).toBeCloseTo(t.blockHeight+t.bedRise/2,3)
     expect(off.y).toBeCloseTo(t.bedRise/2,3)

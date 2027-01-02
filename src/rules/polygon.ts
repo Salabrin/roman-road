@@ -32,6 +32,18 @@ export function center(v:Point[]){
 export function areaOf(v:Point[]){
   return v.reduce((sum,p,i)=>sum+dot(turn(p),v[(i+1)%v.length]),0)/2
 }
+// A triangle's box centre may lie on an edge. A uniform prism bears
+// its weight at the centroid of the face, even after a second cut.
+export function centroid(v:Point[]){
+  let x=0,z=0,area=0
+  for(let i=0;i<v.length;i++){
+    const a=v[i],b=v[(i+1)%v.length],k=a.x*b.z-b.x*a.z
+    x+=(a.x+b.x)*k
+    z+=(a.z+b.z)*k
+    area+=k
+  }
+  return {x:x/(3*area),z:z/(3*area)}
+}
 export function edges(v:Point[]){
   return v.map((a,i)=>{
     const b=v[(i+1)%v.length],dir=unit(sub(b,a))

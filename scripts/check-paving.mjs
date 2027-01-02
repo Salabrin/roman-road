@@ -706,7 +706,7 @@ try {
     await tool(6)
     await tick(40)
     assert.equal(await page.locator('#tool b').textContent(),'4')
-    await focus({...block,y:tuning.blockHeight},1.5)
+    await focus({...block,x:block.x-.66,z:block.z-.16,y:tuning.blockHeight},1.5)
     await snap('empty')
     await click(380)
     await check(p=>p.block.load===rock.id,'load')
@@ -725,10 +725,11 @@ try {
     await tick(100)
     await check(p=>!!p.block.crack&&p.block.hits===0&&!p.loose.length,'first blow')
     await input('down')
-    for(let i=0;i<Math.round(rock.height/tuning.bedRise);i++){
+    const seams=Math.round(rock.height/tuning.bedRise)-1
+    for(let i=0;i<seams;i++){
       if(i)await tick(475)
       await tick(475)
-      await check(p=>p.loose.length===i+1,'layer '+(i+1))
+      await check(p=>p.loose.length===i+1+Number(i+1===seams),'layer '+(i+1))
     }
     await input('up')
     await tick(2200)
@@ -740,8 +741,7 @@ try {
     await go(block.x+.16,block.z-1.6)
     await aim(block.x,block.z+.15,.26)
     await snap('quarry-split')
-    await focus({...block,y:0.55},1.5)
-    await aim(block.x,block.z,0.55)
+    await focus({...block,x:block.x-.66,z:block.z-.16,y:tuning.blockHeight},1.5)
     await click(400)
     await check(p=>p.block.carried,'lift block')
     await go(5.1,-1.55)
@@ -774,7 +774,7 @@ try {
     await check(p=>!p.count && p.held===slab.id,'lift laid slab')
     assert.ok(await page.locator('#teach').isHidden())
     const site=(await read()).block
-    await focus({...site,y:tuning.blockHeight},1.35)
+    await focus({...site,x:site.x-.66,z:site.z-.16,y:tuning.blockHeight},1.35)
     await click()
     await check(p=>p.block.load===slab.id,'load slab')
     await input('down')

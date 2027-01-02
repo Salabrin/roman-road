@@ -12,7 +12,7 @@ export function cues(plain: StandardMaterial, road: Road) {
   // These stand-ins use baked vertex colours. Keep the original values
   // intact so the end of a highlight cannot leave a tint on the ground.
   const originals = new WeakMap<Mesh, Float32Array>()
-  function tint(mesh: Mesh, strength: number) {
+  function tint(mesh: Mesh, strength: number, amber=0) {
     if (mesh.isDisposed()) return
     let base = originals.get(mesh)
     if (!base) {
@@ -22,12 +22,12 @@ export function cues(plain: StandardMaterial, road: Road) {
     const colors = mesh.getVerticesData('color')!
     for (let i = 0; i < colors.length; i += 4) {
       const light = strength
-      colors[i] = base[i] + 0.96 * light
-      colors[i + 1] = base[i + 1] + 0.68 * light
-      colors[i + 2] = base[i + 2] + 0.24 * light
+      colors[i] = base[i]*(1-amber) + amber + 0.96 * light
+      colors[i + 1] = base[i + 1]*(1-amber) + .31*amber + 0.68 * light
+      colors[i + 2] = base[i + 2]*(1-amber) + .035*amber + 0.24 * light
     }
     mesh.setVerticesData('color', colors, true)
-    if (!strength) originals.delete(mesh)
+    if (!strength&&!amber) originals.delete(mesh)
   }
   const mark = shape(plain,
     ...[-1, 1].flatMap(side => [
@@ -46,6 +46,10 @@ export function cues(plain: StandardMaterial, road: Road) {
       projected[i + 2] = z
     }
     mark.updateVerticesData('position', projected, true)
+  }
+  const blocked=new Map<Mesh,number>()
+  function obstructed(now:number,meshes:Mesh[]){
+    for(const m of meshes)blocked.set(m,now)
   }
   let last: Mesh | undefined
   // Refusals move only the stand-ins. Restore a jumping stone before
@@ -170,8 +174,16 @@ export function cues(plain: StandardMaterial, road: Road) {
       if (focus) tint(focus, focus.metadata?.kind === 'boulder' ? 0.34 : focus.metadata?.kind === 'clump' ? 0.18 : focus.metadata?.kind === 'block' ? 0.09 : focus.metadata?.kind === 'loose' || focus.metadata?.kind === 'paved' ? 0.13 : 0.72)
       last = focus
     }
+    for(const [mesh,start] of blocked){
+      const u=(now-start)/t.refusalMs
+      if(u>=1||mesh.isDisposed()){
+        blocked.delete(mesh)
+        tint(mesh,0)
+        if(last===mesh)last=undefined
+      }else tint(mesh,0,.58+.32*Math.sin(4*Math.PI*u))
+    }
     mark.setEnabled(!!point)
     if (point) project(point)
   }
-  return { update, restore, knock, step }
+  return { update, restore, knock, step, obstructed }
 }

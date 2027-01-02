@@ -1,13 +1,14 @@
 import type {Run} from '../rules/joints.ts'
 import { stoneMesh } from './mineral.ts'
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
+import {timbers} from '../rules/cradle.ts'
 import {stock} from '../rules/masonry.ts'
 import {dot,edges,range} from '../rules/polygon.ts'
 import { Matrix,Quaternion,Vector3 } from '@babylonjs/core/Maths/math.vector'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Road } from '../rules/road.ts'
 import { tuning as t } from '../tuning.ts'
-import { block, box, shape } from './shapes.ts'
+import { block, box, shape, taper } from './shapes.ts'
 
 export function stoneFace(r:Road,id:number){
   const slab=r.slabs.get(id)
@@ -15,18 +16,38 @@ export function stoneFace(r:Road,id:number){
   return block(id,stone.vertices,stone.height,!slab)
 }
 
-export function bench(r:Road,working=false){
-  const w=t.blockWidth,h=t.blockHeight
-  const parts=[
-    box('#716b61',0,0.06,0,w,0.12,w),
-    box('#918778',0,h/2,0,w-0.09,h-0.16,w-0.09),
-    box('#59554f',0,h-0.13,0,w-0.05,0.04,w-0.05),
-    box('#afa899',0,h-0.058,0,w,0.116,w)]
-  if(!working) parts.push(
-    box('#754221',0,h+0.03,-0.346,0.59,0.057,0.056,0.058),
-    box('#402d22',-0.21,h+0.025,-0.346,0.21,0.063,0.064,0.058),
-    box('#424754',0.22,h+0.066,-0.346,0.13,0.132,0.26),
-    box('#9ca2ad',0.22,h+0.066,-0.48,0.14,0.14,0.04))
+const timber={heart:'#935735',light:'#bc8050',edge:'#714024',knot:'#653820',end:'#cf9560',peg:'#51362c'}
+export function cradle(hammer=true,end=-1){
+  const c=timber,h=t.blockHeight
+  const parts:VertexData[]=[]
+  for(const {x,z,w,d} of timbers){
+    const rail=z!==0
+    parts.push(box(rail?c.heart:c.light,x,h/2,z,w,h,d))
+    if(!rail)continue
+    for(const side of [-1,1]){
+      parts.push(box(c.end,side*w/2,h/2,z,.004,h-.008,d-.008),
+        box(c.light,0,h-.008,z+side*(d/2-.006),w,.016,.013),
+        box(c.edge,0,.012,z+side*d/2,w,.023,.003))
+    }
+    for(let k=0;k<8;k++){
+      const u=Math.sin(k*8+z*23)
+      parts.push(box(k%2?c.light:c.edge,.35*u,h+.001,z+(k-3.5)*.016,.48+.26*u,.002,.0025))
+    }
+    for(const tie of timbers)if(!tie.z){
+      parts.push(box(c.edge,tie.x,h+.001,z,tie.w,.004,d-.018),
+        box(c.light,tie.x,h+.004,z,tie.w-.008,.004,d-.025),
+        taper(c.peg,tie.x,h+.008,z,.046,.046,.011,0,8))
+    }
+  }
+  if(hammer){
+    // Stow across the free end, clear of the standing heel or offcut.
+    const x=end*(t.railLength/2-.15)
+    parts.push(
+      box('#c28b51',x,h+.039,.047,.051,.051,.41),
+      box('#503326',x,h+.039,.19,.055,.055,.18),
+      box('#444855',x,h+.062,-.15,.265,.124,.122),
+      box('#aab3b8',x+.135,h+.062,-.15,.04,.134,.136))
+  }
   return parts
 }
 
@@ -44,7 +65,7 @@ function fracture(r:Road){
     const v=s.vertices,top=v.indexOf(v.reduce((a,b)=>a.x<b.x?a:b))
     for(let k=-1;k<=2;k++){
       const a=v[(top+k+v.length)%v.length]
-      points.push(new Vector3(a.x*1.01,s.height/2-t.bedRise,a.z*1.01))
+      points.push(new Vector3(a.x*1.015,s.height/2-t.bedRise,a.z*1.015))
     }
   }
   const parts:VertexData[]=[]
@@ -68,37 +89,31 @@ function fracture(r:Road){
   return parts
 }
 export function workshop(material:StandardMaterial,r:Road){
-  let mesh:ReturnType<typeof shape>|undefined,load:typeof mesh,key='',last=-1,feed=0
+  let mesh:ReturnType<typeof shape>|undefined,load:typeof mesh,key=''
   return (working:boolean)=>{
-    const b=r.block,now=performance.now()
+    const b=r.block
     const next=[b.x,b.y,b.z,b.carried,b.load,b.hits,!!b.crack,working].join('/')
-    if(next!==key){
-      key=next
-      mesh?.dispose()
-      load?.dispose()
-      load=undefined
-      if(b.carried)return
-      mesh=stoneMesh(material,...bench(r,working))
-      mesh.position.set(b.x,b.y,b.z)
-      mesh.metadata={kind:'block',index:0}
-      mesh.isPickable=true
-      if(b.load!==null){
-        const s=stock(r)
-        load=stoneMesh(material,block(s.id,s.vertices,s.height,!s.piece,b.hits>0),...b.crack?fracture(r):[])
-        load.position.set(s.x,s.y,s.z)
-        load.rotation.z=s.piece?0:-Math.PI/2
-        load.metadata={kind:'block',index:0,stock:s.id}
-        load.isPickable=true
-        if(b.hits>last&&b.hits>0)feed=now
-      }
-      last=b.hits
-    }
-    if(load && b.hits){
-      const u=Math.min(1,(now-feed)/310)
-      const target=stock(r),remaining=1-u*u*(3-2*u)
-      load.position.x=target.x-t.bedRise*remaining
-      load.position.z=target.z+2*(b.z-target.z)*remaining
-    }
+    if(next===key)return
+    key=next
+    mesh?.dispose()
+    load?.dispose()
+    if(b.carried)return
+    mesh=shape(material,...cradle(!working&&b.load===null,b.offset<0?1:-1))
+    mesh.position.set(b.x,b.y,b.z)
+    mesh.metadata={kind:'block',index:0}
+    mesh.isPickable=true
+    if(b.load===null)return
+    const s=stock(r)
+    const centre=s.piece?0:s.height/2
+    const parts=[block(s.id,s.vertices,s.height,!s.piece,b.hits>0),...b.crack?fracture(r):[]]
+    // Keep the mesh transform at the fixed heel. The front cap and
+    // fracture recede in local coordinates as the prism shortens.
+    if(centre)for(const part of parts)part.transform(Matrix.Translation(0,centre,0))
+    load=stoneMesh(material,...parts)
+    load.position.set(s.x,s.y,s.z)
+    load.rotation.set(0,s.yaw,s.tilt)
+    load.metadata={kind:'block',index:0,stock:s.id,centre}
+    load.isPickable=true
   }
 }
 

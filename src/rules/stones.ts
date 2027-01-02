@@ -6,7 +6,7 @@ import { Quaternion, Body, Box, ConvexPolyhedron, ContactMaterial, Cylinder, GSS
 import { tuning as t } from '../tuning.ts'
 import { rows, span, step, stride } from './bed.ts'
 import type { Point, Embedded } from './bed.ts'
-import { dimensions, roughHeight, type Slab, type RawBlock } from './polygon.ts'
+import { centroid, dimensions, roughHeight, type Slab, type RawBlock } from './polygon.ts'
 import { sandAt } from './joints.ts'
 import { footprint } from './paving.ts'
 import { columns, extent, soilIndex, apronRows } from './soil.ts'
@@ -333,15 +333,7 @@ export class Stones {
     // the original local coordinates for drawing and later paving.
     const {vertices:v,height}=this.slabs.get(id)!
     const {width,length}=dimensions(v)
-    const centre=new Vec3()
-    let area=0
-    for(let i=0;i<v.length;i++){
-      const a=v[i],b=v[(i+1)%v.length],k=a.x*b.z-b.x*a.z
-      centre.x+=(a.x+b.x)*k
-      centre.z+=(a.z+b.z)*k
-      area+=k
-    }
-    centre.scale(1/(3*area),centre)
+    const c=centroid(v),centre=new Vec3(c.x,0,c.z)
     const q=new Quaternion().setFromEuler(0,yaw,0),delta=q.vmult(centre)
     const body=this.#spawn(id,p.x+delta.x,base+height/2+.001,p.z+delta.z+side*.006,width,length,height,
       v.map(a=>({x:a.x-centre.x,z:a.z-centre.z})))

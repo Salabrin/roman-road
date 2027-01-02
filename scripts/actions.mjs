@@ -112,98 +112,180 @@ export async function actions({go,look,check,read,aim,tool,input,click,tick,snap
     console.log('dimensions',s.dimensions)
     before.forEach((v,k)=>assert.ok(Math.abs(v-s.dimensions[k])<1e-5))
   }
-  const {b,block}=down
-  await tool(5)
-  await go(b.x-2.32,b.z)
-  await aim(b.x,b.z,.85)
-  await input('down')
-  for(let i=0;i<6;i++){await tick(280);await tick(225)}
-  await input('up')
-  await tick(2100)
-  await tool(4)
-  const rock=(await read()).loose.find(a=>a.id===b.nextStone)
-  assert.ok(rock,'mined')
-  await go(rock.x,rock.z-1.25)
-  await aim(rock.x,rock.z,rock.y)
-  await click(390)
-  await check(p=>p.held===rock.id,'quarry block')
-  await pace('quarry',.5)
-  await quarterTurns('quarry')
-  await go(block.x,block.z-1.92)
-  await aim(block.x,block.z,.59)
-  await click(420)
-  await check(p=>p.block.load===rock.id,'loaded')
-  await aim(block.x+.17,block.z,1)
-  await snap('uncut')
-  await input('down')
-  const n=Math.round(rock.height/t.bedRise)
-  for(let k=0;k<n*2;k++){
-    await tick(255)
-    const s=await read()
-    assert.equal(!!s.block.crack,k%2===0)
-    assert.equal(s.loose.length,1+Math.floor((k+1)/2))
-    await tick(165)
-    if(k===0)await snap('crack')
-    if(k===1)await snap('part')
-    if(k===1){
-      await input('up')
-      await tick(1400)
-      const fallen=(await read()).loose.find(s=>s.id===block.next)
-      assert.ok(fallen&&fallen.y<t.blockHeight&&fallen.x>block.x+t.blockWidth/2)
-      await aim(block.x+.24,block.z,.7)
-      await snap('fall')
-      await aim(block.x,block.z,.53)
-      await input('down')
-    }else await tick(45)
+  const {b}=down
+  let block=down.block
+  async function faceRail(){
+    await go(block.x,block.z-1.62)
+    const s=await aim(block.x-.66,block.z-.16,t.blockHeight)
+    assert.equal(s.target?.kind,'block','timber')
   }
-  await input('up')
-  await tick(2500)
-  const split=await check(p=>p.block.load===null&&p.loose.length===n+1,'whole split')
-  console.log('pile',split.loose.map(a=>[a.id,a.x,a.y,a.z]))
-  await aim(block.x+.4,block.z,.4)
-  await snap('pile')
-  await aim(block.x,block.z,.52)
-  await click(370)
-  await check(s=>s.block.carried,'bench')
-  await pace('bench',.4)
-  await go(4.4,2.4)
-  await aim(4.45,3.43)
-  await click(440)
-  await check(s=>!s.block.carried,'bench down')
+  await faceRail()
+  await click(360)
+  await check(s=>s.block.carried,'lift cradle')
+  await pace('cradle',.4)
+  await quarterTurns('cradle')
+  await go(4.42,2.1)
+  await aim(4.42,3.84)
+  await snap('carrying-cradle')
+  await click(480)
+  block=(await check(s=>!s.block.carried&&Math.abs(s.block.x-4.42)<.03,'set cradle')).block
   await pace('empty',1)
-  for(let i=0;i<4;i++){
-    const s=await read()
-    const p=s.loose.filter(q=>q.id!==0).sort((a,b)=>b.y-a.y)[0]
-    await go(p.x,p.z-1.45)
-    await aim(p.x,p.z,p.y)
-    await click(400)
-    await check(s=>s.stack.length===i+1,'stack '+(i+1))
-    await pace('stack '+(i+1),.85-i*.1)
+  await faceRail()
+  await aim(block.x,block.z,.15)
+  await snap('cradle')
+  async function mine(){
+    const id=(await read()).b.nextStone
+    await tool(5)
+    await go(b.x-2.32,b.z)
+    await aim(b.x,b.z,.85)
+    await input('down')
+    for(let i=0;i<6;i++){await tick(280);await tick(225)}
+    await input('up')
+    await tick(2300)
+    await tool(4)
+    const rock=(await read()).loose.find(a=>a.id===id)
+    assert.ok(rock,'mined')
+    return rock
   }
-  await quarterTurns('stack')
-  await look(-.95,.38)
-  await snap('stack')
-  const bench=(await read()).block
-  await go(bench.x,bench.z-1.8)
-  await aim(bench.x,bench.z,.5)
-  await click(450)
-  await check(s=>s.stack.length===3&&s.block.load!==null,'slab on bench')
-  await tool(2)
-  await tick(500)
-  await tool(4)
-  await tick(100)
-  await aim(bench.x,bench.z,.64)
-  await input('down')
-  await tick(260)
-  await input('up')
-  await check(s=>!!s.block.crack,'cross crack')
-  await tick(270)
-  await aim(bench.x,bench.z,.81)
-  await snap('across')
-  await input('down')
-  await tick(260)
-  await input('up')
-  await check(s=>s.block.load===null&&s.loose.length===n+2,'cross part')
-  await tick(400)
-  await snap('halves')
+  async function lift(id){
+    await tick(1800)
+    let p=(await read()).loose.find(a=>a.id===id)
+    assert.ok(p,'missing '+id)
+    await go(p.x,p.z-1.14)
+    p=(await read()).loose.find(a=>a.id===id)
+    let found=false
+    for(const dx of [0,-.1,.1,-.17,.17]){
+      const hit=await aim(p.x+dx,p.z,p.y)
+      if(hit.target?.kind==='loose'&&hit.target.index===id){found=true;break}
+      console.log('miss',id,dx,hit.target,p.x,p.y,p.z,hit.point)
+    }
+    assert.ok(found,'aim at '+id)
+    await click(370)
+    await check(s=>s.held===id,'lift '+id)
+  }
+  async function offload(x,z){
+    await go(x,z)
+    await tool(2)
+    await tick(800)
+    await tool(4)
+    await tick(420)
+  }
+  async function split(rock,label){
+    const n=Math.round(rock.height/t.bedRise)
+    console.log(label,n)
+    if(label!=='dug')assert.equal(n,label==='six'?6:4)
+    await lift(rock.id)
+    if(n===6){
+      await pace('quarry',.5)
+      await quarterTurns('quarry')
+    }
+    await faceRail()
+    await click(146)
+    await snap(label+'-loading')
+    await tick(320)
+    const before=await check(s=>s.block.load===rock.id&&!s.block.crack,label+' loaded')
+    const first=before.block.next
+    const anchor=before.anchorPose
+    assert.ok(anchor)
+    await aim(block.x+.75-n*.1,block.z,.48)
+    await snap(label+'-whole')
+    await input('down')
+    for(let k=0;k<2*(n-1);k++){
+      await tick(255)
+      const s=await read()
+      assert.equal(!!s.block.crack,k%2===0,'crack '+k)
+      if(s.block.load!==null)assert.deepEqual(s.anchorPose,anchor,'fixed heel')
+      assert.equal(s.loose.length-before.loose.length,Math.floor((k+1)/2)+Number(k===2*n-3))
+      if(k===0)await snap(label+'-hit')
+      await tick(145)
+      if(k===0)await snap(label+'-crack')
+      if(k===1){
+        await snap(label+'-tip')
+        await input('up')
+        await tick(1600)
+        await aim(block.x+.38,block.z,.33)
+        await snap(label+'-one')
+        if(n>2){
+          await aim(block.x+.75-n*.1-.1,block.z,.46)
+          await input('down')
+        }
+      }else await tick(65)
+    }
+    await input('up')
+    await tick(4800)
+    const done=await check(s=>s.block.load===null&&s.block.next===first+n,label+' complete')
+    const pieces=done.loose.filter(s=>s.id>=first)
+    console.log('row',pieces.map(s=>[s.id,s.x,s.y,s.z,s.sleeping]))
+    assert.ok(pieces.every(s=>s.sleeping))
+    assert.ok(pieces[0].x>block.x+t.railLength/2)
+    await go(block.x+.8,block.z-1.58)
+    await aim(block.x+.24,block.z,.31)
+    await snap(label+'-row')
+    const last=pieces.at(-1)
+    if(n===6){
+      const find=down.loose.find(s=>s.id===0)
+      await lift(find.id)
+      await faceRail()
+      await click(120)
+      await check(s=>s.held===0&&s.block.load===null,'blocked reload')
+      await snap('obstruction')
+      await offload(3.55,.16)
+    }
+    // Take the upper pieces first, leaving the heel until the very end.
+    for(const [i,s] of [...pieces.slice(0,-1).reverse(),last].entries()){
+      if(s.id===last.id){
+        await go(last.x-.65,last.z-1.05)
+        await aim(last.x,last.z,last.y)
+        await snap(label+'-last')
+      }
+      await lift(s.id)
+      if(i<4&&n===6)await pace('stack '+(i+1),.85-.1*i)
+      if(i===3&&n===6){
+        await quarterTurns('stack')
+        await snap('stack')
+        await offload(7.3,-1.5)
+      }
+    }
+    // Four from the six are already set aside at the stack limit.
+    await check(s=>s.stack.length===(n===6?2:n)&&
+      s.loose.filter(a=>a.id>=first).every(a=>Math.hypot(a.x-block.x,a.z-block.z)>2),label+' all lifted')
+    if(n!==6){
+      await offload(n===4?8.45:9.5,-1.55)
+      return
+    }
+    await faceRail()
+    await input('key','KeyQ')
+    await input('key','KeyQ')
+    await input('key','KeyE')
+    await check(s=>Math.abs(s.angle-t.turn)<.0001,'turn slab')
+    await click(440)
+    const loaded=await check(s=>s.block.load===last.id&&s.stack.length===1,'across load')
+    await offload(6.6,-2.65)
+    await go(block.x-.51,block.z+1.35)
+    await aim(block.x-.51,block.z+.24,.34)
+    await snap('across-whole')
+    await input('down')
+    await tick(267)
+    await input('up')
+    await check(s=>!!s.block.crack,'across crack')
+    await tick(280)
+    await snap('across-crack')
+    await input('down')
+    await tick(268)
+    await input('up')
+    await tick(1700)
+    const half=loaded.block.next
+    const cut=await check(s=>s.block.load===null&&s.block.next===half+2,'across part')
+    const halves=cut.loose.filter(a=>a.id>=half)
+    assert.ok(halves.some(a=>a.y>.23)&&halves.some(a=>a.y<.15))
+    await snap('across-down')
+    for(const a of halves.sort((a,b)=>a.z-b.z))await lift(a.id)
+    await offload(5,-2.65)
+  }
+  await split(await mine(),'six')
+  const extra=await mine()
+  await lift(extra.id)
+  await offload(10,.5)
+  await split(await mine(),'four')
+  await split((await read()).loose.find(s=>s.id===0),'dug')
 }
